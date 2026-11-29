@@ -1,0 +1,443 @@
+<?php
+declare(strict_types=1);
+
+/* ============================================================
+ * 仓储层：站点 / 集合 / 内容 / 媒体 / 域名
+ * 铁律：所有内容侧查询必须带 site_id
+ * ============================================================ */
+
+final class Sites
+{
+    public static function create(string $ownerId, string $name): array
+    {
+        $base = Str::slug($name);
+        $slug = $base;
+        $i = 1;
+        while (Db::one('SELECT id FROM sites WHERE slug = ? AND deleted_at IS NULL', [$slug])) {
+            $slug = $base . '-' . (++$i);
+        }
+        $id = Str::ulid();
+        Db::insert('sites', [
+            'id' => $id,
+            'owner_id' => $ownerId,
+            'slug' => $slug,
+            'name' => $name,
+            'locale' => 'zh-CN',
+            'status' => 'active',
+            'quota_media_bytes' => 5368709120,
+            'created_at' => Str::now(),
+            'updated_at' => Str::now(),
+        ]);
+        Db::insert('site_members', ['site_id' => $id, 'user_id' => $ownerId, 'role' => 'owner']);
+        Collections::seedDefaults($id);
+        return Db::one('SELECT * FROM sites WHERE id = ?', [$id]);
+    }
+
+    public static function update(string $siteId, array $patch): array
+    {
+        $allowed = array_intersect_key($patch, array_flip(['name', 'locale']));
+        if ($allowed) {
+            Db::update('sites', $allowed, 'id = :id', ['id' => $siteId]);
+        }
+        return Db::one('SELECT * FROM sites WHERE id = ?', [$siteId]);
+    }
+
+    public static function primaryHost(string $siteId): ?string
+    {
+        return Db::val('SELECT hostname FROM domains WHERE site_id = ? AND is_primary = 1', [$siteId]);
+    }
+
+    public static function url(string $siteId): string
+    {
+        $host = self::primaryHost($siteId);
+        $base = Env::get('SITE_BASE_DOMAIN', 'localhost');
+        return 'https://' . ($host ?: $siteId . '.' . $base);
+    }
+}
+
+final class Collections
+{
+    public static function seedDefaults(string $siteId): void
+    {
+        self::create($siteId, 'posts', '博客文章', 'collection', [
+            ['slug' => 'title', 'label' => '标题', 'type' => 'string', 'required' => 1, 'indexed' => 1],
+            ['slug' => 'slug', 'label' => '路径', 'type' => 'slug', 'required' => 1, 'indexed' => 1],
+            ['slug' => 'excerpt', 'label' => '摘要', 'type' => 'text', 'required' => 0, 'indexed' => 0],
+            ['slug' => 'body', 'label' => '正文', 'type' => 'portableText', 'required' => 0, 'indexed' => 0],
+            ['slug' => 'cover', 'label' => '封面', 'type' => 'media', 'required' => 0, 'indexed' => 0],
+            ['slug' => 'published_at', 'label' => '发布时间', 'type' => 'datetime', 'required' => 0, 'indexed' => 1],
+        ], '/blog/{slug}');
+        self::create($siteId, 'pages', '独立页面', 'collection', [
+            ['slug' => 'title', 'label' => '标题', 'type' => 'string', 'required' => 1, 'indexed' => 1],
+            ['slug' => 'slug', 'label' => '路径', 'type' => 'slug', 'required' => 1, 'indexed' => 1],
+            ['slug' => 'body', 'label' => '正文', 'type' => 'portableText', 'required' => 0, 'indexed' => 0],
+        ], '/{slug}');
+    }
+
+    public static function create(string $siteId, string $slug, string $name, string $kind, array $fields, ?string $urlPattern = null): array
+    {
+        if (Db::one('SELECT id FROM collections WHERE site_id = ? AND slug = ?', [$siteId, $slug])) {
+            throw new HttpError('集合 ' . $slug . ' 已存在', 409, 'COLLECTION_EXISTS');
+        }
+        $id = Str::ulid();
+        Db::insert('collections', [
+            'id' => $id,
+            'site_id' => $siteId,
+            'slug' => $slug,
+            'name' => $name,
+            'kind' => $kind,
+            'url_pattern' => $urlPattern,
+            'supports_json' => json_encode(['draft' => true, 'revisions' => true]),
+            'sort' => (int) Db::val('SELECT COALESCE(MAX(sort),0)+1 FROM collections WHERE site_id = ?', [$siteId]),
+            'created_at' => Str::now(),
+        ]);
+        $i = 0;
+        foreach ($fields as $f) {
+            self::addField($id, $f, $i++);
+        }
+        return self::get($siteId, $id);
+    }
+
+    public static function addField(string $collectionId, array $f, int $sort = 0): void
+    {
+        Db::insert('fields', [
+            'id' => Str::ulid(),
+            'collection_id' => $collectionId,
+            'slug' => $f['slug'],
+            'label' => $f['label'] ?? $f['slug'],
+            'type' => $f['type'],
+            'required' => (int) ($f['required'] ?? 0),
+            'indexed' => (int) ($f['indexed'] ?? 1),
+            'options_json' => json_encode($f['options'] ?? new stdClass()),
+            'sort' => $sort,
+        ]);
+    }
+
+    public static function listOf(string $siteId): array
+    {
+        $cols = Db::all('SELECT * FROM collections WHERE site_id = ? ORDER BY sort ASC, created_at ASC', [$siteId]);
+        foreach ($cols as &$c) {
+            $c['fields'] = Db::all('SELECT * FROM fields WHERE collection_id = ? ORDER BY sort ASC', [$c['id']]);
+            $c['entry_count'] = (int) Db::val('SELECT COUNT(*) FROM entries WHERE collection_id = ? AND deleted_at IS NULL', [$c['id']]);
+        }
+        return $cols;
+    }
+
+    public static function get(string $siteId, string $idOrSlug): array
+    {
+        $c = Db::one('SELECT * FROM collections WHERE site_id = ? AND (id = ? OR slug = ?)', [$siteId, $idOrSlug, $idOrSlug]);
+        if (!$c) {
+            throw new HttpError('集合不存在', 404, 'COLLECTION_NOT_FOUND');
+        }
+        $c['fields'] = Db::all('SELECT * FROM fields WHERE collection_id = ? ORDER BY sort ASC', [$c['id']]);
+        return $c;
+    }
+}
+
+final class Entries
+{
+    /** 草稿与线上双版本：data_json=线上，draft_json=未上线改动 */
+    public static function create(string $siteId, array $collection, array $data, string $status = 'draft'): array
+    {
+        $slug = (string) ($data['slug'] ?? Str::slug((string) ($data['title'] ?? 'entry')));
+        $slug = self::uniqueSlug($siteId, $collection['id'], $slug);
+        $data['slug'] = $slug;
+        $judged = self::validate($collection, $data);
+        $id = Str::ulid();
+        $now = Str::now();
+        if ($status === 'published') {
+            $judged['published_at'] = $judged['published_at'] ?? $now;
+        }
+        Db::insert('entries', [
+            'id' => $id,
+            'site_id' => $siteId,
+            'collection_id' => $collection['id'],
+            'locale' => 'zh-CN',
+            'slug' => $slug,
+            'status' => $status,
+            'data_json' => json_encode($status === 'published' ? $judged : []),
+            'draft_json' => json_encode($judged),
+            'rev' => 1,
+            'published_at' => $status === 'published' ? $now : null,
+            'created_at' => $now,
+            'updated_at' => $now,
+        ]);
+        self::revision($id, 1, $judged, $status);
+        return self::get($siteId, $id);
+    }
+
+    public static function update(string $siteId, array $collection, string $entryId, array $data, ?int $expectedRev, bool $override = false): array
+    {
+        $e = self::get($siteId, $entryId);
+        if ($expectedRev !== null && (int) $e['rev'] !== $expectedRev && !$override) {
+            throw new HttpError('内容已被他人修改（当前 rev=' . $e['rev'] . '），请刷新后重试', 409, 'REV_CONFLICT');
+        }
+        $current = json_decode($e['draft_json'] ?? '{}', true) ?: [];
+        $merged = array_merge($current, $data);
+        if (isset($data['title']) && !isset($data['slug'])) {
+            $merged['slug'] = $e['slug'];
+        }
+        $judged = self::validate($collection, $merged);
+        $slug = (string) ($judged['slug'] ?? $e['slug']);
+        if ($slug !== $e['slug']) {
+            $slug = self::uniqueSlug($siteId, $collection['id'], $slug, $entryId);
+            $judged['slug'] = $slug;
+        }
+        $rev = (int) $e['rev'] + 1;
+        Db::update('entries', [
+            'slug' => $slug,
+            'draft_json' => json_encode($judged),
+            'rev' => $rev,
+            'updated_at' => Str::now(),
+        ], 'id = :id', ['id' => $entryId]);
+        self::revision($entryId, $rev, $judged, $e['status']);
+        return self::get($siteId, $entryId);
+    }
+
+    public static function publish(string $siteId, string $entryId, ?int $expectedRev = null): array
+    {
+        $e = self::get($siteId, $entryId);
+        if ($expectedRev !== null && (int) $e['rev'] !== $expectedRev) {
+            throw new HttpError('内容已被他人修改，请刷新后重试', 409, 'REV_CONFLICT');
+        }
+        $data = json_decode($e['draft_json'] ?? '{}', true) ?: [];
+        $data['published_at'] = $data['published_at'] ?? Str::now();
+        $rev = (int) $e['rev'] + 1;
+        Db::update('entries', [
+            'status' => 'published',
+            'data_json' => json_encode($data),
+            'draft_json' => json_encode($data),
+            'rev' => $rev,
+            'published_at' => $data['published_at'],
+            'updated_at' => Str::now(),
+        ], 'id = :id', ['id' => $entryId]);
+        self::revision($entryId, $rev, $data, 'published');
+        Audit::log('content.publish', $siteId, 'entry', $entryId, ['rev' => $rev]);
+        return self::get($siteId, $entryId);
+    }
+
+    public static function unpublish(string $siteId, string $entryId): array
+    {
+        Db::update('entries', ['status' => 'draft', 'updated_at' => Str::now()], 'id = :id AND site_id = :sid', ['id' => $entryId, 'sid' => $siteId]);
+        Audit::log('content.unpublish', $siteId, 'entry', $entryId);
+        return self::get($siteId, $entryId);
+    }
+
+    public static function trash(string $siteId, string $entryId): void
+    {
+        Db::update('entries', ['status' => 'trashed', 'deleted_at' => Str::now()], 'id = :id AND site_id = :sid', ['id' => $entryId, 'sid' => $siteId]);
+        Audit::log('content.trash', $siteId, 'entry', $entryId);
+    }
+
+    public static function get(string $siteId, string $entryId): array
+    {
+        $e = Db::one('SELECT * FROM entries WHERE site_id = ? AND id = ?', [$siteId, $entryId]);
+        if (!$e || $e['deleted_at'] !== null) {
+            throw new HttpError('内容不存在', 404, 'ENTRY_NOT_FOUND');
+        }
+        return self::decorate($e);
+    }
+
+    public static function decorate(array $e): array
+    {
+        $e['data'] = json_decode($e['data_json'] ?? '{}', true) ?: [];
+        $e['draft'] = json_decode($e['draft_json'] ?? '{}', true) ?: [];
+        $e['has_pending_changes'] = json_encode($e['draft']) !== json_encode($e['data']);
+        // 视图侧统一读整型标记，避免模板里再做布尔比较
+        $e['has_draft'] = $e['has_pending_changes'] ? 1 : 0;
+        return $e;
+    }
+
+    /** 后台列表：返回草稿态 */
+    public static function adminList(string $siteId, array $collection, int $page = 1, int $per = 20, string $q = ''): array
+    {
+        $where = 'site_id = ? AND collection_id = ? AND deleted_at IS NULL';
+        $args = [$siteId, $collection['id']];
+        if ($q !== '') {
+            $where .= ' AND (slug LIKE ? OR data_json LIKE ? OR draft_json LIKE ?)';
+            $like = '%' . $q . '%';
+            array_push($args, $like, $like, $like);
+        }
+        $total = (int) Db::val("SELECT COUNT(*) FROM entries WHERE {$where}", $args);
+        $rows = Db::all(
+            "SELECT * FROM entries WHERE {$where} ORDER BY updated_at DESC LIMIT ? OFFSET ?",
+            array_merge($args, [$per, max(0, ($page - 1) * $per)])
+        );
+        return ['total' => $total, 'page' => $page, 'per' => $per, 'items' => array_map([self::class, 'decorate'], $rows)];
+    }
+
+    public static function publicList(string $siteId, array $collection, int $limit = 20, int $offset = 0): array
+    {
+        $rows = Db::all(
+            'SELECT * FROM entries WHERE site_id = ? AND collection_id = ? AND status = ? AND deleted_at IS NULL
+             ORDER BY COALESCE(published_at, created_at) DESC LIMIT ? OFFSET ?',
+            [$siteId, $collection['id'], 'published', $limit, $offset]
+        );
+        return array_map(fn($r) => self::decorate($r), $rows);
+    }
+
+    public static function publicFind(string $siteId, array $collection, string $slug): ?array
+    {
+        $r = Db::one(
+            'SELECT * FROM entries WHERE site_id = ? AND collection_id = ? AND slug = ? AND status = ? AND deleted_at IS NULL',
+            [$siteId, $collection['id'], $slug, 'published']
+        );
+        return $r ? self::decorate($r) : null;
+    }
+
+    public static function validate(array $collection, array $data): array
+    {
+        $out = [];
+        foreach ($collection['fields'] as $f) {
+            $v = $data[$f['slug']] ?? null;
+            if ($v === null || $v === '') {
+                if ((int) $f['required'] === 1) {
+                    throw new HttpError('字段 "' . $f['label'] . '" 为必填', 422, 'FIELD_REQUIRED', );
+                }
+                continue;
+            }
+            $out[$f['slug']] = match ($f['type']) {
+                'number' => is_numeric($v) ? (float) $v : throw new HttpError('字段 "' . $f['label'] . '" 必须是数字', 422, 'FIELD_INVALID'),
+                'boolean' => (bool) $v,
+                'select' => self::inOptions($f, (string) $v),
+                'slug' => Str::slug((string) $v),
+                'json', 'portableText' => is_array($v) ? $v : (string) $v,
+                default => is_array($v) ? json_encode($v, JSON_UNESCAPED_UNICODE) : (string) $v,
+            };
+        }
+        // 未声明的字段不静默接收，避免脏数据污染线上版本
+        return $out;
+    }
+
+    private static function inOptions(array $f, string $v): string
+    {
+        $opts = json_decode($f['options_json'] ?? '{}', true) ?: [];
+        $list = $opts['choices'] ?? [];
+        if ($list && !in_array($v, $list, true)) {
+            throw new HttpError('字段 "' . $f['label'] . '" 取值不在可选范围', 422, 'FIELD_INVALID');
+        }
+        return $v;
+    }
+
+    public static function uniqueSlug(string $siteId, string $collectionId, string $slug, ?string $exceptId = null): string
+    {
+        $base = $slug === '' ? 'entry' : $slug;
+        $try = $base;
+        $i = 1;
+        while (true) {
+            $row = Db::one(
+                'SELECT id FROM entries WHERE site_id = ? AND collection_id = ? AND slug = ? AND deleted_at IS NULL',
+                [$siteId, $collectionId, $try]
+            );
+            if (!$row || $row['id'] === $exceptId) {
+                return $try;
+            }
+            $try = $base . '-' . (++$i);
+        }
+    }
+
+    private static function revision(string $entryId, int $rev, array $data, string $status): void
+    {
+        Db::insert('entry_revisions', [
+            'id' => Str::ulid(),
+            'entry_id' => $entryId,
+            'rev' => $rev,
+            'data_json' => json_encode($data, JSON_UNESCAPED_UNICODE),
+            'status' => $status,
+            'actor_id' => Auth::id(),
+            'created_at' => Str::now(),
+        ]);
+    }
+}
+
+final class Domains
+{
+    public static function listOf(string $siteId): array
+    {
+        return Db::all('SELECT * FROM domains WHERE site_id = ? ORDER BY is_primary DESC, created_at ASC', [$siteId]);
+    }
+
+    public static function add(string $siteId, string $hostname, string $role = 'alias'): array
+    {
+        $host = strtolower(trim($hostname));
+        $host = rtrim($host, '.');
+        if (!preg_match('/^(?=.{1,253}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,}$/', $host)) {
+            throw new HttpError('域名格式不正确', 422, 'INVALID_HOSTNAME');
+        }
+        if (Db::one('SELECT id FROM domains WHERE hostname = ?', [$host])) {
+            throw new HttpError('该域名已被其它站点绑定', 409, 'DOMAIN_TAKEN');
+        }
+        $id = Str::ulid();
+        Db::insert('domains', [
+            'id' => $id,
+            'site_id' => $siteId,
+            'hostname' => $host,
+            'role' => $role,
+            'is_primary' => 0,
+            'cf_status' => 'pending',
+            'ssl_status' => 'pending',
+            'created_at' => Str::now(),
+        ]);
+        Audit::log('domain.add', $siteId, 'domain', $id, ['hostname' => $host]);
+        return Db::one('SELECT * FROM domains WHERE id = ?', [$id]);
+    }
+
+    public static function setPrimary(string $siteId, string $domainId): array
+    {
+        return Db::tx(function () use ($siteId, $domainId) {
+            Db::q('UPDATE domains SET is_primary = 0 WHERE site_id = ?', [$siteId]);
+            Db::q('UPDATE domains SET is_primary = 1, role = ? WHERE id = ? AND site_id = ?', ['primary', $domainId, $siteId]);
+            $d = Db::one('SELECT * FROM domains WHERE id = ? AND site_id = ?', [$domainId, $siteId]);
+            if (!$d) {
+                throw new HttpError('域名不存在', 404, 'DOMAIN_NOT_FOUND');
+            }
+            Audit::log('domain.primary', $siteId, 'domain', $domainId);
+            return $d;
+        });
+    }
+
+    public static function remove(string $siteId, string $domainId): void
+    {
+        Db::q('DELETE FROM domains WHERE id = ? AND site_id = ?', [$domainId, $siteId]);
+        Audit::log('domain.remove', $siteId, 'domain', $domainId);
+    }
+
+    /** 未接 Cloudflare API 时的自主探测：DNS 是否已指向本站 */
+    public static function verify(string $siteId, string $domainId): array
+    {
+        $d = Db::one('SELECT * FROM domains WHERE id = ? AND site_id = ?', [$domainId, $siteId]);
+        if (!$d) {
+            throw new HttpError('域名不存在', 404, 'DOMAIN_NOT_FOUND');
+        }
+        $records = @dns_get_record($d['hostname'], DNS_A | DNS_CNAME | DNS_AAAA);
+        $found = is_array($records) && count($records) > 0;
+        $resolve = $found ? array_values(array_filter(array_map(
+            fn($r) => $r['ip'] ?? $r['target'] ?? $r['ipv6'] ?? null,
+            $records
+        ))) : [];
+        Db::q('UPDATE domains SET cf_status = ? WHERE id = ?', [$found ? 'active' : 'pending', $domainId]);
+        return ['hostname' => $d['hostname'], 'resolved' => $found, 'records' => array_slice($resolve, 0, 5), 'status' => $found ? 'active' : 'pending'];
+    }
+}
+
+final class Settings
+{
+    public static function all(string $siteId): array
+    {
+        $rows = Db::all('SELECT key, value_json FROM settings WHERE site_id IN (?, ?)', ['0', $siteId]);
+        $out = [];
+        foreach ($rows as $r) {
+            $out[$r['key']] = json_decode($r['value_json'], true);
+        }
+        return $out;
+    }
+
+    public static function set(string $siteId, string $key, mixed $value): void
+    {
+        Db::q(
+            'INSERT INTO settings(id, site_id, key, value_json, updated_at) VALUES(?,?,?,?,?)
+             ON CONFLICT(site_id, key) DO UPDATE SET value_json = excluded.value_json, updated_at = excluded.updated_at',
+            [Str::ulid(), $siteId, $key, json_encode($value, JSON_UNESCAPED_UNICODE), Str::now()]
+        );
+    }
+}

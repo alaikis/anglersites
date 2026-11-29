@@ -1,0 +1,168 @@
+name: release
+
+# 推送 v* 标签即自动打包并发布版本：
+#   git tag v1.0.1 && git push origin v1.0.1
+# 产物：anglersites-<版本>.zip（排除 .env / data / backups / 临时文件）+ SHA256SUMS.txt
+# Release 正文自动列出本次提交的变更清单。
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: 校验标签与 VERSION 一致
+        id: ver
+        shell: bash
+        run: |
+          set -euo pipefail
+          tag="${GITHUB_REF_NAME}"
+          ver="${tag#v}"
+          file_ver="$(tr -d ' \t\r\n' < VERSION)"
+          echo "version=${ver}" >> "$GITHUB_OUTPUT"
+          echo "file_version=${file_ver}" >> "$GITHUB_OUTPUT"
+          if [ "$ver" != "$file_ver" ]; then
+            echo "::error::标签 ${tag} 与 VERSION 文件(${file_ver}) 不一致，请先把 VERSION 改为 ${ver} 再打标签。"
+            exit 1
+          fi
+          prev="$(git describe --tags --abbrev=0 "${tag}^" 2>/dev/null || true)"
+          echo "prev=${prev}" >> "$GITHUB_OUTPUT"
+          echo "标签 ${tag}，上一版本 ${prev:-（无）}"
+
+      - name: PHP 语法检查
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq php-cli zip >/dev/null
+          set -o pipefail
+          find app bin public migrations views tests -name '*.php' -print0 \
+            | xargs -0 -n1 -P4 php -l > /dev/null
+
+      - name: 打包（排除 .env / data / backups / 临时文件）
+        id: pack
+        shell: bash
+        run: |
+          set -euo pipefail
+          ver="${{ steps.ver.outputs.version }}"
+          name="anglersites-${ver}"
+          zipname="${name}.zip"
+          mkdir -p build
+          # 复制源码，排除敏感与运行时内容
+          rsync -a \
+            --include='.env.example' \
+            --exclude='.git/' \
+            --exclude='.github/' \
+            --exclude='.env' \
+            --exclude='.env*' \
+            --exclude='data/' \
+            --exclude='backups/' \
+            --exclude='dist/' \
+            --exclude='build/' \
+            --exclude='node_modules/' \
+            --exclude='.idea/' \
+            --exclude='.vscode/' \
+            --exclude='*.log' \
+            --exclude='*.tmp' \
+            --exclude='*.temp' \
+            --exclude='*.bak' \
+            --exclude='*.bak-*' \
+            --exclude='*.orig' \
+            --exclude='*.rej' \
+            --exclude='*.zip' \
+            --exclude='SHA256SUMS.txt' \
+            --exclude='.DS_Store' \
+            --exclude='Thumbs.db' \
+            ./ "build/${name}/"
+          # 安全兜底：确认没有把密钥与数据打进去
+          for bad in ".env" "data" "backups"; do
+            if [ -e "build/${name}/${bad}" ]; then
+              echo "::error::打包目录中出现禁止项 ${bad}，终止发布。"
+              exit 1
+            fi
+          done
+          ( cd build && zip -r -q -9 "../${zipname}" "${name}" )
+          sha256sum "${zipname}" > SHA256SUMS.txt
+          echo "zip=${zipname}" >> "$GITHUB_OUTPUT"
+          echo "sha=$(cut -d' ' -f1 SHA256SUMS.txt)" >> "$GITHUB_OUTPUT"
+          echo "size=$(stat -c%s "${zipname}")" >> "$GITHUB_OUTPUT"
+          cat SHA256SUMS.txt
+
+      - name: 生成 Release 说明
+        shell: bash
+        run: |
+          set -euo pipefail
+          ver="${{ steps.ver.outputs.version }}"
+          tag="${GITHUB_REF_NAME}"
+          prev="${{ steps.ver.outputs.prev }}"
+          sha="${{ steps.pack.outputs.sha }}"
+          zipname="${{ steps.pack.outputs.zip }}"
+
+          {
+            echo "## AnglerSites ${tag}"
+            echo
+            echo "版本号：\`${ver}\` ｜ 构建时间：$(date -u '+%Y-%m-%d %H:%M UTC')"
+            echo
+            echo "### 本次变更"
+            echo
+            if [ -n "${prev}" ]; then
+              echo "自 \`${prev}\` 以来："
+              echo
+              git log --no-merges --pretty='- %s（%h）' "${prev}..${tag}"
+            else
+              echo "首个版本："
+              echo
+              git log --no-merges --pretty='- %s（%h）' -n 50
+            fi
+            echo
+            echo "### 下载"
+            echo
+            echo "| 资产 | 说明 |"
+            echo "| --- | --- |"
+            echo "| \`${zipname}\` | 完整程序，已排除 \`.env\`、\`data/\`、\`backups/\` 与临时文件 |"
+            echo "| \`SHA256SUMS.txt\` | 上面压缩包的 SHA256，安装前强制校验 |"
+            echo
+            echo "\`\`\`"
+            echo "${sha}  ${zipname}"
+            echo "\`\`\`"
+            echo
+            echo "### 升级方式"
+            echo
+            echo "1. 后台「设置 → 系统版本与更新」点「检查更新」，确认更新说明后勾选风险确认并安装；"
+            echo "2. 或服务器命令行：\`php bin/update.php --apply --yes\`（先手工备份 \`data/app.sqlite\`）；"
+            echo "3. cron 无人值守：\`.env\` 设 \`UPDATE_AUTO_INSTALL=true\` 后执行 \`php bin/update.php --auto\`。"
+            echo
+            echo "> 安装会覆盖程序文件（保留 \`.env\` 与 \`data/\`），失败仅回滚代码，数据库结构变更不会自动回退。"
+          } > notes.md
+
+      - name: 发布 Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          tag="${GITHUB_REF_NAME}"
+          prerelease=""
+          case "${tag}" in
+            *-*) prerelease="--prerelease" ;;
+          esac
+          gh release create "${tag}" \
+            "${{ steps.pack.outputs.zip }}" \
+            SHA256SUMS.txt \
+            --title "AnglerSites ${tag}" \
+            --notes-file notes.md \
+            ${prerelease} \
+            --verify-tag

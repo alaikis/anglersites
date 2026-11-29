@@ -1,0 +1,254 @@
+<?php
+/** @var array $site */ /** @var array $settings */ /** @var array $tokens */ /** @var array $scopes */ /** @var ?string $newToken */
+/** @var array $update */
+$base = '/admin/s/' . $site['slug'];
+$val = fn(string $k, string $dflt = '') => Str::h((string) ($settings[$k] ?? $dflt));
+
+$up = (array) ($update ?? []);
+$upCurrent = (string) ($up['current'] ?? '0.0.0');
+$upAuto = (bool) ($up['auto'] ?? false);
+$upZip = (bool) ($up['zip_ok'] ?? false);
+$upReleases = (string) ($up['releases_url'] ?? '');
+$upCli = 'php bin/update.php --auto';
+$last = $up['last'] ?? null;
+$lastOk = is_array($last) && !empty($last['ok']);
+$lastHas = $lastOk && !empty($last['update_available']);
+$lastVer = $lastOk ? (string) ($last['latest'] ?? '') : '';
+$lastZip = $lastOk ? (string) ($last['zip_url'] ?? '') : '';
+$lastSha = $lastOk ? (string) ($last['sha_url'] ?? '') : '';
+$lastRelease = $lastOk ? (string) ($last['release_url'] ?? $upReleases) : $upReleases;
+$lastChecked = is_array($last) && !empty($last['checked_at']) ? (string) $last['checked_at'] : '';
+?>
+<div class="page-head">
+  <div>
+    <h1>设置与令牌</h1>
+    <div class="sub">站点级配置；令牌用于智能体/脚本通过 REST 与 MCP 操作本页内容。</div>
+  </div>
+</div>
+
+<div class="card" id="version" style="margin-bottom:var(--s4)">
+  <div class="card-head">
+    <h2>系统版本与更新</h2>
+    <span class="muted" style="font-size:12.5px">实例级功能，与当前站点配置无关</span>
+  </div>
+  <div class="card-pad">
+    <div class="grid-2">
+      <div class="field">
+        <label>当前版本</label>
+        <div class="mono" style="font-size:15px;font-weight:600">v<?= Str::h($upCurrent) ?></div>
+        <div class="hint">版本号取自仓库根目录 <span class="mono">VERSION</span>，与发布标签一一对应</div>
+      </div>
+      <div class="field">
+        <label>自动安装</label>
+        <div>
+          <?php if ($upAuto): ?>
+            <span class="badge badge-warn"><span class="dot"></span>已开启</span>
+            <div class="hint">cron 调用更新命令时会自动安装新版本</div>
+          <?php else: ?>
+            <span class="badge badge-muted"><span class="dot"></span>已关闭（默认）</span>
+            <div class="hint">cron 只检查不安装；如需开启，在 .env 设 <span class="mono">UPDATE_AUTO_INSTALL=true</span></div>
+          <?php endif; ?>
+        </div>
+      </div>
+    </div>
+
+    <div style="display:flex;gap:var(--s2);flex-wrap:wrap;align-items:center;margin:var(--s2) 0 var(--s3)">
+      <form method="post" action="<?= Str::h($base) ?>/settings/update-check" style="margin:0">
+        <input type="hidden" name="_csrf" value="<?= Str::h(Auth::csrf()) ?>">
+        <button class="btn btn-primary btn-sm" type="submit">检查更新</button>
+      </form>
+      <a class="btn btn-sm" href="<?= Str::h($upReleases) ?>" target="_blank" rel="noopener">查看全部版本</a>
+      <?php if ($lastChecked !== ''): ?>
+        <span class="muted" style="font-size:12px">上次检查：<?= Str::h(str_replace(['T', '+00:00'], [' ', ' UTC'], $lastChecked)) ?></span>
+      <?php endif; ?>
+    </div>
+
+    <?php if (!is_array($last)): ?>
+      <div class="hint muted" style="margin-bottom:var(--s3)">点击「检查更新」从 GitHub Releases 读取最新版本、更新说明与下载入口。该操作只读，不会修改任何文件。</div>
+    <?php elseif (!$lastOk): ?>
+      <div style="background:#fdeaea;border:1px solid #f0c9c9;border-radius:8px;padding:var(--s3);margin-bottom:var(--s3)">
+        <div style="color:var(--c-danger);font-weight:600;margin-bottom:var(--s1)">检查失败</div>
+        <div style="font-size:13px"><?= Str::h((string) ($last['error'] ?? '未知错误')) ?></div>
+      </div>
+    <?php else: ?>
+      <div style="border:1px solid var(--c-border);border-radius:8px;padding:var(--s3);margin-bottom:var(--s3)">
+        <div style="display:flex;align-items:center;gap:var(--s2);flex-wrap:wrap;margin-bottom:var(--s2)">
+          <strong>最新版本 v<?= Str::h($lastVer) ?></strong>
+          <?php if ($lastHas): ?>
+            <span class="badge badge-warn"><span class="dot"></span>有新版本可用</span>
+          <?php else: ?>
+            <span class="badge badge-success"><span class="dot"></span>已是最新</span>
+          <?php endif; ?>
+          <?php if (!empty($last['prerelease'])): ?>
+            <span class="badge badge-muted">预发布</span>
+          <?php endif; ?>
+          <?php if (!empty($last['published_at'])): ?>
+            <span class="muted" style="font-size:12px">发布于 <?= Str::h(substr((string) $last['published_at'], 0, 10)) ?></span>
+          <?php endif; ?>
+        </div>
+
+        <?php if (trim((string) ($last['notes'] ?? '')) !== ''): ?>
+          <div style="font-size:12.5px;font-weight:600;margin:var(--s2) 0 var(--s1)">更新说明</div>
+          <div class="mono" style="background:#f7f8f9;border:1px solid var(--c-border);border-radius:6px;padding:10px;max-height:260px;overflow:auto;font-size:12px;line-height:1.6;white-space:pre-wrap"><?= Str::h((string) $last['notes']) ?></div>
+        <?php endif; ?>
+
+        <div style="display:flex;gap:var(--s2);flex-wrap:wrap;margin-top:var(--s3)">
+          <?php if ($lastRelease !== ''): ?>
+            <a class="btn btn-sm" href="<?= Str::h($lastRelease) ?>" target="_blank" rel="noopener">查看 Release 页面</a>
+          <?php endif; ?>
+          <?php if ($lastZip !== ''): ?>
+            <a class="btn btn-sm" href="<?= Str::h($lastZip) ?>" rel="noopener">下载安装包<?php if (!empty($last['zip_size'])): ?>（<?= Str::h(Update::humanBytes((int) $last['zip_size'])) ?>）<?php endif; ?></a>
+          <?php endif; ?>
+          <?php if ($lastSha !== ''): ?>
+            <a class="btn btn-sm" href="<?= Str::h($lastSha) ?>" rel="noopener">下载 SHA256 校验文件</a>
+          <?php endif; ?>
+        </div>
+      </div>
+    <?php endif; ?>
+
+    <div style="background:#fdf4e7;border:1px solid #f2ddc0;border-radius:8px;padding:var(--s3);margin-bottom:var(--s3)">
+      <div style="color:var(--c-warn);font-weight:600;margin-bottom:var(--s1)">覆盖风险提示（务必先读）</div>
+      <div style="font-size:13px;line-height:1.7">
+        安装更新会<strong>直接覆盖程序文件</strong>（<span class="mono">app/ views/ public/ bin/ migrations/ VERSION</span> 等）。
+        系统会在安装前自动备份代码到 <span class="mono">backups/</span>、校验 SHA256、并在覆盖后执行数据库迁移；<strong>失败时只回滚代码</strong>，
+        <strong>数据库结构变更不会自动回退</strong>。请先在低峰期手工备份 <span class="mono">data/app.sqlite</span>，再执行更新。
+        如果你改动过源码或做过本地定制，更新会把它们覆盖掉。
+      </div>
+    </div>
+
+    <?php if ($lastHas && $upZip): ?>
+      <form method="post" action="<?= Str::h($base) ?>/settings/update-apply" style="margin:0"
+            onsubmit="return confirm('将把 v<?= Str::h($upCurrent) ?> 覆盖升级到 v<?= Str::h($lastVer) ?>：程序文件会被覆盖（保留 .env 与 data/），确定继续？');">
+        <input type="hidden" name="_csrf" value="<?= Str::h(Auth::csrf()) ?>">
+        <label class="checkbox" style="margin-bottom:var(--s2)">
+          <input type="checkbox" name="confirm" value="yes" required>
+          我已知晓<strong>覆盖风险</strong>，并已手工备份 <span class="mono">data/app.sqlite</span>
+        </label>
+        <button class="btn btn-danger btn-sm" type="submit">安装更新到 v<?= Str::h($lastVer) ?></button>
+      </form>
+    <?php elseif ($lastHas && !$upZip): ?>
+      <div class="hint muted">服务器未启用 PHP zip 扩展，无法在后台安装更新，请在服务器上使用命令行更新。</div>
+    <?php endif; ?>
+
+    <div style="border-top:1px solid var(--c-border);margin-top:var(--s3);padding-top:var(--s3);font-size:12.5px;line-height:1.8">
+      <div style="font-weight:600;margin-bottom:var(--s1)">服务器端更新（cron）</div>
+      <div>
+        只检查不安装（默认安全模式）：<span class="mono"> php bin/update.php --auto</span><br>
+        手动安装最新版：<span class="mono"> php bin/update.php --apply --yes</span><br>
+        自动安装需先在 .env 显式开启：<span class="mono">UPDATE_AUTO_INSTALL=true</span>
+      </div>
+      <div class="hint muted" style="margin-top:var(--s1)">
+        cron 示例（每天 03:00 检查，开启自动安装后才会真正覆盖）：
+        <span class="mono">0 3 * * * cd <?= Str::h(str_replace('\\', '/', (string) (defined('APP_ROOT') ? APP_ROOT : ''))) ?> &amp;&amp; <?= Str::h($upCli) ?> &gt;&gt; data/logs/update-cron.log 2&gt;&amp;1</span>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="card" style="margin-bottom:var(--s4)">
+  <div class="card-head"><h2>基本设置</h2></div>
+  <form method="post" action="<?= Str::h($base) ?>/settings" class="card-pad">
+    <input type="hidden" name="_csrf" value="<?= Str::h(Auth::csrf()) ?>">
+    <div class="grid-2">
+      <div class="field">
+        <label for="s-name">站点名</label>
+        <input type="text" id="s-name" name="site_name" value="<?= Str::h((string) $site['name']) ?>" required>
+      </div>
+      <div class="field">
+        <label for="s-locale">默认语言</label>
+        <select id="s-locale" name="locale">
+          <?php foreach (['zh-CN', 'en', 'ja', 'ru'] as $lc): ?>
+            <option value="<?= $lc ?>" <?= ($settings['locale'] ?? 'zh-CN') === $lc ? 'selected' : '' ?>><?= $lc ?></option>
+          <?php endforeach; ?>
+        </select>
+      </div>
+    </div>
+    <div class="field">
+      <label for="s-seo-title">SEO 标题</label>
+      <input type="text" id="s-seo-title" name="seo_title" value="<?= $val('seo_title') ?>" placeholder="品牌名 · 一句话定位">
+    </div>
+    <div class="field">
+      <label for="s-seo-desc">SEO 描述</label>
+      <textarea id="s-seo-desc" name="seo_description" rows="3"><?= $val('seo_description') ?></textarea>
+    </div>
+    <div class="field">
+      <label class="checkbox">
+        <input type="checkbox" name="indexable" value="1" <?= ($settings['indexable'] ?? '1') === '1' ? 'checked' : '' ?>>
+        允许搜索引擎收录（关闭后输出 noindex）
+      </label>
+    </div>
+    <button class="btn btn-primary" type="submit">保存设置</button>
+  </form>
+</div>
+
+<div class="card" id="tokens">
+  <div class="card-head">
+    <h2>API 令牌</h2>
+    <span class="muted" style="font-size:12.5px">令牌绑定到当前站点，不能跨站使用</span>
+  </div>
+
+  <?php if (!empty($newToken)): ?>
+    <div class="card-pad" style="background:#e9f7ef;border-bottom:1px solid var(--c-border)">
+      <div style="font-weight:600;margin-bottom:var(--s2)">新令牌已创建，只显示这一次：</div>
+      <div class="mono" style="background:#fff;border:1px solid var(--c-border);border-radius:6px;padding:10px;word-break:break-all"><?= Str::h($newToken) ?></div>
+      <div class="hint muted" style="margin-top:var(--s2);font-size:12px">用法：<span class="mono">Authorization: Bearer &lt;token&gt;</span></div>
+    </div>
+  <?php endif; ?>
+
+  <?php if (!$tokens): ?>
+    <div class="empty"><p>还没有令牌。创建一个，给智能体或脚本用。</p></div>
+  <?php else: ?>
+    <table>
+      <thead><tr><th>名称</th><th style="width:220px">权限</th><th style="width:130px">最近使用</th><th style="width:120px">操作</th></tr></thead>
+      <tbody>
+      <?php foreach ($tokens as $t): ?>
+        <tr>
+          <td>
+            <div><?= Str::h((string) $t['name']) ?></div>
+            <div class="mono muted" style="font-size:11.5px"><?= Str::h((string) $t['prefix']) ?>… · 创建于 <?= Views::time((string) $t['created_at']) ?></div>
+          </td>
+          <td class="mono" style="font-size:11.5px"><?= Str::h(str_replace(' ', ', ', (string) $t['scopes'])) ?></td>
+          <td class="muted"><?= $t['last_used_at'] ? Views::time((string) $t['last_used_at']) : '从未使用' ?></td>
+          <td>
+            <form method="post" action="<?= Str::h($base) ?>/tokens/<?= Str::h((string) $t['id']) ?>/revoke" style="margin:0"
+                  onsubmit="return confirm('吊销这个令牌？已接入的智能体会立即失去权限。')">
+              <input type="hidden" name="_csrf" value="<?= Str::h(Auth::csrf()) ?>">
+              <button class="btn btn-sm btn-danger" type="submit">吊销</button>
+            </form>
+          </td>
+        </tr>
+      <?php endforeach; ?>
+      </tbody>
+    </table>
+  <?php endif; ?>
+
+  <form method="post" action="<?= Str::h($base) ?>/tokens" class="card-pad" style="border-top:1px solid var(--c-border)">
+    <input type="hidden" name="_csrf" value="<?= Str::h(Auth::csrf()) ?>">
+    <div class="grid-2">
+      <div class="field">
+        <label for="t-name">令牌名称</label>
+        <input type="text" id="t-name" name="name" placeholder="内容助手 / CI 脚本" required>
+      </div>
+      <div class="field">
+        <label>权限范围</label>
+        <div style="display:flex;flex-wrap:wrap;gap:var(--s3);padding-top:6px">
+          <?php foreach ($scopes as $sc): ?>
+            <label class="checkbox"><input type="checkbox" name="scopes[]" value="<?= Str::h($sc) ?>"
+              <?= in_array($sc, ['content:read', 'content:write'], true) ? 'checked' : '' ?>>
+              <span class="mono" style="font-size:12px"><?= Str::h($sc) ?></span></label>
+          <?php endforeach; ?>
+        </div>
+      </div>
+    </div>
+    <button class="btn btn-primary" type="submit">创建令牌</button>
+  </form>
+</div>
+
+<div class="card" style="margin-top:var(--s4)">
+  <div class="card-head"><h2>开发者文档</h2></div>
+  <div class="card-pad" style="font-size:13px;line-height:1.95" class="muted">
+    <div>REST：<span class="mono">/api/v1/*</span>，需 <span class="mono">Authorization: Bearer</span> 与站点头 <span class="mono">X-Site-Id</span>。</div>
+    <div>MCP：<span class="mono">POST /mcp</span>，JSON-RPC 2.0，工具清单见 <span class="mono">tools/list</span>。</div>
+    <div>所有写操作先 <span class="mono">dry_run: true</span> 预演，再正式提交；每次响应都带 <span class="mono">X-Request-Id</span> 便于排查。</div>
+  </div>
+</div>

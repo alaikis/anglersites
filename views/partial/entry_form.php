@@ -1,0 +1,99 @@
+<?php
+/** @var array $site */ /** @var array $collection */ /** @var ?array $entry */
+/** @var array $values */ /** @var ?string $error */ /** @var bool $partial */
+$base = '/admin/s/' . $site['slug'];
+$isNew = $entry === null;
+$action = $isNew
+    ? $base . '/entries/new?collection=' . rawurlencode((string) $collection['slug'])
+    : $base . '/entries/' . rawurlencode((string) $entry['id']);
+$rev = $isNew ? 0 : (int) $entry['rev'];
+?>
+<?php if (!empty($error)): ?><div class="alert alert-error"><?= Str::h($error) ?></div><?php endif; ?>
+
+<form id="drawer-form" method="post" action="<?= Str::h($action) ?>">
+  <input type="hidden" name="_csrf" value="<?= Str::h(Auth::csrf()) ?>">
+  <input type="hidden" name="_rev" value="<?= $rev ?>" data-rev="<?= $rev ?>">
+  <input type="hidden" name="collection" value="<?= Str::h((string) $collection['slug']) ?>">
+
+  <div class="row" style="justify-content:space-between;margin-bottom:var(--s4)">
+    <div>
+      <div class="muted" style="font-size:12px">集合</div>
+      <div style="font-weight:600"><?= Str::h($collection['name']) ?></div>
+    </div>
+    <?php if (!$isNew): ?>
+      <div style="text-align:right">
+        <div class="muted" style="font-size:12px">状态</div>
+        <div><?= Views::orderBadge((string) $entry['status']) ?></div>
+      </div>
+    <?php endif; ?>
+  </div>
+
+  <?php foreach ($collection['fields'] as $f): ?>
+    <?php
+      $name = 'f_' . $f['slug'];
+      $val = $values[$f['slug']] ?? null;
+      $opts = json_decode((string) $f['options_json'], true) ?: [];
+      $req = (int) $f['required'] === 1;
+    ?>
+    <div class="field">
+      <label for="<?= Str::h($name) ?>">
+        <?= Str::h($f['label']) ?>
+        <span class="muted mono" style="font-weight:400;font-size:11.5px"><?= Str::h($f['slug']) ?></span>
+        <?= $req ? '<span style="color:var(--c-danger)">*</span>' : '' ?>
+      </label>
+      <?php if ($f['type'] === 'text' || $f['type'] === 'portableText'): ?>
+        <textarea id="<?= Str::h($name) ?>" name="<?= Str::h($name) ?>" rows="<?= $f['type'] === 'portableText' ? 10 : 4 ?>" <?= $req ? 'required' : '' ?>><?= Str::h((string) ($val ?? '')) ?></textarea>
+        <?php if ($f['type'] === 'portableText'): ?><div class="hint">用空行分段即可，保存时自动转成结构化块。</div><?php endif; ?>
+      <?php elseif ($f['type'] === 'boolean'): ?>
+        <label class="checkbox"><input type="checkbox" id="<?= Str::h($name) ?>" name="<?= Str::h($name) ?>" value="1" <?= $val ? 'checked' : '' ?>> 开启</label>
+      <?php elseif ($f['type'] === 'number'): ?>
+        <input type="number" id="<?= Str::h($name) ?>" name="<?= Str::h($name) ?>" value="<?= Str::h((string) ($val ?? '')) ?>" step="any" <?= $req ? 'required' : '' ?>>
+      <?php elseif ($f['type'] === 'datetime'): ?>
+        <input type="datetime-local" id="<?= Str::h($name) ?>" name="<?= Str::h($name) ?>" value="<?= Str::h((string) ($val ?? '')) ?>" <?= $req ? 'required' : '' ?>>
+      <?php elseif ($f['type'] === 'select'): ?>
+        <select id="<?= Str::h($name) ?>" name="<?= Str::h($name) ?>" <?= $req ? 'required' : '' ?>>
+          <option value="">— 请选择 —</option>
+          <?php foreach (($opts['choices'] ?? []) as $ch): ?>
+            <?php $cv = is_array($ch) ? ($ch['value'] ?? '') : $ch; $cl = is_array($ch) ? ($ch['label'] ?? $cv) : $ch; ?>
+            <option value="<?= Str::h((string) $cv) ?>" <?= (string) $val === (string) $cv ? 'selected' : '' ?>><?= Str::h((string) $cl) ?></option>
+          <?php endforeach; ?>
+        </select>
+      <?php elseif ($f['type'] === 'json'): ?>
+        <textarea id="<?= Str::h($name) ?>" name="<?= Str::h($name) ?>" rows="6" spellcheck="false"><?= Str::h(is_string($val) ? $val : json_encode($val, JSON_UNESCAPED_UNICODE | JSON_PRETTY_PRINT)) ?></textarea>
+      <?php else: ?>
+        <input type="text" id="<?= Str::h($name) ?>" name="<?= Str::h($name) ?>" value="<?= Str::h((string) ($val ?? '')) ?>" <?= $req ? 'required' : '' ?>>
+        <?php if ($f['type'] === 'media'): ?><div class="hint">填媒体库里的媒体 ID，或用媒体库页面复制。</div><?php endif; ?>
+        <?php if ($f['type'] === 'reference'): ?><div class="hint">填目标条目的 ID 或 slug。</div><?php endif; ?>
+      <?php endif; ?>
+    </div>
+  <?php endforeach; ?>
+
+  <div class="field">
+    <label class="checkbox"><input type="checkbox" name="publish_now" value="1"> 保存后立即发布</label>
+    <div class="hint">不勾选则只存草稿，线上内容不受影响。</div>
+  </div>
+
+  <?php if ($partial): ?>
+    <div class="save-bar" style="margin:0 calc(var(--s5) * -1) calc(var(--s5) * -1);padding:var(--s3) var(--s5)">
+      <span class="meta"><?= $isNew ? '新建后进入草稿' : 'rev=' . $rev ?></span>
+      <button class="btn btn-primary" type="submit">保存</button>
+    </div>
+  <?php else: ?>
+    <div class="row">
+      <button class="btn btn-primary" type="submit">保存</button>
+      <a class="btn" href="<?= Str::h($base) ?>/entries?collection=<?= Str::h((string) $collection['slug']) ?>">返回列表</a>
+    </div>
+  <?php endif; ?>
+</form>
+
+<?php if (!$isNew): ?>
+<div class="card" style="margin-top:var(--s5)">
+  <div class="card-head"><h2>版本信息</h2></div>
+  <div class="card-pad" style="font-size:13px">
+    <div class="row" style="justify-content:space-between"><span class="muted">条目 ID</span><span class="mono"><?= Str::h((string) $entry['id']) ?></span></div>
+    <div class="row" style="justify-content:space-between;margin-top:6px"><span class="muted">创建时间</span><span><?= Views::time((string) $entry['created_at']) ?></span></div>
+    <div class="row" style="justify-content:space-between;margin-top:6px"><span class="muted">最近更新</span><span><?= Views::time((string) $entry['updated_at']) ?></span></div>
+    <div class="row" style="justify-content:space-between;margin-top:6px"><span class="muted">修订号</span><span class="mono"><?= $rev ?></span></div>
+  </div>
+</div>
+<?php endif; ?>

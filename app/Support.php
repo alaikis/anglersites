@@ -1,0 +1,712 @@
+<?php
+declare(strict_types=1);
+
+/* ============================================================
+ * 渔夫建站 - Support layer
+ * 零第三方依赖：配置、DB、请求响应、路由、日志、限流、审计、统计
+ * ============================================================ */
+
+final class Env
+{
+    private static array $vars = [];
+
+    public static function load(string $file): void
+    {
+        if (is_file($file)) {
+            foreach (file($file, FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES) as $line) {
+                $line = trim($line);
+                if ($line === '' || $line[0] === '#') {
+                    continue;
+                }
+                if (str_contains($line, '=')) {
+                    [$k, $v] = explode('=', $line, 2);
+                    $v = trim($v);
+                    if (strlen($v) > 1 && ($v[0] === '"' || $v[0] === "'")) {
+                        $v = substr($v, 1, -1);
+                    }
+                    self::$vars[trim($k)] = $v;
+                }
+            }
+        }
+    }
+
+    public static function get(string $key, ?string $default = null): ?string
+    {
+        if (isset(self::$vars[$key])) {
+            return self::$vars[$key];
+        }
+        $v = getenv($key);
+        return ($v === false || $v === '') ? $default : $v;
+    }
+
+    public static function bool(string $key, bool $default = false): bool
+    {
+        $v = self::get($key);
+        if ($v === null) {
+            return $default;
+        }
+        return in_array(strtolower($v), ['1', 'true', 'yes', 'on'], true);
+    }
+}
+
+final class Db
+{
+    private static ?PDO $pdo = null;
+
+    public static function init(string $path): void
+    {
+        $dir = dirname($path);
+        if (!is_dir($dir)) {
+            mkdir($dir, 0775, true);
+        }
+        $pdo = new PDO('sqlite:' . $path, null, null, [
+            PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
+            PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,
+        ]);
+        // WAL + busy_timeout：SQLite 多读单写的底线配置
+        $pdo->exec('PRAGMA journal_mode = WAL');
+        $pdo->exec('PRAGMA busy_timeout = 5000');
+        $pdo->exec('PRAGMA foreign_keys = ON');
+        $pdo->exec('PRAGMA synchronous = NORMAL');
+        self::$pdo = $pdo;
+    }
+
+    public static function pdo(): PDO
+    {
+        if (self::$pdo === null) {
+            throw new RuntimeException('Db not initialised');
+        }
+        return self::$pdo;
+    }
+
+    public static function q(string $sql, array $args = []): PDOStatement
+    {
+        $st = self::pdo()->prepare($sql);
+        $st->execute($args);
+        return $st;
+    }
+
+    public static function one(string $sql, array $args = []): ?array
+    {
+        $row = self::q($sql, $args)->fetch();
+        return $row === false ? null : $row;
+    }
+
+    public static function all(string $sql, array $args = []): array
+    {
+        return self::q($sql, $args)->fetchAll();
+    }
+
+    public static function val(string $sql, array $args = []): mixed
+    {
+        $v = self::q($sql, $args)->fetchColumn();
+        return $v === false ? null : $v;
+    }
+
+    /** 表列缓存：insert/update 用它决定是否自动补时间戳 */
+    private static array $columns = [];
+
+    public static function columns(string $table): array
+    {
+        if (!isset(self::$columns[$table])) {
+            $rows = self::all('PRAGMA table_info(' . $table . ')');
+            self::$columns[$table] = array_map(static fn(array $r): string => (string) $r['name'], $rows);
+        }
+        return self::$columns[$table];
+    }
+
+    public static function insert(string $table, array $row): void
+    {
+        $cols = self::columns($table);
+        if (in_array('created_at', $cols, true) && !array_key_exists('created_at', $row)) {
+            $row['created_at'] = Str::now();
+        }
+        if (in_array('updated_at', $cols, true) && !array_key_exists('updated_at', $row)) {
+            $row['updated_at'] = Str::now();
+        }
+        $keys = array_keys($row);
+        $sql = 'INSERT INTO ' . $table . ' (' . implode(',', $keys) . ') VALUES ('
+            . implode(',', array_map(fn($c) => ':' . $c, $keys)) . ')';
+        self::q($sql, $row);
+    }
+
+    public static function update(string $table, array $row, string $where, array $args): void
+    {
+        $cols = self::columns($table);
+        if (in_array('updated_at', $cols, true) && !array_key_exists('updated_at', $row)) {
+            $row['updated_at'] = Str::now();
+        }
+        $sets = implode(',', array_map(fn($c) => $c . ' = :' . $c, array_keys($row)));
+        self::q("UPDATE {$table} SET {$sets} WHERE {$where}", array_merge($row, $args));
+    }
+
+    public static function tx(callable $fn): mixed
+    {
+        $pdo = self::pdo();
+        $pdo->beginTransaction();
+        try {
+            $r = $fn();
+            $pdo->commit();
+            return $r;
+        } catch (Throwable $e) {
+            $pdo->rollBack();
+            throw $e;
+        }
+    }
+}
+
+final class Str
+{
+    private const ALPHABET = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';
+
+    /** ULID：单调、可按时间排序的主键 */
+    public static function ulid(): string
+    {
+        $time = (int) (microtime(true) * 1000);
+        $out = '';
+        for ($i = 9; $i >= 0; $i--) {
+            $out .= self::ALPHABET[$time % 32];
+            $time = intdiv($time, 32);
+        }
+        for ($i = 0; $i < 16; $i++) {
+            $out .= self::ALPHABET[random_int(0, 31)];
+        }
+        return $out;
+    }
+
+    /**
+     * URL slug：一律 ASCII，避免中文/编码造成路由与唯一性歧义。
+     * 有 intl 时先做 Any-Latin 转写（中文→拼音），再收敛到 [a-z0-9-]。
+     */
+    public static function slug(string $s, string $fallbackPrefix = 'item'): string
+    {
+        $s = trim($s);
+        if ($s !== '' && class_exists('Transliterator')) {
+            $t = \Transliterator::create('Any-Latin; Latin-ASCII');
+            if ($t) {
+                $s = (string) $t->transliterate($s);
+            }
+        }
+        $s = mb_strtolower($s);
+        $s = preg_replace('/[^a-z0-9]+/u', '-', $s) ?? '';
+        $s = trim($s, '-');
+        $s = preg_replace('/-{2,}/', '-', $s) ?? '';
+        if ($s === '') {
+            $s = $fallbackPrefix . '-' . substr(bin2hex(random_bytes(4)), 0, 8);
+        }
+        return mb_substr($s, 0, 80);
+    }
+
+    public static function now(): string
+    {
+        return gmdate('Y-m-d\TH:i:s\Z');
+    }
+
+    public static function day(): string
+    {
+        return gmdate('Y-m-d');
+    }
+
+    public static function rand(int $bytes = 16): string
+    {
+        return bin2hex(random_bytes($bytes));
+    }
+
+    public static function h(mixed $v): string
+    {
+        return htmlspecialchars((string) $v, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+    }
+}
+
+final class Req
+{
+    public static function method(): string
+    {
+        return strtoupper($_SERVER['REQUEST_METHOD'] ?? 'GET');
+    }
+
+    public static function path(): string
+    {
+        $uri = $_SERVER['REQUEST_URI'] ?? '/';
+        $p = parse_url($uri, PHP_URL_PATH) ?: '/';
+        // 支持部署在子路径
+        $base = Env::get('BASE_PATH', '');
+        if ($base && str_starts_with($p, $base)) {
+            $p = substr($p, strlen($base)) ?: '/';
+        }
+        return '/' . trim($p, '/');
+    }
+
+    /** 请求头缓存：php -S / FPM 下 Authorization 不一定进 $_SERVER，用 getallheaders 兜底 */
+    private static ?array $inHeaders = null;
+
+    private static function inHeaders(): array
+    {
+        if (self::$inHeaders === null) {
+            $h = [];
+            if (function_exists('getallheaders')) {
+                foreach ((array) getallheaders() as $k => $v) {
+                    $h[strtolower((string) $k)] = (string) $v;
+                }
+            }
+            if (!isset($h['authorization']) && isset($_SERVER['REDIRECT_HTTP_AUTHORIZATION'])) {
+                $h['authorization'] = (string) $_SERVER['REDIRECT_HTTP_AUTHORIZATION'];
+            }
+            self::$inHeaders = $h;
+        }
+        return self::$inHeaders;
+    }
+
+    public static function header(string $name): ?string
+    {
+        $lower = strtolower($name);
+        $viaAll = self::inHeaders()[$lower] ?? null;
+        if ($viaAll !== null && $viaAll !== '') {
+            return $viaAll;
+        }
+        $key = 'HTTP_' . str_replace('-', '_', strtoupper($name));
+        if (isset($_SERVER[$key])) {
+            return (string) $_SERVER[$key];
+        }
+        return match ($lower) {
+            'content-type' => isset($_SERVER['CONTENT_TYPE']) ? (string) $_SERVER['CONTENT_TYPE'] : null,
+            'content-length' => isset($_SERVER['CONTENT_LENGTH']) ? (string) $_SERVER['CONTENT_LENGTH'] : null,
+            default => null,
+        };
+    }
+
+    /** 只信任 proxy 转发的 X-Forwarded-For；直连时用 REMOTE_ADDR */
+    public static function ip(): string
+    {
+        $remote = $_SERVER['REMOTE_ADDR'] ?? '0.0.0.0';
+        if (self::header('x-internal-token') !== null && self::header('x-forwarded-for')) {
+            $parts = explode(',', (string) self::header('x-forwarded-for'));
+            return trim($parts[0]);
+        }
+        return $remote;
+    }
+
+    public static function ipHash(): string
+    {
+        // 日志与统计都不落原始 IP；盐每日轮换，兼顾 UV 计算与不可回溯
+        $salt = Env::get('IP_SALT', 'alaikis-default-salt');
+        return substr(hash('sha256', self::ip() . '|' . $salt . '|' . gmdate('Y-m-d')), 0, 32);
+    }
+
+    public static function sessionHash(): string
+    {
+        $ua = $_SERVER['HTTP_USER_AGENT'] ?? '';
+        $salt = Env::get('IP_SALT', 'alaikis-default-salt');
+        return substr(hash('sha256', self::ipHash() . '|' . $ua . '|' . $salt), 0, 32);
+    }
+
+    public static function body(): array
+    {
+        static $cache = null;
+        if ($cache !== null) {
+            return $cache;
+        }
+        $ctype = strtolower((string) self::header('content-type'));
+        if (str_contains($ctype, 'application/json')) {
+            $raw = file_get_contents('php://input') ?: '';
+            $d = json_decode($raw, true);
+            $cache = is_array($d) ? $d : [];
+        } else {
+            $cache = $_POST;
+        }
+        return $cache;
+    }
+
+    public static function input(string $key, mixed $default = null): mixed
+    {
+        $b = self::body();
+        return $b[$key] ?? $_GET[$key] ?? $default;
+    }
+
+    public static function query(string $key, mixed $default = null): mixed
+    {
+        return $_GET[$key] ?? $default;
+    }
+
+    public static function cookie(string $name): ?string
+    {
+        return $_COOKIE[$name] ?? null;
+    }
+
+    public static function requestId(): string
+    {
+        static $id = null;
+        if ($id === null) {
+            $id = self::header('x-request-id') ?: Str::rand(8);
+        }
+        return $id;
+    }
+}
+
+final class Res
+{
+    public static function header(string $k, string $v): void
+    {
+        header($k . ': ' . $v);
+    }
+
+    public static function securityHeaders(): void
+    {
+        header('X-Content-Type-Options: nosniff');
+        header('X-Frame-Options: SAMEORIGIN');
+        header('Referrer-Policy: strict-origin-when-cross-origin');
+        header('X-Request-Id: ' . Req::requestId());
+        // 不在任何响应里透出后端实现与内部地址
+        header_remove('X-Powered-By');
+        header_remove('Server');
+    }
+
+    public static function json(mixed $data, int $status = 200): never
+    {
+        self::securityHeaders();
+        http_response_code($status);
+        header('Content-Type: application/json; charset=utf-8');
+        echo json_encode($data, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+        exit;
+    }
+
+    public static function err(string $code, string $message, int $status = 400, array $extra = []): never
+    {
+        self::json(array_merge([
+            'code' => $code,
+            'message' => $message,
+            'request_id' => Req::requestId(),
+        ], $extra), $status);
+    }
+
+    public static function html(string $html, int $status = 200): never
+    {
+        self::securityHeaders();
+        http_response_code($status);
+        header('Content-Type: text/html; charset=utf-8');
+        echo $html;
+        exit;
+    }
+
+    public static function redirect(string $to, int $status = 303): never
+    {
+        self::securityHeaders();
+        http_response_code($status);
+        header('Location: ' . $to);
+        exit;
+    }
+
+    public static function noContent(): never
+    {
+        http_response_code(204);
+        exit;
+    }
+
+    public static function stream(string $path, string $mime, int $size): never
+    {
+        self::securityHeaders();
+        header('Content-Type: ' . $mime);
+        header('Content-Length: ' . $size);
+        header('Cache-Control: public, max-age=86400');
+        header('Accept-Ranges: bytes');
+        readfile($path);
+        exit;
+    }
+}
+
+final class Router
+{
+    /** @var array<int, array{method:string, pattern:string, handler:callable}> */
+    private array $routes = [];
+
+    public function add(string $method, string $pattern, callable $handler): void
+    {
+        $this->routes[] = ['method' => strtoupper($method), 'pattern' => $pattern, 'handler' => $handler];
+    }
+
+    public function get(string $p, callable $h): void { $this->add('GET', $p, $h); }
+    public function post(string $p, callable $h): void { $this->add('POST', $p, $h); }
+    public function put(string $p, callable $h): void { $this->add('PUT', $p, $h); }
+    public function patch(string $p, callable $h): void { $this->add('PATCH', $p, $h); }
+    public function delete(string $p, callable $h): void { $this->add('DELETE', $p, $h); }
+
+    public function dispatch(string $method, string $path): void
+    {
+        $allowed = [];
+        foreach ($this->routes as $r) {
+            $regex = '#^' . preg_replace('#\{([a-zA-Z_]+)\}#', '(?P<$1>[^/]+)', $r['pattern']) . '$#u';
+            if (preg_match($regex, $path, $m)) {
+                if ($r['method'] !== $method) {
+                    $allowed[] = $r['method'];
+                    continue;
+                }
+                $args = [];
+                foreach ($m as $k => $v) {
+                    if (!is_int($k)) {
+                        $args[$k] = $v;
+                    }
+                }
+                try {
+                    ($r['handler'])($args);
+                } catch (HttpError $e) {
+                    Res::err($e->errorCode, $e->getMessage(), $e->status);
+                } catch (Throwable $e) {
+                    Log::error('unhandled', [
+                        'error' => $e->getMessage(),
+                        'file' => $e->getFile() . ':' . $e->getLine(),
+                        'path' => $path,
+                    ]);
+                    // 对外只给 request_id，绝不吐栈
+                    Res::err('INTERNAL_ERROR', '服务器内部错误', 500);
+                }
+                return;
+            }
+        }
+        if ($allowed) {
+            Res::err('METHOD_NOT_ALLOWED', '方法不允许', 405, ['allowed' => array_values(array_unique($allowed))]);
+        }
+        if (str_starts_with($path, '/api/') || $path === '/mcp') {
+            Res::err('NOT_FOUND', '接口不存在', 404);
+        }
+        Res::html(Views::render('error', ['code' => 404, 'message' => '页面不存在']), 404);
+    }
+}
+
+final class HttpError extends RuntimeException
+{
+    public function __construct(string $message, public int $status = 400, public string $errorCode = 'BAD_REQUEST')
+    {
+        parent::__construct($message);
+    }
+}
+
+final class Log
+{
+    public static function write(string $channel, string $level, array $ctx): void
+    {
+        $dir = Env::get('LOG_DIR', APP_ROOT . '/data/logs');
+        if (!is_dir($dir)) {
+            mkdir($dir, 0775, true);
+        }
+        $file = $dir . '/' . $channel . '-' . gmdate('Y-m-d') . '.jsonl';
+        $line = json_encode([
+            'ts' => (new DateTimeImmutable('now', new DateTimeZone('UTC')))->format('Y-m-d\TH:i:s.v\Z'),
+            'level' => $level,
+            'channel' => $channel,
+            'request_id' => Req::requestId(),
+            'ctx' => $ctx,
+        ], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) . "\n";
+        // 100MB 轮转
+        if (is_file($file) && filesize($file) > 100 * 1024 * 1024) {
+            rename($file, $file . '.' . time());
+        }
+        file_put_contents($file, $line, FILE_APPEND | LOCK_EX);
+    }
+
+    public static function info(string $msg, array $ctx = []): void { self::write('app', 'info', ['msg' => $msg] + $ctx); }
+    public static function warn(string $msg, array $ctx = []): void { self::write('app', 'warn', ['msg' => $msg] + $ctx); }
+    public static function error(string $msg, array $ctx = []): void { self::write('app', 'error', ['msg' => $msg] + $ctx); }
+
+    public static function access(string $method, string $path, int $status, int $ms): void
+    {
+        self::write('access', 'info', [
+            'method' => $method, 'path' => $path, 'status' => $status,
+            'ms' => $ms, 'ip_hash' => Req::ipHash(),
+        ]);
+    }
+}
+
+final class Audit
+{
+    public static function log(string $action, ?string $siteId, ?string $targetType, ?string $targetId, ?array $diff = null, string $result = 'ok'): void
+    {
+        Db::insert('audit_logs', [
+            'id' => Str::ulid(),
+            'ts' => Str::now(),
+            'request_id' => Req::requestId(),
+            'site_id' => $siteId,
+            'actor_id' => Auth::id(),
+            'action' => $action,
+            'target_type' => $targetType,
+            'target_id' => $targetId,
+            'diff_json' => $diff === null ? null : json_encode($diff, JSON_UNESCAPED_UNICODE),
+            'ip_hash' => Req::ipHash(),
+            'result' => $result,
+        ]);
+    }
+}
+
+final class Rate
+{
+    /** 固定窗口限流：bucket 形如 register:<ip_hash> */
+    public static function hit(string $bucket, int $limit, int $windowSeconds): bool
+    {
+        $window = gmdate('Y-m-d\TH:i:s', (int) (floor(time() / $windowSeconds) * $windowSeconds));
+        Db::q(
+            'INSERT INTO rate_limits(bucket, window_start, count) VALUES(?,?,1)
+             ON CONFLICT(bucket, window_start) DO UPDATE SET count = count + 1',
+            [$bucket, $window]
+        );
+        $n = (int) Db::val('SELECT count FROM rate_limits WHERE bucket = ? AND window_start = ?', [$bucket, $window]);
+        return $n <= $limit;
+    }
+
+    public static function assert(string $bucket, int $limit, int $windowSeconds, string $message = '操作过于频繁，请稍后再试'): void
+    {
+        if (!self::hit($bucket, $limit, $windowSeconds)) {
+            throw new HttpError($message, 429, 'RATE_LIMITED');
+        }
+    }
+}
+
+final class Analytics
+{
+    /** 明细保留 30 天 / 汇总 400 天，这里的窗口只读汇总表，查询成本恒定 */
+    public static function summary(string $siteId, int $days = 30): array
+    {
+        $from = self::fromDay($days);
+        $row = Db::one(
+            'SELECT COALESCE(SUM(pv),0) AS pv, COALESCE(SUM(uv),0) AS uv FROM analytics_daily WHERE site_id = ? AND day >= ?',
+            [$siteId, $from]
+        );
+        return ['pv' => (int) ($row['pv'] ?? 0), 'uv' => (int) ($row['uv'] ?? 0), 'days' => $days, 'from' => $from];
+    }
+
+    public static function daily(string $siteId, int $days = 30): array
+    {
+        return Db::all(
+            'SELECT day, SUM(pv) AS pv, SUM(uv) AS uv FROM analytics_daily
+             WHERE site_id = ? AND day >= ? GROUP BY day ORDER BY day ASC',
+            [$siteId, self::fromDay($days)]
+        );
+    }
+
+    public static function topPaths(string $siteId, int $days = 30, int $limit = 10): array
+    {
+        return Db::all(
+            'SELECT path, SUM(pv) AS pv, SUM(uv) AS uv FROM analytics_daily
+             WHERE site_id = ? AND day >= ? GROUP BY path ORDER BY pv DESC LIMIT ?',
+            [$siteId, self::fromDay($days), $limit]
+        );
+    }
+
+    public static function referrers(string $siteId, int $days = 30, int $limit = 8): array
+    {
+        return Db::all(
+            'SELECT referrer_host, COUNT(*) AS pv FROM analytics_events
+             WHERE site_id = ? AND day >= ? AND is_bot = 0 GROUP BY referrer_host ORDER BY pv DESC LIMIT ?',
+            [$siteId, self::fromDay($days), $limit]
+        );
+    }
+
+    public static function devices(string $siteId, int $days = 30): array
+    {
+        return Db::all(
+            'SELECT device, COUNT(*) AS pv FROM analytics_events
+             WHERE site_id = ? AND day >= ? AND is_bot = 0 GROUP BY device ORDER BY pv DESC',
+            [$siteId, self::fromDay($days)]
+        );
+    }
+
+    public static function today(string $siteId): array
+    {
+        $row = Db::one(
+            'SELECT COALESCE(SUM(pv),0) AS pv, COALESCE(SUM(uv),0) AS uv FROM analytics_daily WHERE site_id = ? AND day = ?',
+            [$siteId, Str::day()]
+        );
+        return ['pv' => (int) ($row['pv'] ?? 0), 'uv' => (int) ($row['uv'] ?? 0)];
+    }
+
+    private static function fromDay(int $days): string
+    {
+        $days = max(1, min(400, $days));
+        return gmdate('Y-m-d', time() - ($days - 1) * 86400);
+    }
+
+    public static function collect(array $in, string $siteId): void
+    {
+        $ua = (string) ($_SERVER['HTTP_USER_AGENT'] ?? '');
+        $isBot = self::isBot($ua);
+        Db::insert('analytics_events', [
+            'id' => Str::ulid(),
+            'ts' => Str::now(),
+            'day' => Str::day(),
+            'site_id' => $siteId,
+            'session_hash' => Req::sessionHash(),
+            'path' => substr((string) ($in['path'] ?? '/'), 0, 500),
+            'status' => (int) ($in['status'] ?? 200),
+            'referrer_host' => self::hostOf((string) ($in['referrer'] ?? '')),
+            'utm_source' => isset($in['utm_source']) ? substr((string) $in['utm_source'], 0, 100) : null,
+            'country' => substr((string) (Req::header('cf-ipcountry') ?? ''), 0, 8) ?: null,
+            'region' => null,
+            'device' => self::device($ua),
+            'browser' => self::browser($ua),
+            'os' => self::os($ua),
+            'is_bot' => $isBot ? 1 : 0,
+            'duration_ms' => isset($in['duration_ms']) ? (int) $in['duration_ms'] : null,
+            'request_id' => Req::requestId(),
+        ]);
+        if ($isBot) {
+            return;
+        }
+        $day = Str::day();
+        $path = substr((string) ($in['path'] ?? '/'), 0, 500);
+        Db::q(
+            'INSERT INTO analytics_daily(site_id, day, path, pv, uv, sessions, avg_duration)
+             VALUES(?,?,?,1,0,0,0)
+             ON CONFLICT(site_id, day, path) DO UPDATE SET pv = pv + 1',
+            [$siteId, $day, $path]
+        );
+        $first = Db::q(
+            'INSERT OR IGNORE INTO analytics_sessions(site_id, day, session_hash) VALUES(?,?,?)',
+            [$siteId, $day, Req::sessionHash()]
+        );
+        if ($first->rowCount() > 0) {
+            Db::q('UPDATE analytics_daily SET uv = uv + 1, sessions = sessions + 1 WHERE site_id = ? AND day = ? AND path = ?', [$siteId, $day, $path]);
+        }
+    }
+
+    private static function hostOf(string $url): ?string
+    {
+        if ($url === '') {
+            return null;
+        }
+        $h = parse_url($url, PHP_URL_HOST);
+        return is_string($h) ? substr(strtolower($h), 0, 100) : null;
+    }
+
+    public static function isBot(string $ua): bool
+    {
+        return (bool) preg_match('/bot|crawler|spider|crawling|facebookexternalhit|curl|wget|headless/i', $ua);
+    }
+
+    public static function device(string $ua): string
+    {
+        if (preg_match('/iPad|Tablet/i', $ua)) return 'tablet';
+        if (preg_match('/Mobile|Android|iPhone/i', $ua)) return 'mobile';
+        return 'desktop';
+    }
+
+    public static function browser(string $ua): string
+    {
+        return match (true) {
+            (bool) preg_match('/Edg\//i', $ua) => 'Edge',
+            (bool) preg_match('/Chrome\//i', $ua) => 'Chrome',
+            (bool) preg_match('/Safari\//i', $ua) => 'Safari',
+            (bool) preg_match('/Firefox\//i', $ua) => 'Firefox',
+            default => 'other',
+        };
+    }
+
+    public static function os(string $ua): string
+    {
+        return match (true) {
+            (bool) preg_match('/Windows/i', $ua) => 'Windows',
+            (bool) preg_match('/iPhone|iPad|iOS/i', $ua) => 'iOS',
+            (bool) preg_match('/Android/i', $ua) => 'Android',
+            (bool) preg_match('/Mac OS X/i', $ua) => 'macOS',
+            (bool) preg_match('/Linux/i', $ua) => 'Linux',
+            default => 'other',
+        };
+    }
+}

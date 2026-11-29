@@ -1,0 +1,46 @@
+# ---- 环境与密钥（绝不入库） ----
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# ---- 运行时数据：SQLite 库、日志、上传媒体、缓存、临时解包 ----
+data/
+backups/
+
+# ---- 数据库文件（防误提交） ----
+*.sqlite
+*.sqlite3
+*.sqlite-journal
+*.db
+
+# ---- 日志与临时文件 ----
+*.log
+*.tmp
+*.temp
+*.swp
+*.swo
+*~
+
+# ---- 备份与补丁残留 ----
+*.bak
+*.bak-*
+*.orig
+*.rej
+*.copy
+
+# ---- 工具与系统文件 ----
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db
+desktop.ini
+.php-cs-fixer.cache
+.phpunit.result.cache
+
+# ---- 打包产物 ----
+/dist/
+/build/
+anglersites-*.zip
+SHA256SUMS.txt

@@ -1,0 +1,81 @@
+<?php
+/** @var array $site */ /** @var string $view */ /** @var array $posts */ /** @var ?array $entry */
+/** @var array $seo */ /** @var array $menu */
+$seo = $seo ?? [];
+$menu = $menu ?? [];
+?>
+<!doctype html>
+<html lang="<?= Str::h((string) ($seo['locale'] ?? 'zh-CN')) ?>">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title><?= Str::h((string) ($seo['title'] ?? $site['name'])) ?></title>
+<?php if (!empty($seo['description'])): ?>
+<meta name="description" content="<?= Str::h((string) $seo['description']) ?>">
+<?php endif; ?>
+<?php if (isset($seo['indexable']) && $seo['indexable'] === false): ?>
+<meta name="robots" content="noindex,nofollow">
+<?php endif; ?>
+<meta property="og:site_name" content="<?= Str::h((string) $site['name']) ?>">
+<meta property="og:title" content="<?= Str::h((string) ($seo['title'] ?? $site['name'])) ?>">
+<meta property="og:type" content="<?= $view === 'post' ? 'article' : 'website' ?>">
+<link rel="stylesheet" href="/assets/app.css">
+</head>
+<body>
+<header class="site-header">
+  <div class="wrap">
+    <a href="/" class="brand" style="color:inherit"><span class="brand-mark"><?= Str::h(mb_substr((string) $site['name'], 0, 1)) ?></span> <?= Str::h((string) $site['name']) ?></a>
+    <nav class="row" style="gap:var(--s4);font-size:13.5px">
+      <?php foreach ($menu as $m): ?>
+        <a href="<?= Str::h((string) $m['href']) ?>"><?= Str::h((string) $m['label']) ?></a>
+      <?php endforeach; ?>
+    </nav>
+  </div>
+</header>
+
+<main class="site-body">
+<?php if ($view === 'post' && $entry): ?>
+  <article>
+    <div class="post-meta"><?= Views::time((string) ($entry['published_at'] ?? $entry['updated_at'])) ?></div>
+    <h1 class="article-title"><?= Str::h((string) ($entry['data']['title'] ?? $entry['slug'] ?? '')) ?></h1>
+    <div class="prose"><?= Render::portableToHtml($entry['data']['body'] ?? '') ?></div>
+  </article>
+  <div style="margin-top:var(--s6)"><a href="/" style="font-size:13.5px">← 返回列表</a></div>
+
+<?php elseif ($view === 'page' && $entry): ?>
+  <article>
+    <h1 class="article-title"><?= Str::h((string) ($entry['data']['title'] ?? '')) ?></h1>
+    <div class="prose"><?= Render::portableToHtml($entry['data']['body'] ?? '') ?></div>
+  </article>
+
+<?php else: ?>
+  <?php if (!$posts): ?>
+    <div class="empty">
+      <h3><?= Str::h((string) $site['name']) ?></h3>
+      <p>站点已经跑起来了，但还没有发布内容。<br>进后台写第一篇试试。</p>
+      <a class="btn btn-primary" href="/admin">进入后台</a>
+    </div>
+  <?php else: ?>
+    <div class="post-list">
+      <?php foreach ($posts as $p): ?>
+        <?php
+          $title = (string) ($p['data']['title'] ?? $p['slug'] ?? '');
+          $href = '/' . ($p['collection_slug'] === 'pages' ? 'p/' : 'post/') . rawurlencode((string) ($p['data']['slug'] ?? $p['slug'] ?? ''));
+          $excerpt = Render::excerpt($p['data']['body'] ?? '', 120);
+        ?>
+        <div class="post-item">
+          <div class="post-meta"><?= Views::time((string) ($p['published_at'] ?? $p['updated_at'])) ?></div>
+          <h2><a href="<?= Str::h($href) ?>" style="color:inherit"><?= Str::h($title) ?></a></h2>
+          <?php if ($excerpt !== ''): ?><p><?= Str::h($excerpt) ?></p><?php endif; ?>
+        </div>
+      <?php endforeach; ?>
+    </div>
+  <?php endif; ?>
+<?php endif; ?>
+</main>
+
+<footer style="border-top:1px solid var(--c-border);margin-top:var(--s7);padding:var(--s5) 0;text-align:center;font-size:12.5px;color:var(--c-muted)">
+  <?= Str::h((string) $site['name']) ?> · 由 渔夫建站 驱动
+</footer>
+</body>
+</html>

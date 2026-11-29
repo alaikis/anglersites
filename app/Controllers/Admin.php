@@ -1,0 +1,560 @@
+<?php
+declare(strict_types=1);
+
+/* ============================================================
+ * 后台控制器：会话认证 + PRG 表单 + 抽屉局部渲染
+ * 所有写操作先过 Auth::assertCsrf()，站点上下文一律由 URL slug 解析
+ * ============================================================ */
+
+final class Admin
+{
+    /* ---------------- 通用上下文 ---------------- */
+
+    private static function ctx(string $siteSlug, string $active = ''): array
+    {
+        $user = Auth::requireUser();
+        $site = SiteContext::resolve($siteSlug, (string) $user['id']);
+        return [
+            'user' => $user,
+            'site' => $site,
+            'sites' => Membership::sitesOf((string) $user['id']),
+            'active' => $active,
+        ];
+    }
+
+    private static function base(array $site): string
+    {
+        return '/admin/s/' . rawurlencode((string) $site['slug']);
+    }
+
+    private static function go(string $siteSlug, string $path, string $ok = '', string $err = ''): void
+    {
+        $q = [];
+        if ($ok !== '') {
+            $q['ok'] = $ok;
+        }
+        if ($err !== '') {
+            $q['err'] = $err;
+        }
+        $url = '/admin/s/' . rawurlencode($siteSlug) . $path . ($q ? '?' . http_build_query($q) : '');
+        Res::redirect($url);
+    }
+
+    /* ---------------- 入口 ---------------- */
+
+    public static function index(array $args): void
+    {
+        $user = Auth::requireUser();
+        $sites = Membership::sitesOf((string) $user['id']);
+        if (!$sites) {
+            Res::redirect('/onboarding');
+        }
+        Res::redirect('/admin/s/' . rawurlencode((string) $sites[0]['slug']));
+    }
+
+    /* ---------------- 仪表盘 ---------------- */
+
+    public static function dashboard(array $args): void
+    {
+        $c = self::ctx((string) $args['site'], 'dashboard');
+        $site = $c['site'];
+        $sid = (string) $site['id'];
+        $today = Analytics::today($sid);
+
+        $stats = [
+            'published' => (int) Db::val("SELECT COUNT(*) FROM entries WHERE site_id = ? AND status = 'published' AND deleted_at IS NULL", [$sid]),
+            'entries' => (int) Db::val('SELECT COUNT(*) FROM entries WHERE site_id = ? AND deleted_at IS NULL', [$sid]),
+            'drafts' => (int) Db::val("SELECT COUNT(*) FROM entries WHERE site_id = ? AND status = 'draft' AND deleted_at IS NULL", [$sid]),
+            'pv_today' => $today['pv'],
+            'uv_today' => $today['uv'],
+        ];
+
+        $rows = Db::all(
+            'SELECT e.*, c.slug AS collection_slug FROM entries e JOIN collections c ON c.id = e.collection_id
+             WHERE e.site_id = ? AND e.deleted_at IS NULL ORDER BY e.updated_at DESC LIMIT 8',
+            [$sid]
+        );
+        $recent = array_map([Entries::class, 'decorate'], $rows);
+
+        Res::html(Views::admin('dashboard', [
+            'site' => $site,
+            'stats' => $stats,
+            'recent' => $recent,
+            'usage' => Media::usageOf($sid),
+            'domains' => Domains::listOf($sid),
+            'topPaths' => Analytics::topPaths($sid, 7, 5),
+        ], $c, '仪表盘'));
+    }
+
+    /* ---------------- 集合 ---------------- */
+
+    public static function collections(array $args): void
+    {
+        $c = self::ctx((string) $args['site'], 'collections');
+        Res::html(Views::admin('collections', [
+            'site' => $c['site'],
+            'collections' => Collections::listOf((string) $c['site']['id']),
+        ], $c, '内容模型'));
+    }
+
+    /* ---------------- 条目列表 ---------------- */
+
+    public static function entries(array $args): void
+    {
+        $c = self::ctx((string) $args['site'], 'entries');
+        $sid = (string) $c['site']['id'];
+        $collections = Collections::listOf($sid);
+        $want = (string) (Req::query('collection') ?? '');
+        $collection = null;
+        foreach ($collections as $col) {
+            if ($want === '' || $col['slug'] === $want || $col['id'] === $want) {
+                $collection = $col;
+                break;
+            }
+        }
+        if (!$collection) {
+            $collection = $collections[0] ?? null;
+        }
+        if (!$collection) {
+            Res::html(Views::admin('collections', ['site' => $c['site'], 'collections' => []], $c, '内容模型'));
+            return;
+        }
+        $page = max(1, (int) (Req::query('page') ?? 1));
+        $q = trim((string) (Req::query('q') ?? ''));
+        Res::html(Views::admin('entries', [
+            'site' => $c['site'],
+            'collection' => $collection,
+            'collections' => $collections,
+            'list' => Entries::adminList($sid, $collection, $page, 20, $q),
+            'q' => $q,
+        ], $c, (string) $collection['name']));
+    }
+
+    /* ---------------- 条目编辑（抽屉内局部渲染） ---------------- */
+
+    public static function entryNew(array $args): void
+    {
+        $c = self::ctx((string) $args['site'], 'entries');
+        $sid = (string) $c['site']['id'];
+        $collection = Collections::get($sid, (string) (Req::query('collection') ?? 'posts'));
+        $values = [];
+        foreach ($collection['fields'] as $f) {
+            $values[$f['slug']] = $f['type'] === 'boolean' ? false : '';
+        }
+        Res::html(Views::render('partial/entry_form', [
+            'site' => $c['site'],
+            'collection' => $collection,
+            'entry' => null,
+            'values' => $values,
+            'error' => null,
+            'partial' => true,
+        ]));
+    }
+
+    public static function entryEdit(array $args): void
+    {
+        $c = self::ctx((string) $args['site'], 'entries');
+        $sid = (string) $c['site']['id'];
+        $entry = Entries::get($sid, (string) $args['id']);
+        $collection = Collections::get($sid, (string) $entry['collection_id']);
+        Res::html(Views::render('partial/entry_form', [
+            'site' => $c['site'],
+            'collection' => $collection,
+            'entry' => $entry,
+            'values' => $entry['draft'] ?: $entry['data'],
+            'error' => null,
+            'partial' => true,
+        ]));
+    }
+
+    /** 表单字段 → 数据体（只保留集合声明过的字段） */
+    private static function collectInput(array $collection): array
+    {
+        $post = Req::body();
+        $data = [];
+        foreach ($collection['fields'] as $f) {
+            $k = $f['slug'];
+            if ($f['type'] === 'boolean') {
+                $data[$k] = !empty($post[$k]);
+                continue;
+            }
+            if (!array_key_exists($k, $post)) {
+                // 兼容旧表单/外部脚本的 body_html 命名
+                if (array_key_exists($k . '_html', $post)) {
+                    $data[$k] = trim((string) $post[$k . '_html']);
+                }
+                continue;
+            }
+            $v = $post[$k];
+            $data[$k] = is_string($v) ? trim($v) : $v;
+        }
+        return $data;
+    }
+
+    public static function entryStore(array $args): void
+    {
+        Auth::assertCsrf();
+        $c = self::ctx((string) $args['site'], 'entries');
+        $sid = (string) $c['site']['id'];
+        $collection = Collections::get($sid, (string) (Req::query('collection') ?? 'posts'));
+        $data = self::collectInput($collection);
+        $publish = !empty(Req::body()['publish_now']);
+        try {
+            $entry = Entries::create($sid, $collection, $data, $publish ? 'published' : 'draft');
+        } catch (HttpError $e) {
+            Res::html(Views::render('partial/entry_form', [
+                'site' => $c['site'],
+                'collection' => $collection,
+                'entry' => null,
+                'values' => $data,
+                'error' => $e->getMessage(),
+                'partial' => true,
+            ]) , $e->status);
+            return;
+        }
+        self::go((string) $c['site']['slug'], '/entries?collection=' . rawurlencode((string) $collection['slug']), $publish ? '已创建并发布' : '草稿已创建');
+    }
+
+    public static function entryUpdate(array $args): void
+    {
+        Auth::assertCsrf();
+        $c = self::ctx((string) $args['site'], 'entries');
+        $sid = (string) $c['site']['id'];
+        $entry = Entries::get($sid, (string) $args['id']);
+        $collection = Collections::get($sid, (string) $entry['collection_id']);
+        $data = self::collectInput($collection);
+        $revRaw = Req::body()['_rev'] ?? null;
+        $rev = ($revRaw === null || $revRaw === '') ? null : (int) $revRaw;
+        $publish = !empty(Req::body()['publish_now']);
+        try {
+            Entries::update($sid, $collection, (string) $entry['id'], $data, $rev, $rev === 0 && $entry['status'] === 'draft');
+            if ($publish && (string) $entry['status'] !== 'published') {
+                Entries::publish($sid, (string) $entry['id']);
+            }
+        } catch (HttpError $e) {
+            $fresh = Entries::get($sid, (string) $args['id']);
+            Res::html(Views::render('partial/entry_form', [
+                'site' => $c['site'],
+                'collection' => $collection,
+                'entry' => $fresh,
+                'values' => $data,
+                'error' => $e->getMessage(),
+                'partial' => true,
+            ]), 409);
+            return;
+        }
+        self::go((string) $c['site']['slug'], '/entries?collection=' . rawurlencode((string) $collection['slug']), $publish ? '已保存并发布' : '草稿已保存');
+    }
+
+    public static function entryPublish(array $args): void
+    {
+        Auth::assertCsrf();
+        $c = self::ctx((string) $args['site'], 'entries');
+        $sid = (string) $c['site']['id'];
+        $entry = Entries::get($sid, (string) $args['id']);
+        Entries::publish($sid, (string) $entry['id']);
+        self::go((string) $c['site']['slug'], '/entries?collection=' . rawurlencode((string) Collections::get($sid, (string) $entry['collection_id'])['slug']), '已发布');
+    }
+
+    public static function entryUnpublish(array $args): void
+    {
+        Auth::assertCsrf();
+        $c = self::ctx((string) $args['site'], 'entries');
+        $sid = (string) $c['site']['id'];
+        $entry = Entries::get($sid, (string) $args['id']);
+        Entries::unpublish($sid, (string) $entry['id']);
+        self::go((string) $c['site']['slug'], '/entries?collection=' . rawurlencode((string) Collections::get($sid, (string) $entry['collection_id'])['slug']), '已转为草稿');
+    }
+
+    public static function entryDelete(array $args): void
+    {
+        Auth::assertCsrf();
+        $c = self::ctx((string) $args['site'], 'entries');
+        $sid = (string) $c['site']['id'];
+        $entry = Entries::get($sid, (string) $args['id']);
+        Entries::trash($sid, (string) $entry['id']);
+        self::go((string) $c['site']['slug'], '/entries?collection=' . rawurlencode((string) Collections::get($sid, (string) $entry['collection_id'])['slug']), '已移入回收站');
+    }
+
+    /* ---------------- 媒体 ---------------- */
+
+    public static function media(array $args): void
+    {
+        $c = self::ctx((string) $args['site'], 'media');
+        $sid = (string) $c['site']['id'];
+        Res::html(Views::admin('media', [
+            'site' => $c['site'],
+            'usage' => Media::usageOf($sid),
+            'list' => Media::listOf($sid, max(1, (int) (Req::query('page') ?? 1)), 24),
+            'mode' => (string) Env::get('MEDIA_MODE', 'local'),
+        ], $c, '媒体库'));
+    }
+
+    public static function mediaUpload(array $args): void
+    {
+        Auth::assertCsrf();
+        $c = self::ctx((string) $args['site'], 'media');
+        $sid = (string) $c['site']['id'];
+        $file = $_FILES['file'] ?? null;
+        if (!is_array($file) || ($file['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_OK) {
+            self::go((string) $c['site']['slug'], '/media', '', '上传失败：未收到文件');
+            return;
+        }
+        if ((int) $file['size'] > 32 * 1024 * 1024) {
+            self::go((string) $c['site']['slug'], '/media', '', '上传失败：单个文件不超过 32MB');
+            return;
+        }
+        try {
+            Media::storeFromPath($sid, (string) $file['tmp_name'], (string) $file['name'], (string) ($file['type'] ?: ''));
+        } catch (HttpError $e) {
+            self::go((string) $c['site']['slug'], '/media', '', $e->getMessage());
+            return;
+        }
+        self::go((string) $c['site']['slug'], '/media', '已上传');
+    }
+
+    public static function mediaTrash(array $args): void
+    {
+        Auth::assertCsrf();
+        $c = self::ctx((string) $args['site'], 'media');
+        Media::trash((string) $c['site']['id'], (string) $args['id']);
+        self::go((string) $c['site']['slug'], '/media', '已移入回收站');
+    }
+
+    /* ---------------- 使用文档 ---------------- */
+
+    public static function docs(array $args): void
+    {
+        $c = self::ctx((string) $args['site'], 'docs');
+        $sid = (string) $c['site']['id'];
+        $mode = strtolower((string) Env::get('MEDIA_MODE', 'local'));
+        Res::html(Views::admin('docs', [
+            'site' => $c['site'],
+            'mode' => $mode === 's3' ? 's3' : 'local',
+            's3Ready' => $mode === 's3'
+                && (string) Env::get('S3_ENDPOINT', '') !== ''
+                && (string) Env::get('S3_BUCKET', '') !== '',
+            'region' => (string) Env::get('S3_REGION', 'auto'),
+            'usage' => Media::usageOf($sid),
+            'previewUrl' => '/preview/' . $c['site']['slug'] . '/',
+            'primaryHost' => Sites::primaryHost($sid),
+            'loginUrl' => '/login',
+        ], $c, '使用文档'));
+    }
+
+    /* ---------------- 统计 ---------------- */
+
+    public static function analytics(array $args): void
+    {
+        $c = self::ctx((string) $args['site'], 'analytics');
+        $sid = (string) $c['site']['id'];
+        $days = max(1, min(400, (int) (Req::query('days') ?? 30)));
+        Res::html(Views::admin('analytics', [
+            'site' => $c['site'],
+            'summary' => Analytics::summary($sid, $days),
+            'daily' => Analytics::daily($sid, $days),
+            'topPaths' => Analytics::topPaths($sid, $days, 10),
+            'refs' => Analytics::referrers($sid, $days, 8),
+            'devices' => Analytics::devices($sid, $days),
+            'days' => $days,
+        ], $c, '访问统计'));
+    }
+
+    /* ---------------- 域名 ---------------- */
+
+    public static function domains(array $args): void
+    {
+        $c = self::ctx((string) $args['site'], 'domains');
+        Res::html(Views::admin('domains', [
+            'site' => $c['site'],
+            'domains' => Domains::listOf((string) $c['site']['id']),
+            'probe' => null,
+        ], $c, '域名'));
+    }
+
+    public static function domainAdd(array $args): void
+    {
+        Auth::assertCsrf();
+        $c = self::ctx((string) $args['site'], 'domains');
+        try {
+            Domains::add((string) $c['site']['id'], (string) (Req::body()['hostname'] ?? ''));
+        } catch (HttpError $e) {
+            // 校验类错误（422 格式不合法 / 409 域名冲突）直接以原状态码回显，便于前端与脚本识别
+            $status = ($e->status >= 400 && $e->status < 500) ? $e->status : 400;
+            $c['flash'] = ['err' => $e->getMessage()];
+            Res::html(Views::admin('domains', [
+                'domains' => Domains::listOf((string) $c['site']['id']),
+                'probe' => null,
+            ], $c, '域名'), $status);
+            return;
+        }
+        self::go((string) $c['site']['slug'], '/domains', '域名已添加，请按提示配置 DNS');
+    }
+
+    public static function domainPrimary(array $args): void
+    {
+        Auth::assertCsrf();
+        $c = self::ctx((string) $args['site'], 'domains');
+        Domains::setPrimary((string) $c['site']['id'], (string) $args['id']);
+        self::go((string) $c['site']['slug'], '/domains', '主域已切换');
+    }
+
+    public static function domainVerify(array $args): void
+    {
+        Auth::assertCsrf();
+        $c = self::ctx((string) $args['site'], 'domains');
+        $sid = (string) $c['site']['id'];
+        $probe = Domains::verify($sid, (string) $args['id']);
+        Res::html(Views::admin('domains', [
+            'site' => $c['site'],
+            'domains' => Domains::listOf($sid),
+            'probe' => $probe,
+        ], $c, '域名'));
+    }
+
+    public static function domainDelete(array $args): void
+    {
+        Auth::assertCsrf();
+        $c = self::ctx((string) $args['site'], 'domains');
+        Domains::remove((string) $c['site']['id'], (string) $args['id']);
+        self::go((string) $c['site']['slug'], '/domains', '域名已解绑');
+    }
+
+    /* ---------------- 设置与令牌 ---------------- */
+
+    public static function settings(array $args): void
+    {
+        $c = self::ctx((string) $args['site'], 'settings');
+        $sid = (string) $c['site']['id'];
+        Res::html(Views::admin('settings', [
+            'site' => $c['site'],
+            'settings' => Settings::all($sid),
+            'tokens' => self::tokens($sid),
+            'scopes' => Scope::ALL,
+            'newToken' => (string) (Req::query('token') ?? '') ?: null,
+            'update' => Update::panel(),
+        ], $c, '设置'));
+    }
+
+    /* ---------------- 版本检测与自动更新 ----------------
+     * 检查：只读，仅访问 GitHub Releases 并写 data/tmp 缓存。
+     * 安装：高风险，会覆盖程序文件，必须由用户勾选确认后提交。
+     */
+
+    public static function updateCheck(array $args): void
+    {
+        Auth::assertCsrf();
+        $c = self::ctx((string) $args['site'], 'settings');
+        $info = Update::check(true);
+        if (empty($info['ok'])) {
+            self::go((string) $c['site']['slug'], '/settings', '', '检查更新失败：' . (string) ($info['error'] ?? '未知错误'));
+            return;
+        }
+        Audit::log('system.update.check', (string) $c['site']['id'], 'instance', null, [
+            'current' => (string) ($info['current'] ?? ''),
+            'latest' => (string) ($info['latest'] ?? ''),
+        ]);
+        if (!empty($info['update_available'])) {
+            self::go(
+                (string) $c['site']['slug'],
+                '/settings',
+                '发现新版本 v' . (string) $info['latest'] . '（当前 v' . (string) $info['current'] . '），更新说明见下方'
+            );
+            return;
+        }
+        self::go((string) $c['site']['slug'], '/settings', '当前已是最新版本（v' . (string) $info['current'] . '）');
+    }
+
+    public static function updateApply(array $args): void
+    {
+        Auth::assertCsrf();
+        $c = self::ctx((string) $args['site'], 'settings');
+        $slug = (string) $c['site']['slug'];
+        $post = Req::body();
+        if ((string) ($post['confirm'] ?? '') !== 'yes') {
+            self::go($slug, '/settings', '', '更新未执行：请先勾选「我已知晓覆盖风险」再提交。');
+            return;
+        }
+        @set_time_limit(300);
+        @ignore_user_abort(true);
+
+        $info = Update::check(true);
+        $result = Update::apply($info);
+        Audit::log('system.update.apply', (string) $c['site']['id'], 'instance', null, [
+            'from' => (string) ($result['from'] ?? ''),
+            'to' => (string) ($result['to'] ?? ''),
+            'ok' => (bool) ($result['ok'] ?? false),
+            'files' => (int) ($result['files'] ?? 0),
+            'backup' => $result['backup'] ?? null,
+        ], !empty($result['ok']) ? 'ok' : 'failed');
+
+        if (!empty($result['ok'])) {
+            self::go($slug, '/settings', (string) ($result['message'] ?? '更新完成'));
+            return;
+        }
+        self::go($slug, '/settings', '', (string) ($result['message'] ?? '更新失败'));
+    }
+
+    private static function tokens(string $siteId): array
+    {
+        $rows = Db::all('SELECT * FROM api_tokens WHERE site_id = ? ORDER BY created_at DESC', [$siteId]);
+        foreach ($rows as &$r) {
+            $scopes = json_decode((string) $r['scopes_json'], true) ?: [];
+            $r['scopes'] = implode(' ', $scopes);
+            $r['prefix'] = substr((string) $r['token_hash'], 0, 10);
+        }
+        return $rows;
+    }
+
+    public static function settingsSave(array $args): void
+    {
+        Auth::assertCsrf();
+        $c = self::ctx((string) $args['site'], 'settings');
+        $sid = (string) $c['site']['id'];
+        $sidCached = $sid;
+        $post = Req::body();
+        $map = [
+            'site_name' => 'string',
+            'site_description' => 'string',
+            'locale' => 'string',
+            'timezone' => 'string',
+            'indexable' => 'flag',
+        ];
+        foreach ($map as $k => $type) {
+            if (!array_key_exists($k, $post)) {
+                if ($type === 'flag') {
+                    Settings::set($sidCached, $k, '0');
+                }
+                continue;
+            }
+            Settings::set($sidCached, $k, $type === 'flag' ? '1' : (string) $post[$k]);
+        }
+        Audit::log('site.settings.update', $sidCached, 'settings', null, array_keys($map));
+        self::go((string) $c['site']['slug'], '/settings', '设置已保存');
+    }
+
+    public static function tokenCreate(array $args): void
+    {
+        Auth::assertCsrf();
+        $c = self::ctx((string) $args['site'], 'settings');
+        $sid = (string) $c['site']['id'];
+        $post = Req::body();
+        $scopes = array_values(array_intersect(Scope::ALL, (array) ($post['scopes'] ?? [])));
+        if (!$scopes) {
+            self::go((string) $c['site']['slug'], '/settings', '', '至少选择一个权限范围');
+            return;
+        }
+        $name = trim((string) ($post['name'] ?? '')) ?: '未命名令牌';
+        $res = Auth::createPat((string) $c['user']['id'], $sid, $name, $scopes);
+        Res::redirect('/admin/s/' . rawurlencode((string) $c['site']['slug']) . '/settings?token=' . rawurlencode($res['token']));
+    }
+
+    public static function tokenRevoke(array $args): void
+    {
+        Auth::assertCsrf();
+        $c = self::ctx((string) $args['site'], 'settings');
+        Db::q('DELETE FROM api_tokens WHERE id = ? AND site_id = ?', [(string) $args['id'], (string) $c['site']['id']]);
+        Audit::log('token.revoke', (string) $c['site']['id'], 'api_token', (string) $args['id']);
+        self::go((string) $c['site']['slug'], '/settings', '令牌已吊销');
+    }
+}

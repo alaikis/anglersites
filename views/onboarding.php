@@ -1,0 +1,39 @@
+<?php
+/** @var string $csrf */
+?>
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>创建你的第一个站点 · 渔夫建站</title>
+<link rel="stylesheet" href="/assets/app.css">
+</head>
+<body>
+<div class="auth-wrap">
+  <div class="auth-card">
+    <div class="brand" style="margin-bottom:var(--s5)"><span class="brand-mark">渔</span> 渔夫建站</div>
+    <h1>给你的站点起个名字</h1>
+    <p class="sub">一个账号可以管理多个站点，先建一个开始。</p>
+    <?php if (!empty($err)): ?>
+      <div class="alert alert-error"><?= Str::h((string) $err) ?></div>
+    <?php endif; ?>
+    <form method="post" action="/onboarding">
+      <input type="hidden" name="_csrf" value="<?= Str::h((string) $csrf) ?>">
+      <div class="field">
+        <label for="site_name">站点名</label>
+        <input type="text" id="site_name" name="site_name" placeholder="例如：北岸手冲咖啡" required autofocus>
+        <div class="hint">会同时生成一个可用的站内地址，之后可以绑自己的域名。</div>
+      </div>
+      <button class="btn btn-primary" type="submit" style="width:100%;justify-content:center;padding:9px">创建站点</button>
+    </form>
+    <div class="auth-foot">
+      <form method="post" action="/logout" style="display:inline">
+        <input type="hidden" name="_csrf" value="<?= Str::h((string) $csrf) ?>">
+        <button class="btn btn-ghost" type="submit" style="font-size:13px">退出登录</button>
+      </form>
+    </div>
+  </div>
+</div>
+</body>
+</html>
