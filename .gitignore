@@ -39,8 +39,9 @@ desktop.ini
 .php-cs-fixer.cache
 .phpunit.result.cache
 
-# ---- 打包产物 ----
+# ---- 打包产物与运行时临时目录 ----
 /dist/
 /build/
+/temp/
 anglersites-*.zip
 SHA256SUMS.txt

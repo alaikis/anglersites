@@ -1,14 +1,35 @@
 name: release
 
-# 推送 v* 标签即自动打包并发布版本：
-#   git tag v1.0.1 && git push origin v1.0.1
-# 产物：anglersites-<版本>.zip（排除 .env / data / backups / 临时文件）+ SHA256SUMS.txt
-# Release 正文自动列出本次提交的变更清单。
+# AnglerSites 自动发版流水线（自动打标签 + 自动发布 Release）
+#
+# 触发方式：
+#   1) 把根目录 VERSION 改成新版本号并 push 到 main
+#      → 自动创建 vX.Y.Z 标签，打包并发布 Release
+#   2) Actions 页手动运行本工作流
+#      → 可填 bump=patch/minor/major 自动升版本（会一并提交 VERSION），或直接指定 version
+#
+# 产物：anglersites-<版本>.zip（已排除 .env / data / backups / 临时文件）+ SHA256SUMS.txt
+# 说明：标签由工作流自己创建，不再要求手工 git tag；重复运行幂等（标签与 Release 已存在时只补传资产）。
 
 on:
   push:
-    tags:
-      - 'v*'
+    branches:
+      - main
+  workflow_dispatch:
+    inputs:
+      bump:
+        description: '版本递增方式（none = 直接用 VERSION 文件当前值）'
+        type: choice
+        options:
+          - none
+          - patch
+          - minor
+          - major
+        default: none
+      version:
+        description: '直接指定版本号（如 1.2.0；填了则忽略 bump）'
+        type: string
+        required: false
 
 permissions:
   contents: write
@@ -18,50 +39,223 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  release:
+  # ── 1. 计算版本号、判断标签/Release 是否已存在 ────────────────────────────
+  prepare:
+    name: 计算版本与检查标签
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.calc.outputs.version }}
+      current_version: ${{ steps.calc.outputs.current_version }}
+      tag: ${{ steps.calc.outputs.tag }}
+      should_tag: ${{ steps.calc.outputs.should_tag }}
+      should_release: ${{ steps.calc.outputs.should_release }}
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          fetch-depth: 0
+          fetch-tags: true
+
+      - name: 计算目标版本
+        id: calc
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          EVENT_NAME: ${{ github.event_name }}
+          INPUT_BUMP: ${{ inputs.bump }}
+          INPUT_VERSION: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+          current="$(tr -d ' \r\n\t' < VERSION)"
+          if [ -z "${current}" ]; then
+            echo "::error::VERSION 文件为空，无法确定版本号。"
+            exit 1
+          fi
+
+          target=""
+          if [ "${EVENT_NAME}" = "workflow_dispatch" ]; then
+            if [ -n "${INPUT_VERSION:-}" ]; then
+              target="${INPUT_VERSION#v}"
+              target="$(printf '%s' "${target}" | tr -d ' \r\n\t')"
+            elif [ -n "${INPUT_BUMP:-}" ] && [ "${INPUT_BUMP}" != "none" ]; then
+              IFS='.' read -r major minor patch <<< "${current}"
+              patch="${patch%%-*}"
+              case "${INPUT_BUMP}" in
+                major) major=$((major + 1)); minor=0; patch=0 ;;
+                minor) minor=$((minor + 1)); patch=0 ;;
+                patch) patch=$((patch + 1)) ;;
+                *) echo "::error::未知的 bump 取值 ${INPUT_BUMP}"; exit 1 ;;
+              esac
+              target="${major}.${minor}.${patch}"
+            fi
+          fi
+          if [ -z "${target}" ]; then target="${current}"; fi
+
+          if ! printf '%s' "${target}" | grep -Eq -- '^[0-9]+\.[0-9]+\.[0-9]+([.-][0-9A-Za-z.-]+)?$'; then
+            echo "::error::版本号 ${target} 不符合 x.y.z 格式（可带 -pre 后缀）。"
+            exit 1
+          fi
+
+          tag="v${target}"
+
+          tag_exists=false
+          if [ -n "$(git ls-remote --tags origin "refs/tags/${tag}")" ]; then
+            tag_exists=true
+          fi
+
+          release_exists=false
+          if gh release view "${tag}" --json tagName >/dev/null 2>&1; then
+            release_exists=true
+          fi
+
+          should_tag=false
+          should_release=false
+          if [ "${tag_exists}" = "false" ]; then
+            should_tag=true
+            should_release=true
+          elif [ "${release_exists}" = "false" ]; then
+            # 标签已存在但 Release 缺失（例如上次发布失败）：补发，不再动标签
+            should_release=true
+          fi
+
+          echo "current_version=${current}" >> "$GITHUB_OUTPUT"
+          echo "version=${target}" >> "$GITHUB_OUTPUT"
+          echo "tag=${tag}" >> "$GITHUB_OUTPUT"
+          echo "should_tag=${should_tag}" >> "$GITHUB_OUTPUT"
+          echo "should_release=${should_release}" >> "$GITHUB_OUTPUT"
+
+          {
+            echo "### 发版预检"
+            echo ""
+            echo "| 项目 | 值 |"
+            echo "| --- | --- |"
+            echo "| VERSION 当前值 | \`${current}\` |"
+            echo "| 目标版本 | \`${target}\` |"
+            echo "| 目标标签 | \`${tag}\` |"
+            echo "| 标签已存在 | ${tag_exists} |"
+            echo "| Release 已存在 | ${release_exists} |"
+            echo "| 需要打标签 | ${should_tag} |"
+            echo "| 需要发布 | ${should_release} |"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+          echo "目标版本 ${target}（VERSION=${current}），打标签=${should_tag}，发布=${should_release}"
+
+  # ── 2. 需要升版本时，改写 VERSION 并提交推送 ─────────────────────────────
+  bump:
+    name: 升版本并提交 VERSION
+    needs: prepare
+    if: needs.prepare.outputs.version != needs.prepare.outputs.current_version
     runs-on: ubuntu-latest
     steps:
       - name: 检出代码
         uses: actions/checkout@v4
         with:
+          ref: ${{ github.event.repository.default_branch }}
           fetch-depth: 0
 
-      - name: 校验标签与 VERSION 一致
-        id: ver
+      - name: 写入 VERSION 并推送
         shell: bash
+        env:
+          VERSION_NEW: ${{ needs.prepare.outputs.version }}
         run: |
           set -euo pipefail
-          tag="${GITHUB_REF_NAME}"
-          ver="${tag#v}"
-          file_ver="$(tr -d ' \t\r\n' < VERSION)"
-          echo "version=${ver}" >> "$GITHUB_OUTPUT"
-          echo "file_version=${file_ver}" >> "$GITHUB_OUTPUT"
-          if [ "$ver" != "$file_ver" ]; then
-            echo "::error::标签 ${tag} 与 VERSION 文件(${file_ver}) 不一致，请先把 VERSION 改为 ${ver} 再打标签。"
+          printf '%s\n' "${VERSION_NEW}" > VERSION
+          if git diff --quiet -- VERSION; then
+            echo "VERSION 已是 ${VERSION_NEW}，无需提交。"
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add VERSION
+          git commit -m "chore(release): 版本号提升至 ${VERSION_NEW}"
+          git push origin "HEAD:${{ github.event.repository.default_branch }}"
+          echo "VERSION 已提升至 ${VERSION_NEW}"
+
+  # ── 3. 创建标签并推送 ───────────────────────────────────────────────────
+  tag:
+    name: 创建标签
+    needs:
+      - prepare
+      - bump
+    if: >-
+      needs.prepare.outputs.should_tag == 'true' &&
+      (needs.bump.result == 'success' || needs.bump.result == 'skipped')
+    runs-on: ubuntu-latest
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          fetch-depth: 0
+          fetch-tags: true
+
+      - name: 打标签并推送
+        shell: bash
+        env:
+          TAG: ${{ needs.prepare.outputs.tag }}
+        run: |
+          set -euo pipefail
+          if [ -n "$(git ls-remote --tags origin "refs/tags/${TAG}")" ]; then
+            echo "标签 ${TAG} 已存在，跳过。"
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git tag -a "${TAG}" -m "AnglerSites ${TAG}"
+          git push origin "refs/tags/${TAG}"
+          echo "已创建并推送标签 ${TAG}"
+
+  # ── 4. 打包并发布 Release ───────────────────────────────────────────────
+  release:
+    name: 打包并发布 Release
+    needs:
+      - prepare
+      - tag
+    if: >-
+      needs.prepare.outputs.should_release == 'true' &&
+      (needs.tag.result == 'success' || needs.tag.result == 'skipped')
+    runs-on: ubuntu-latest
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          fetch-depth: 0
+          fetch-tags: true
+
+      - name: 校验 VERSION 与目标版本一致
+        shell: bash
+        env:
+          TARGET_VERSION: ${{ needs.prepare.outputs.version }}
+        run: |
+          set -euo pipefail
+          file_ver="$(tr -d ' \r\n\t' < VERSION)"
+          if [ "${file_ver}" != "${TARGET_VERSION}" ]; then
+            echo "::error::VERSION 文件(${file_ver}) 与目标版本(${TARGET_VERSION}) 不一致，终止发布。"
             exit 1
           fi
-          prev="$(git describe --tags --abbrev=0 "${tag}^" 2>/dev/null || true)"
-          echo "prev=${prev}" >> "$GITHUB_OUTPUT"
-          echo "标签 ${tag}，上一版本 ${prev:-（无）}"
 
       - name: PHP 语法检查
+        shell: bash
         run: |
+          set -o pipefail
           sudo apt-get update -qq
           sudo apt-get install -y -qq php-cli zip >/dev/null
-          set -o pipefail
           find app bin public migrations views tests -name '*.php' -print0 \
             | xargs -0 -n1 -P4 php -l > /dev/null
+          echo "PHP 语法检查通过"
 
       - name: 打包（排除 .env / data / backups / 临时文件）
         id: pack
         shell: bash
+        env:
+          VERSION_TARGET: ${{ needs.prepare.outputs.version }}
         run: |
           set -euo pipefail
-          ver="${{ steps.ver.outputs.version }}"
-          name="anglersites-${ver}"
+          name="anglersites-${VERSION_TARGET}"
           zipname="${name}.zip"
           mkdir -p build
-          # 复制源码，排除敏感与运行时内容
           rsync -a \
             --include='.env.example' \
             --exclude='.git/' \
@@ -72,6 +266,7 @@ jobs:
             --exclude='backups/' \
             --exclude='dist/' \
             --exclude='build/' \
+            --exclude='temp/' \
             --exclude='node_modules/' \
             --exclude='.idea/' \
             --exclude='.vscode/' \
@@ -87,13 +282,17 @@ jobs:
             --exclude='.DS_Store' \
             --exclude='Thumbs.db' \
             ./ "build/${name}/"
-          # 安全兜底：确认没有把密钥与数据打进去
+          # 安全兜底：确认没有把密钥与运行数据打进去
           for bad in ".env" "data" "backups"; do
             if [ -e "build/${name}/${bad}" ]; then
               echo "::error::打包目录中出现禁止项 ${bad}，终止发布。"
               exit 1
             fi
           done
+          if [ ! -f "build/${name}/.env.example" ]; then
+            echo "::error::打包目录缺少 .env.example，安装包不完整。"
+            exit 1
+          fi
           ( cd build && zip -r -q -9 "../${zipname}" "${name}" )
           sha256sum "${zipname}" > SHA256SUMS.txt
           echo "zip=${zipname}" >> "$GITHUB_OUTPUT"
@@ -103,25 +302,27 @@ jobs:
 
       - name: 生成 Release 说明
         shell: bash
+        env:
+          TAG: ${{ needs.prepare.outputs.tag }}
+          VERSION_TARGET: ${{ needs.prepare.outputs.version }}
+          SHA: ${{ steps.pack.outputs.sha }}
+          ZIPNAME: ${{ steps.pack.outputs.zip }}
+          ZIPSIZE: ${{ steps.pack.outputs.size }}
         run: |
           set -euo pipefail
-          ver="${{ steps.ver.outputs.version }}"
-          tag="${GITHUB_REF_NAME}"
-          prev="${{ steps.ver.outputs.prev }}"
-          sha="${{ steps.pack.outputs.sha }}"
-          zipname="${{ steps.pack.outputs.zip }}"
-
+          prev="$(git describe --tags --abbrev=0 "${TAG}^" 2>/dev/null || true)"
+          human_size="$(numfmt --to=iec --suffix=B "${ZIPSIZE}" 2>/dev/null || echo "${ZIPSIZE} bytes")"
           {
-            echo "## AnglerSites ${tag}"
+            echo "## AnglerSites ${TAG}"
             echo
-            echo "版本号：\`${ver}\` ｜ 构建时间：$(date -u '+%Y-%m-%d %H:%M UTC')"
+            echo "版本号：\`${VERSION_TARGET}\` ｜ 构建时间：$(date -u '+%Y-%m-%d %H:%M UTC')"
             echo
             echo "### 本次变更"
             echo
             if [ -n "${prev}" ]; then
               echo "自 \`${prev}\` 以来："
               echo
-              git log --no-merges --pretty='- %s（%h）' "${prev}..${tag}"
+              git log --no-merges --pretty='- %s（%h）' "${prev}..${TAG}"
             else
               echo "首个版本："
               echo
@@ -130,14 +331,14 @@ jobs:
             echo
             echo "### 下载"
             echo
-            echo "| 资产 | 说明 |"
-            echo "| --- | --- |"
-            echo "| \`${zipname}\` | 完整程序，已排除 \`.env\`、\`data/\`、\`backups/\` 与临时文件 |"
-            echo "| \`SHA256SUMS.txt\` | 上面压缩包的 SHA256，安装前强制校验 |"
+            echo "| 资产 | 大小 | 说明 |"
+            echo "| --- | --- | --- |"
+            echo "| \`${ZIPNAME}\` | ${human_size} | 完整程序，已排除 \`.env\`、\`data/\`、\`backups/\` 与临时文件 |"
+            echo "| \`SHA256SUMS.txt\` | — | 上面压缩包的 SHA256，安装前强制校验 |"
             echo
-            echo "\`\`\`"
-            echo "${sha}  ${zipname}"
-            echo "\`\`\`"
+            echo '```'
+            echo "${SHA}  ${ZIPNAME}"
+            echo '```'
             echo
             echo "### 升级方式"
             echo
@@ -147,22 +348,31 @@ jobs:
             echo
             echo "> 安装会覆盖程序文件（保留 \`.env\` 与 \`data/\`），失败仅回滚代码，数据库结构变更不会自动回退。"
           } > notes.md
+          cat notes.md
 
       - name: 发布 Release
+        shell: bash
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        shell: bash
+          TAG: ${{ needs.prepare.outputs.tag }}
+          ZIPNAME: ${{ steps.pack.outputs.zip }}
         run: |
           set -euo pipefail
-          tag="${GITHUB_REF_NAME}"
           prerelease=""
-          case "${tag}" in
+          case "${TAG}" in
             *-*) prerelease="--prerelease" ;;
           esac
-          gh release create "${tag}" \
-            "${{ steps.pack.outputs.zip }}" \
-            SHA256SUMS.txt \
-            --title "AnglerSites ${tag}" \
-            --notes-file notes.md \
-            ${prerelease} \
-            --verify-tag
+          if gh release view "${TAG}" --json tagName >/dev/null 2>&1; then
+            echo "Release ${TAG} 已存在，覆盖上传资产并更新说明。"
+            gh release upload "${TAG}" "${ZIPNAME}" SHA256SUMS.txt --clobber
+            gh release edit "${TAG}" --title "AnglerSites ${TAG}" --notes-file notes.md
+          else
+            gh release create "${TAG}" \
+              "${ZIPNAME}" \
+              SHA256SUMS.txt \
+              --title "AnglerSites ${TAG}" \
+              --notes-file notes.md \
+              --verify-tag \
+              ${prerelease}
+          fi
+          echo "已发布：${TAG}"
