@@ -179,6 +179,7 @@ jobs:
       - prepare
       - bump
     if: >-
+      always() &&
       needs.prepare.outputs.should_tag == 'true' &&
       (needs.bump.result == 'success' || needs.bump.result == 'skipped')
     runs-on: ubuntu-latest
@@ -213,6 +214,7 @@ jobs:
       - prepare
       - tag
     if: >-
+      always() &&
       needs.prepare.outputs.should_release == 'true' &&
       (needs.tag.result == 'success' || needs.tag.result == 'skipped')
     runs-on: ubuntu-latest
