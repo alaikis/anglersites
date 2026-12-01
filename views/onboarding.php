@@ -7,12 +7,14 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>创建你的第一个站点 · 渔夫建站</title>
+<link rel="icon" href="/assets/brand/favicon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="/assets/brand/apple-touch-icon-180.png">
 <link rel="stylesheet" href="/assets/app.css">
 </head>
 <body>
 <div class="auth-wrap">
   <div class="auth-card">
-    <div class="brand" style="margin-bottom:var(--s5)"><span class="brand-mark">渔</span> 渔夫建站</div>
+    <div class="brand" style="margin-bottom:var(--s5)"><img src="/assets/brand/mark.svg" class="brand-logo" alt="渔夫建站" width="26" height="26"> 渔夫建站</div>
     <h1>给你的站点起个名字</h1>
     <p class="sub">一个账号可以管理多个站点，先建一个开始。</p>
     <?php if (!empty($err)): ?>

@@ -106,6 +106,7 @@ $r->get('/admin/s/{site}/docs', [Admin::class, 'docs']);
 
 // REST v1
 $r->get('/api/v1/whoami', [Api::class, 'whoami']);
+$r->get('/api/v1/system/info', [Api::class, 'systemInfo']);
 $r->get('/api/v1/site', [Api::class, 'siteDescribe']);
 $r->get('/api/v1/collections', [Api::class, 'collections']);
 $r->get('/api/v1/collections/{slug}', [Api::class, 'collectionGet']);
@@ -177,13 +178,12 @@ if (!$isReserved) {
         PublicSite::render($site, $path);
     }
     if ($path === '/') {
+        // 本域名只提供用户中心，不设官网落地页：根路径直接进控制台
+        http_response_code(302);
         Res::securityHeaders();
-        Res::html('<!doctype html><meta charset="utf-8"><title>渔夫建站</title>'
-            . '<div style="font-family:system-ui;max-width:520px;margin:18vh auto;padding:0 24px;line-height:1.8">'
-            . '<h1 style="font-size:22px">渔夫建站 多站点建站系统</h1>'
-            . '<p style="color:#666;font-size:14px">这个域名还没绑定站点。可以直接进后台，或给你的站点绑一个域名。</p>'
-            . '<p><a href="/login" style="display:inline-block;background:#111;color:#fff;padding:10px 18px;border-radius:8px;text-decoration:none;font-size:14px">登录 / 注册</a></p>'
-            . '</div>');
+        Res::header('Cache-Control', 'no-store');
+        Res::header('Location', Auth::user() ? '/admin' : '/login');
+        exit;
     }
 }
 

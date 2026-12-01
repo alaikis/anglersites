@@ -143,3 +143,6 @@ tr:hover td{background:#fcfcfd}
 .prose{font-size:15px;line-height:1.75}
 .prose p{margin:0 0 var(--s4)}
 .prose img{max-width:100%;border-radius:var(--r-md)}
+
+.brand-logo{width:26px;height:26px;border-radius:8px;display:block;flex:0 0 26px;object-fit:contain}
+.brand-mark{display:none}

@@ -5,7 +5,7 @@ declare(strict_types=1);
  * 版本检测与自动更新
  *
  * 唯一版本来源：仓库根目录 VERSION 文件（与 git 标签 v* 对应）
- * 分发通道：GitHub Releases（默认仓库 alaikis/AnglerSites，可用 UPDATE_REPO 覆盖）
+ * 分发通道：GitHub Releases（默认仓库 alaikis/anglersites，可用 UPDATE_REPO 覆盖）
  *
  * 安全边界：
  *  - check() 只读：仅访问 GitHub API 并把结果写入 data/tmp 缓存，不碰文件系统；
@@ -18,7 +18,7 @@ declare(strict_types=1);
 final class Update
 {
     /** 默认发布仓库（owner/repo），可用 .env 的 UPDATE_REPO 覆盖（用于 fork 自建） */
-    public const DEFAULT_REPO = 'alaikis/AnglerSites';
+    public const DEFAULT_REPO = 'alaikis/anglersites';
 
     private const CACHE_OK_TTL = 600;   // 检查成功缓存 10 分钟
     private const CACHE_ERR_TTL = 120;  // 检查失败缓存 2 分钟，避免反复打 GitHub

@@ -71,6 +71,100 @@ final class Api
         ]);
     }
 
+    /* ---------------- 系统（SaaS 纳管探测） ---------------- */
+
+    /**
+     * GET /api/v1/system/info
+     * 机器/实例级只读探测，给外部 Agent 判断「这台机器上的站点服务是否健康、数据量多大、有没有备份」。
+     * 只读：不写库、不落文件。scope 要求 admin。
+     */
+    public static function systemInfo(array $args): void
+    {
+        self::auth('admin');
+
+        $dbPath = self::dbPath();
+        $dataDir = Update::dataDir();
+
+        $dbOk = false;
+        try {
+            $dbOk = (int) Db::val('SELECT 1') === 1;
+        } catch (Throwable $e) {
+            $dbOk = false;
+        }
+
+        // 数据库实际占用：主库 + WAL + SHM（WAL 模式下未 checkpoint 的数据也在里面）
+        $dbBytes = 0;
+        foreach ([$dbPath, $dbPath . '-wal', $dbPath . '-shm'] as $file) {
+            if (is_file($file)) {
+                $dbBytes += (int) @filesize($file);
+            }
+        }
+
+        $free = @disk_free_space($dataDir);
+        if ($free === false) {
+            $free = @disk_free_space(Update::root());
+        }
+
+        self::json([
+            'version' => Update::current(),
+            'php_version' => PHP_VERSION,
+            'site_count' => (int) Db::val('SELECT COUNT(*) FROM sites WHERE deleted_at IS NULL'),
+            'user_count' => (int) Db::val("SELECT COUNT(*) FROM users WHERE status = 'active'"),
+            'media_count' => (int) Db::val("SELECT COUNT(*) FROM media WHERE status = 'ready'"),
+            'media_bytes' => (int) Db::val("SELECT COALESCE(SUM(size), 0) FROM media WHERE status = 'ready'"),
+            'db_size_bytes' => $dbBytes,
+            'disk_free_bytes' => $free === false ? 0 : (int) $free,
+            'last_backup_at' => self::lastBackupAt(),
+            'health' => [
+                'db_ok' => $dbOk,
+                'data_writable' => is_dir($dataDir) && is_writable($dataDir),
+            ],
+            'server_time' => Str::now(),
+        ]);
+    }
+
+    /** 数据库文件绝对路径，解析规则与 public/index.php 一致 */
+    private static function dbPath(): string
+    {
+        $dbPath = (string) (Env::get('DB_PATH') ?: 'data/app.sqlite');
+        if (!str_starts_with($dbPath, '/') && preg_match('#^[A-Za-z]:[\\\\/]#', $dbPath) !== 1) {
+            $dbPath = Update::root() . '/' . ltrim($dbPath, './');
+        }
+        return $dbPath;
+    }
+
+    /**
+     * 最近一次数据库备份时间（ISO 8601），从未备份返回 null。
+     * 优先读 bin/backup.php 落库的 settings 记录；读不到则回退扫描备份目录里最新的 db-*.sqlite。
+     */
+    private static function lastBackupAt(): ?string
+    {
+        try {
+            $raw = Db::val("SELECT value_json FROM settings WHERE site_id = '0' AND key = 'system.last_backup_at'");
+            if (is_string($raw) && $raw !== '' && $raw !== 'null') {
+                $value = json_decode($raw, true);
+                $at = null;
+                if (is_string($value) && $value !== '') {
+                    $at = @filemtime($value);
+                }
+                if (is_int($at) && $at > 0) {
+                    return date('c', $at);
+                }
+            }
+        } catch (Throwable $e) {
+            // settings 表缺失等异常：走下面的目录扫描兜底
+        }
+
+        $latest = 0;
+        foreach (glob(Update::backupDir() . '/db-*.sqlite') ?: [] as $file) {
+            $ts = (int) @filemtime($file);
+            if ($ts > $latest) {
+                $latest = $ts;
+            }
+        }
+        return $latest > 0 ? date('c', $latest) : null;
+    }
+
     /* ---------------- 内容 ---------------- */
 
     public static function collections(array $args): void

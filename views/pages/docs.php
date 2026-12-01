@@ -439,6 +439,7 @@ S3_SECRET_KEY=你的SecretAccessKey</code></pre>
       <table>
         <tr><th>方法</th><th>路径</th><th>作用</th><th>所需权限</th></tr>
         <tr><td>GET</td><td><code>/api/v1/whoami</code></td><td>验证令牌、返回用户/站点/权限范围</td><td>任意</td></tr>
+        <tr><td>GET</td><td><code>/api/v1/system/info</code></td><td>系统状态探测（版本、站点/用户/媒体计数、数据库大小、剩余磁盘、最近备份时间、健康项），只读</td><td>admin</td></tr>
         <tr><td>GET</td><td><code>/api/v1/site</code></td><td>站点基本信息</td><td>content:read</td></tr>
         <tr><td>GET</td><td><code>/api/v1/collections</code></td><td>集合列表</td><td>content:read</td></tr>
         <tr><td>GET</td><td><code>/api/v1/collections/{slug}</code></td><td>单个集合及其字段定义</td><td>content:read</td></tr>
@@ -555,7 +556,7 @@ S3_SECRET_KEY=你的SecretAccessKey</code></pre>
         <li>升级后先访问首页与后台设置页，确认页面正常、无 500，再恢复业务流量。</li>
         <li>版本降级不受支持，只能用备份手动恢复。</li>
       </ul>
-      <div class="doc-note">相关 <code>.env</code> 变量：<code>UPDATE_REPO</code>（默认 <code>alaikis/AnglerSites</code>，换仓库时填写）、<code>UPDATE_AUTO_INSTALL</code>（默认 <code>false</code>）。</div>
+      <div class="doc-note">相关 <code>.env</code> 变量：<code>UPDATE_REPO</code>（默认 <code>alaikis/anglersites</code>，换仓库时填写）、<code>UPDATE_AUTO_INSTALL</code>（默认 <code>false</code>）。</div>
 
       <h3>9.6 检查更新报错怎么办</h3>
       <table>

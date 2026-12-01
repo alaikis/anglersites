@@ -478,6 +478,121 @@ ok('重新登录重定向', isRedirect($r), 'status=' . $r['status'] . ' body=' 
 $r = http('GET', '/admin/s/' . $slug);
 ok('登录后后台可访问 200', $r['status'] === 200, 'status=' . $r['status']);
 
+echo "== 13. SaaS 纳管：system/info 探测接口 ==\n";
+$r = http('GET', '/api/v1/system/info');
+ok('system/info 无令牌 401', $r['status'] === 401, 'status=' . $r['status'] . ' body=' . mb_substr($r['body'], 0, 160));
+$r = http('GET', '/api/v1/system/info', ['headers' => ['Authorization: Bearer ' . $pat]]);
+$errBody = json_decode($r['body'], true) ?: [];
+ok(
+    'system/info 非 admin 令牌 403',
+    $r['status'] === 403 && ($errBody['code'] ?? '') === 'INSUFFICIENT_SCOPE',
+    'status=' . $r['status'] . ' body=' . mb_substr($r['body'], 0, 160)
+);
+
+$r = http('GET', '/api/v1/system/info', ['headers' => ['Authorization: Bearer ' . $patAdmin]]);
+$si = json_decode($r['body'], true) ?: [];
+ok('system/info admin 令牌 200', $r['status'] === 200, 'status=' . $r['status'] . ' body=' . mb_substr($r['body'], 0, 200));
+foreach ([
+    'version', 'php_version', 'site_count', 'user_count', 'media_count',
+    'media_bytes', 'db_size_bytes', 'disk_free_bytes', 'last_backup_at', 'health',
+] as $field) {
+    ok('system/info 含字段 ' . $field, array_key_exists($field, $si));
+}
+ok(
+    'system/info health 含两项布尔',
+    is_bool($si['health']['db_ok'] ?? null) && is_bool($si['health']['data_writable'] ?? null)
+        && ($si['health']['db_ok'] ?? false) === true && ($si['health']['data_writable'] ?? false) === true,
+    'health=' . json_encode($si['health'] ?? null, JSON_UNESCAPED_UNICODE)
+);
+$versionFile = trim((string) @file_get_contents(dirname(__DIR__) . '/VERSION'));
+ok('system/info version 与 VERSION 一致', ($si['version'] ?? '') === $versionFile, 'api=' . ($si['version'] ?? '') . ' file=' . $versionFile);
+ok('system/info php_version 可用', is_string($si['php_version'] ?? null) && version_compare((string) $si['php_version'], '8.0.0', '>='), 'php=' . ($si['php_version'] ?? ''));
+ok('system/info site_count ≥ 1', (int) ($si['site_count'] ?? 0) >= 1, 'site_count=' . ($si['site_count'] ?? 'null'));
+ok('system/info user_count ≥ 1', (int) ($si['user_count'] ?? 0) >= 1, 'user_count=' . ($si['user_count'] ?? 'null'));
+$readyMedia = (int) db()->query("SELECT COUNT(*) FROM media WHERE status = 'ready'")->fetchColumn();
+$readyBytes = (int) db()->query("SELECT COALESCE(SUM(size), 0) FROM media WHERE status = 'ready'")->fetchColumn();
+ok('system/info media_count 与库一致', (int) ($si['media_count'] ?? -1) === $readyMedia, 'api=' . ($si['media_count'] ?? 'null') . ' db=' . $readyMedia);
+ok('system/info media_bytes 与库一致', (int) ($si['media_bytes'] ?? -1) === $readyBytes, 'api=' . ($si['media_bytes'] ?? 'null') . ' db=' . $readyBytes);
+ok('system/info db_size_bytes > 0', (int) ($si['db_size_bytes'] ?? 0) > 0, 'db_size_bytes=' . ($si['db_size_bytes'] ?? 'null'));
+ok('system/info disk_free_bytes > 0', (int) ($si['disk_free_bytes'] ?? 0) > 0, 'disk_free_bytes=' . ($si['disk_free_bytes'] ?? 'null'));
+ok(
+    'system/info last_backup_at 为 null 或 ISO 时间',
+    $si['last_backup_at'] === null || (is_string($si['last_backup_at']) && strtotime((string) $si['last_backup_at']) !== false),
+    'last_backup_at=' . json_encode($si['last_backup_at'], JSON_UNESCAPED_UNICODE)
+);
+$r = http('GET', '/api/v1/system/info', ['headers' => ['Authorization: Bearer ' . $patAdmin]]);
+ok(
+    'system/info 只读无副作用（连查两次结果稳定）',
+    $r['status'] === 200 && (int) (json_decode($r['body'], true)['site_count'] ?? -1) === (int) ($si['site_count'] ?? -2),
+    'status=' . $r['status']
+);
+
+echo "== 14. SaaS 纳管：bin/backup.php 数据库一致性备份 ==\n";
+$phpBin = PHP_BINARY !== '' ? PHP_BINARY : 'php';
+$projectRoot = dirname(__DIR__);
+$backupDir = $projectRoot . '/backups';
+if (!is_dir($backupDir)) {
+    @mkdir($backupDir, 0775, true);
+}
+$backupFile = $backupDir . '/db-e2e-' . $stamp . '-' . bin2hex(random_bytes(3)) . '.sqlite';
+
+$runBackup = static function (string $args) use ($phpBin, $projectRoot): array {
+    $cmd = escapeshellarg($phpBin) . ' ' . escapeshellarg($projectRoot . '/bin/backup.php') . ' ' . $args . ' 2>&1';
+    $lines = [];
+    $code = 0;
+    @exec($cmd, $lines, $code);
+    return ['code' => $code, 'raw' => trim(implode("\n", $lines))];
+};
+
+$res = $runBackup('--out ' . escapeshellarg($backupFile) . ' --json');
+$jb = json_decode($res['raw'], true) ?: [];
+ok('backup 退出码 0', $res['code'] === 0, 'code=' . $res['code'] . ' out=' . mb_substr($res['raw'], 0, 200));
+ok('backup 输出 ok=true', ($jb['ok'] ?? false) === true, 'raw=' . mb_substr($res['raw'], 0, 200));
+ok('backup 输出 out 为请求的绝对路径', isset($jb['out']) && strcasecmp(str_replace('/', '\\', (string) $jb['out']), str_replace('/', '\\', $backupFile)) === 0, 'out=' . ($jb['out'] ?? 'null') . ' want=' . $backupFile);
+ok('backup 输出 bytes 为整数', is_int($jb['bytes'] ?? null), 'bytes=' . json_encode($jb['bytes'] ?? null));
+ok('backup 输出 duration_ms 为整数', is_int($jb['duration_ms'] ?? null), 'duration_ms=' . json_encode($jb['duration_ms'] ?? null));
+ok('备份文件存在', is_file($backupFile), 'path=' . $backupFile);
+clearstatcache(true, $backupFile);
+$snapshotBytes = is_file($backupFile) ? (int) filesize($backupFile) : 0;
+ok('备份文件非空', $snapshotBytes > 0, 'bytes=' . $snapshotBytes);
+ok('备份 bytes 与实际文件大小一致', (int) ($jb['bytes'] ?? -1) === $snapshotBytes, 'json=' . ($jb['bytes'] ?? 'null') . ' file=' . $snapshotBytes);
+
+$snapCheck = 'open-failed';
+$snapTables = 0;
+$snapSites = -1;
+try {
+    $snap = new PDO('sqlite:' . $backupFile);
+    $snap->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
+    $snapCheck = strtolower((string) $snap->query('PRAGMA integrity_check')->fetchColumn());
+    $snapTables = (int) $snap->query("SELECT COUNT(*) FROM sqlite_master WHERE type = 'table'")->fetchColumn();
+    $snapSites = (int) $snap->query('SELECT COUNT(*) FROM sites')->fetchColumn();
+    $snap = null;
+} catch (Throwable $e) {
+    $snapCheck = 'error: ' . $e->getMessage();
+}
+ok('备份文件 integrity_check = ok', $snapCheck === 'ok', 'check=' . $snapCheck);
+ok('备份文件含业务表（>10 张）', $snapTables > 10, 'tables=' . $snapTables);
+$liveSites = (int) db()->query('SELECT COUNT(*) FROM sites')->fetchColumn();
+ok('备份内容与源库一致（站点数相同）', $snapSites === $liveSites, 'snapshot=' . $snapSites . ' live=' . $liveSites);
+
+$res = $runBackup('--json');
+ok('backup 缺 --out 退出码 2', $res['code'] === 2, 'code=' . $res['code'] . ' raw=' . mb_substr($res['raw'], 0, 200));
+$jbErr = json_decode($res['raw'], true) ?: [];
+ok(
+    'backup 缺 --out 返回 INVALID_ARGUMENT',
+    ($jbErr['ok'] ?? null) === false && ($jbErr['code'] ?? '') === 'INVALID_ARGUMENT',
+    'raw=' . mb_substr($res['raw'], 0, 200)
+);
+
+$r = http('GET', '/api/v1/system/info', ['headers' => ['Authorization: Bearer ' . $patAdmin]]);
+$si2 = json_decode($r['body'], true) ?: [];
+ok(
+    '备份后 system/info last_backup_at 非空且为近期时间',
+    is_string($si2['last_backup_at'] ?? null)
+        && abs(time() - (int) strtotime((string) $si2['last_backup_at'])) < 180,
+    'last_backup_at=' . json_encode($si2['last_backup_at'] ?? null, JSON_UNESCAPED_UNICODE)
+);
+
 echo "\n================ 结果 ================\n";
 echo 'PASS: ' . $pass . '   FAIL: ' . $fail . "\n";
 if ($fail > 0) {

@@ -10,12 +10,14 @@ $isReg = $mode === 'register';
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title><?= $isReg ? '注册站点' : '登录' ?> · 渔夫建站</title>
+<link rel="icon" href="/assets/brand/favicon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="/assets/brand/apple-touch-icon-180.png">
 <link rel="stylesheet" href="/assets/app.css">
 </head>
 <body>
 <div class="auth-wrap">
   <div class="auth-card">
-    <div class="brand" style="margin-bottom:var(--s5)"><span class="brand-mark">渔</span> 渔夫建站</div>
+    <div class="brand" style="margin-bottom:var(--s5)"><img src="/assets/brand/mark.svg" class="brand-logo" alt="渔夫建站" width="26" height="26"> 渔夫建站</div>
     <h1><?= $isReg ? '注册并创建你的站点' : '登录你的站点' ?></h1>
     <p class="sub"><?= $isReg ? '邮箱 + 密码 + 一个站点名，剩下的交给我们。' : '一个账号管理多个站点。' ?></p>
 

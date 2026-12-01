@@ -19,12 +19,14 @@ $host = Sites::primaryHost($site['id']);
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title><?= Str::h($title ?: '后台') ?> · <?= Str::h($site['name']) ?></title>
+<link rel="icon" href="/assets/brand/favicon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="/assets/brand/apple-touch-icon-180.png">
 <link rel="stylesheet" href="/assets/app.css">
 </head>
 <body>
 <header class="topbar">
   <div class="row" style="gap:var(--s4)">
-    <div class="brand"><span class="brand-mark">渔</span> 渔夫建站</div>
+    <div class="brand"><img src="/assets/brand/mark.svg" class="brand-logo" alt="渔夫建站" width="26" height="26"> 渔夫建站</div>
     <details class="site-switch">
       <summary>
         <span class="dot" style="color:var(--c-success)"></span>
