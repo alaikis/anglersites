@@ -24,7 +24,7 @@ $footerText = (string) ($tokens['footer_text'] ?? '');
 <meta property="og:site_name" content="<?= Str::h((string) $site['name']) ?>">
 <meta property="og:title" content="<?= Str::h((string) ($seo['title'] ?? $site['name'])) ?>">
 <meta property="og:type" content="<?= $view === 'post' ? 'article' : 'website' ?>">
-<link rel="stylesheet" href="/assets/app.css">
+<link rel="stylesheet" href="<?= Str::asset('/assets/app.css') ?>">
 <?php if ($theme_css !== ''): ?>
 <style id="theme-css"><?= $theme_css /* 已由 Templates::css 净化 */ ?></style>
 <?php endif; ?>

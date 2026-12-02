@@ -216,6 +216,17 @@ final class Str
     {
         return htmlspecialchars((string) $v, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
     }
+
+    /**
+     * 静态资源 URL，附带文件修改时间作为版本号。
+     * 用于绕过 Cloudflare / 浏览器对 /assets/* 的长缓存，发版后立即生效。
+     */
+    public static function asset(string $path): string
+    {
+        $file = dirname(__DIR__) . '/public' . $path;
+        $ver = is_file($file) ? (string) filemtime($file) : '1';
+        return $path . '?v=' . $ver;
+    }
 }
 
 final class Req

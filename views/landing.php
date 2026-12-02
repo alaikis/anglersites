@@ -14,7 +14,7 @@
 <meta name="description" content="渔夫建站是一套自托管的多站点建站系统：一个账号管多个站点，每个站点绑定自己的域名，后台写内容，前台直接出页面。">
 <link rel="icon" href="/assets/brand/favicon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="/assets/brand/apple-touch-icon-180.png">
-<link rel="stylesheet" href="/assets/app.css">
+<link rel="stylesheet" href="<?= Str::asset('/assets/app.css') ?>">
 </head>
 <body class="landing">
 <header class="landing-head">

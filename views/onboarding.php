@@ -9,7 +9,7 @@
 <title>创建你的第一个站点 · 渔夫建站</title>
 <link rel="icon" href="/assets/brand/favicon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="/assets/brand/apple-touch-icon-180.png">
-<link rel="stylesheet" href="/assets/app.css">
+<link rel="stylesheet" href="<?= Str::asset('/assets/app.css') ?>">
 </head>
 <body>
 <div class="auth-wrap">

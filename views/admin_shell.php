@@ -22,7 +22,7 @@ $host = Sites::primaryHost($site['id']);
 <title><?= Str::h($title ?: '后台') ?> · <?= Str::h($site['name']) ?></title>
 <link rel="icon" href="/assets/brand/favicon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="/assets/brand/apple-touch-icon-180.png">
-<link rel="stylesheet" href="/assets/app.css">
+<link rel="stylesheet" href="<?= Str::asset('/assets/app.css') ?>">
 </head>
 <body>
 <header class="topbar">
@@ -89,6 +89,6 @@ $host = Sites::primaryHost($site['id']);
     <button class="btn btn-primary" type="submit" form="drawer-form">保存</button>
   </div>
 </div>
-<script src="/assets/admin.js"></script>
+<script src="<?= Str::asset('/assets/admin.js') ?>"></script>
 </body>
 </html>

@@ -719,7 +719,7 @@ final class SkillDoc
         $html = '<!doctype html><html lang="zh-CN"><head><meta charset="utf-8">'
             . '<meta name="viewport" content="width=device-width,initial-scale=1">'
             . '<title>渔夫建站 · 智能体接入文档</title>'
-            . '<link rel="stylesheet" href="/assets/app.css"></head><body class="landing-body">'
+            . '<link rel="stylesheet" href="' . \Str::asset('/assets/app.css') . '"></head><body class="landing-body">'
             . '<main class="landing-wrap docs-wrap"><h1>渔夫建站 · 智能体接入文档</h1>'
             . '<p class="muted">这一页是给智能体看的说明书，也是给人看的：把地址发给智能体，它照着装完就能建页面、做模板、设首页。当前开放 '
             . $toolCount . ' 个 MCP 工具。</p>'
