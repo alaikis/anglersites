@@ -19,6 +19,10 @@ final class Admin
             'site' => $site,
             'sites' => Membership::sitesOf((string) $user['id']),
             'active' => $active,
+            'flash' => [
+                'ok' => trim((string) (Req::query('ok') ?? '')),
+                'err' => trim((string) (Req::query('err') ?? '')),
+            ],
         ];
     }
 
@@ -273,7 +277,59 @@ final class Admin
         ], $c, (string) $collection['name']));
     }
 
-    /* ---------------- 条目编辑（抽屉内局部渲染） ---------------- */
+    /* ---------------- 条目编辑（整页为主，抽屉降级为片段预览） ---------------- */
+
+    /**
+     * 是否按片段渲染：
+     * 抽屉请求带 X-Partial 头；直连 URL 用 ?partial=1；表单回显可用 _partial 隐藏字段。
+     */
+    private static function wantsPartial(): bool
+    {
+        $h = trim((string) (Req::header('x-partial') ?? ''));
+        if ($h !== '' && $h !== '0') {
+            return true;
+        }
+        $q = trim((string) (Req::query('partial') ?? ''));
+        if ($q !== '' && $q !== '0') {
+            return true;
+        }
+        $body = Req::body();
+        return !empty($body['_partial']);
+    }
+
+    private static function entryFormData(array $site, array $collection, ?array $entry, array $values, ?string $error, array $extra = []): array
+    {
+        return array_merge([
+            'site' => $site,
+            'collection' => $collection,
+            'entry' => $entry,
+            'values' => $values,
+            'error' => $error,
+            'partial' => false,
+            'form_id' => 'entry-form',
+            'inline_meta' => false,
+            'is_home' => false,
+            'types' => Collections::FIELD_TYPES,
+        ], $extra);
+    }
+
+    /** 默认整页渲染；只有抽屉/显式片段请求才返回可注入抽屉的裸片段 */
+    private static function renderEntryEdit(array $c, array $collection, ?array $entry, array $values, ?string $error, int $status = 200): void
+    {
+        $data = self::entryFormData($c['site'], $collection, $entry, $values, $error);
+        if (self::wantsPartial()) {
+            Res::html(Views::render('partial/entry_form', array_merge($data, [
+                'partial' => true,
+                'form_id' => 'drawer-form',
+                'inline_meta' => true,
+                'is_home' => $entry !== null && Home::currentEntryId((string) $c['site']['id']) === (string) $entry['id'],
+            ])), $status);
+            return;
+        }
+        Res::html(Views::admin('entry_edit', array_merge($data, [
+            'is_home' => $entry !== null && Home::currentEntryId((string) $c['site']['id']) === (string) $entry['id'],
+        ]), $c, $entry === null ? '新建内容' : '编辑内容'), $status);
+    }
 
     public static function entryNew(array $args): void
     {
@@ -284,14 +340,7 @@ final class Admin
         foreach ($collection['fields'] as $f) {
             $values[$f['slug']] = $f['type'] === 'boolean' ? false : '';
         }
-        Res::html(Views::render('partial/entry_form', [
-            'site' => $c['site'],
-            'collection' => $collection,
-            'entry' => null,
-            'values' => $values,
-            'error' => null,
-            'partial' => true,
-        ]));
+        self::renderEntryEdit($c, $collection, null, $values, null);
     }
 
     public static function entryEdit(array $args): void
@@ -300,16 +349,7 @@ final class Admin
         $sid = (string) $c['site']['id'];
         $entry = Entries::get($sid, (string) $args['id']);
         $collection = Collections::get($sid, (string) $entry['collection_id']);
-        Res::html(Views::render('partial/entry_form', [
-            'site' => $c['site'],
-            'collection' => $collection,
-            'entry' => $entry,
-            'values' => $entry['draft'] ?: $entry['data'],
-            'error' => null,
-            'partial' => true,
-            'is_home' => Home::currentEntryId($sid) === (string) $entry['id'],
-            'types' => Collections::FIELD_TYPES,
-        ]));
+        self::renderEntryEdit($c, $collection, $entry, $entry['draft'] ?: $entry['data'], null);
     }
 
     /** 表单字段 → 数据体（只保留集合声明过的字段） */
@@ -351,17 +391,10 @@ final class Admin
         try {
             $entry = Entries::create($sid, $collection, $data, $publish ? 'published' : 'draft');
         } catch (HttpError $e) {
-            Res::html(Views::render('partial/entry_form', [
-                'site' => $c['site'],
-                'collection' => $collection,
-                'entry' => null,
-                'values' => $data,
-                'error' => $e->getMessage(),
-                'partial' => true,
-            ]) , $e->status);
+            self::renderEntryEdit($c, $collection, null, $data, $e->getMessage(), $e->status);
             return;
         }
-        self::go((string) $c['site']['slug'], '/entries?collection=' . rawurlencode((string) $collection['slug']), $publish ? '已创建并发布' : '草稿已创建');
+        self::go((string) $c['site']['slug'], '/entries/' . rawurlencode((string) $entry['id']), $publish ? '已创建并发布' : '草稿已创建');
     }
 
     public static function entryUpdate(array $args): void
@@ -382,17 +415,10 @@ final class Admin
             }
         } catch (HttpError $e) {
             $fresh = Entries::get($sid, (string) $args['id']);
-            Res::html(Views::render('partial/entry_form', [
-                'site' => $c['site'],
-                'collection' => $collection,
-                'entry' => $fresh,
-                'values' => $data,
-                'error' => $e->getMessage(),
-                'partial' => true,
-            ]), 409);
+            self::renderEntryEdit($c, $collection, $fresh, $data, $e->getMessage(), 409);
             return;
         }
-        self::go((string) $c['site']['slug'], '/entries?collection=' . rawurlencode((string) $collection['slug']), $publish ? '已保存并发布' : '草稿已保存');
+        self::go((string) $c['site']['slug'], '/entries/' . rawurlencode((string) $entry['id']), $publish ? '已保存并发布' : '草稿已保存');
     }
 
     public static function entryPublish(array $args): void
@@ -530,7 +556,7 @@ final class Admin
         } catch (HttpError $e) {
             // 校验类错误（422 格式不合法 / 409 域名冲突）直接以原状态码回显，便于前端与脚本识别
             $status = ($e->status >= 400 && $e->status < 500) ? $e->status : 400;
-            $c['flash'] = ['err' => $e->getMessage()];
+            $c['flash'] = ['ok' => '', 'err' => $e->getMessage()];
             Res::html(Views::admin('domains', [
                 'domains' => Domains::listOf((string) $c['site']['id']),
                 'probe' => null,

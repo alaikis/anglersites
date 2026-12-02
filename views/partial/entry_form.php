@@ -7,10 +7,12 @@ $action = $isNew
     ? $base . '/entries/new?collection=' . rawurlencode((string) $collection['slug'])
     : $base . '/entries/' . rawurlencode((string) $entry['id']);
 $rev = $isNew ? 0 : (int) $entry['rev'];
+$formId = $form_id ?? ($partial ? 'drawer-form' : 'entry-form');
+$inlineMeta = $inline_meta ?? $partial;
 ?>
 <?php if (!empty($error)): ?><div class="alert alert-error"><?= Str::h($error) ?></div><?php endif; ?>
 
-<form id="drawer-form" method="post" action="<?= Str::h($action) ?>">
+<form id="<?= Str::h($formId) ?>" method="post" action="<?= Str::h($action) ?>">
   <input type="hidden" name="_csrf" value="<?= Str::h(Auth::csrf()) ?>">
   <input type="hidden" name="_rev" value="<?= $rev ?>" data-rev="<?= $rev ?>">
   <input type="hidden" name="collection" value="<?= Str::h((string) $collection['slug']) ?>">
@@ -78,7 +80,10 @@ $rev = $isNew ? 0 : (int) $entry['rev'];
   <?php if ($partial): ?>
     <div class="save-bar" style="margin:0 calc(var(--s5) * -1) calc(var(--s5) * -1);padding:var(--s3) var(--s5)">
       <span class="meta"><?= $isNew ? '新建后进入草稿' : 'rev=' . $rev ?></span>
-      <button class="btn btn-primary" type="submit">保存</button>
+      <div class="row" style="gap:var(--s2);align-items:center">
+        <a class="btn btn-sm" href="<?= Str::h($action) ?>">打开完整编辑页</a>
+        <button class="btn btn-primary" type="submit">保存</button>
+      </div>
     </div>
   <?php else: ?>
     <div class="row">
@@ -88,7 +93,7 @@ $rev = $isNew ? 0 : (int) $entry['rev'];
   <?php endif; ?>
 </form>
 
-<?php if (!$isNew): ?>
+<?php if (!$isNew && $inlineMeta): ?>
 <div class="card" style="margin-top:var(--s5)">
   <div class="card-head">
     <h2>字段结构</h2>

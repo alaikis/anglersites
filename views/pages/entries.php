@@ -8,8 +8,10 @@ $base = '/admin/s/' . $site['slug'];
     <div class="sub">共 <?= (int) $list['total'] ?> 条；草稿与线上版本分开存储。</div>
   </div>
   <div class="row">
-    <a class="btn btn-primary" href="<?= Str::h($base) ?>/entries/new?collection=<?= Str::h($collection['slug']) ?>"
-       data-drawer="<?= Str::h($base) ?>/entries/new?collection=<?= Str::h($collection['slug']) ?>" data-title="新建内容">新建内容</a>
+    <a class="btn" href="<?= Str::h($base) ?>/entries/new?collection=<?= Str::h($collection['slug']) ?>&amp;partial=1"
+       data-drawer="<?= Str::h($base) ?>/entries/new?collection=<?= Str::h($collection['slug']) ?>&amp;partial=1"
+       data-title="快速新建">快速新建</a>
+    <a class="btn btn-primary" href="<?= Str::h($base) ?>/entries/new?collection=<?= Str::h($collection['slug']) ?>">新建内容</a>
   </div>
 </div>
 
@@ -41,8 +43,7 @@ $base = '/admin/s/' . $site['slug'];
         <?php $t = $e['data']['title'] ?? ($e['draft']['title'] ?? $e['slug'] ?? $e['id']); ?>
         <tr>
           <td>
-            <a href="<?= Str::h($base) ?>/entries/<?= Str::h($e['id']) ?>"
-               data-drawer="<?= Str::h($base) ?>/entries/<?= Str::h($e['id']) ?>" data-title="<?= Str::h((string) $t) ?>">
+            <a href="<?= Str::h($base) ?>/entries/<?= Str::h($e['id']) ?>">
               <?= Str::h((string) $t) ?>
             </a>
             <div class="muted mono" style="font-size:11.5px"><?= Str::h((string) ($e['slug'] ?? '')) ?></div>
@@ -51,6 +52,9 @@ $base = '/admin/s/' . $site['slug'];
           <td class="muted"><?= Views::time((string) $e['updated_at']) ?></td>
           <td>
             <div class="row" style="gap:var(--s2)">
+              <a class="btn btn-sm" href="<?= Str::h($base) ?>/entries/<?= Str::h($e['id']) ?>"
+                 data-drawer="<?= Str::h($base) ?>/entries/<?= Str::h($e['id']) ?>?partial=1"
+                 data-title="<?= Str::h((string) $t) ?>">预览</a>
               <?php if ((string) $e['status'] === 'published'): ?>
                 <form method="post" action="<?= Str::h($base) ?>/entries/<?= Str::h($e['id']) ?>/unpublish" style="margin:0">
                   <input type="hidden" name="_csrf" value="<?= Str::h(Auth::csrf()) ?>">

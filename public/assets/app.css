@@ -282,3 +282,13 @@ tr:hover td{background:#fcfcfd}
   .docs-pre { font-size: 12px; padding: 14px; }
   .docs-actions { gap: 6px; }
 }
+
+/* 条目独立编辑页：主栏写正文，右栏放状态/字段结构 */
+.entry-edit { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: var(--s5); align-items: start; }
+.entry-edit .edit-side { position: sticky; top: var(--s5); }
+.entry-edit .edit-main .card-pad { padding-bottom: var(--s4); }
+.entry-edit .edit-side .field-row { grid-template-columns: 1fr; }
+.entry-edit .edit-side .field-editor-head { display: none; }
+.entry-edit .save-bar { position: static; border-top: 0; padding-top: var(--s3); }
+.entry-edit .form-actions { display: flex; align-items: center; gap: var(--s2); justify-content: flex-end; padding-top: var(--s3); border-top: 1px solid var(--c-border); }
+@media (max-width: 1100px) { .entry-edit { grid-template-columns: 1fr; } .entry-edit .edit-side { position: static; } }
