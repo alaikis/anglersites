@@ -177,6 +177,41 @@ $lastChecked = is_array($last) && !empty($last['checked_at']) ? (string) $last['
         允许搜索引擎收录（关闭后输出 noindex）
       </label>
     </div>
+    <div style="height:1px;background:var(--c-border);margin:var(--s4) 0"></div>
+    <h3 style="font-size:14px;margin:0 0 var(--s3)">内容分级与合规</h3>
+    <p class="muted" style="font-size:12.5px;margin:0 0 var(--s3);line-height:1.7">
+      非「通用」分级不允许跑在共享 SaaS 层，需先切到租户自带域名或独立部署。地理规则决定不同国家 / 地区的展示策略；访客位置无法识别时按最严格策略处理，宁可挡住也不放行。
+    </p>
+    <div class="grid-2">
+      <div class="field">
+        <label for="s-rating">内容分级</label>
+        <select id="s-rating" name="rating">
+          <?php foreach (Rating::options() as $rk => $rl): ?>
+            <option value="<?= Str::h($rk) ?>" <?= Rating::normalize((string) ($site['rating'] ?? '')) === $rk ? 'selected' : '' ?>><?= Str::h($rl) ?></option>
+          <?php endforeach; ?>
+        </select>
+      </div>
+      <div class="field">
+        <label for="s-mode">部署模式</label>
+        <select id="s-mode" name="deployment_mode">
+          <?php foreach (Deployment::options() as $mk => $ml): ?>
+            <option value="<?= Str::h($mk) ?>" <?= Deployment::normalize((string) ($site['deployment_mode'] ?? '')) === $mk ? 'selected' : '' ?>><?= Str::h($ml) ?></option>
+          <?php endforeach; ?>
+        </select>
+      </div>
+    </div>
+    <div class="field">
+      <label for="s-geo">地理策略</label>
+      <select id="s-geo" name="geo_mode">
+        <?php foreach (GeoPolicy::options() as $gk => $gl): ?>
+          <option value="<?= Str::h($gk) ?>" <?= GeoPolicy::normalize((string) ($site['geo_mode'] ?? '')) === $gk ? 'selected' : '' ?>><?= Str::h($gl) ?></option>
+        <?php endforeach; ?>
+      </select>
+      <span class="muted" style="font-size:12.5px">
+        当前有 <?= count(GeoRules::listOf((string) $site['id'])) ?> 条地理规则；用
+        <code>php bin/compliance.php rule:add</code> 添加，<code>php bin/compliance.php log</code> 查决策记录。
+      </span>
+    </div>
     <button class="btn btn-primary" type="submit">保存设置</button>
   </form>
 </div>

@@ -16,7 +16,16 @@ $root = dirname(__DIR__);
 require $root . '/app/Support.php';
 require $root . '/app/Auth.php';
 require $root . '/app/Repo.php';
+require $root . '/app/Compliance.php';
+require $root . '/app/Context.php';
+require $root . '/app/Conditions.php';
+require $root . '/app/Variants.php';
 require $root . '/app/Storage.php';
+require $root . '/app/Doppelganger.php';
+require $root . '/app/ResponsePool.php';
+require $root . '/app/Taxonomy.php';
+require $root . '/app/Routes.php';
+require $root . '/app/Shortcodes.php';
 require $root . '/app/Render.php';
 require $root . '/app/Templates.php';
 require $root . '/app/Views.php';
@@ -112,6 +121,27 @@ $r->post('/admin/s/{site}/settings/update-check', [Admin::class, 'updateCheck'])
 $r->post('/admin/s/{site}/settings/update-apply', [Admin::class, 'updateApply']);
 $r->get('/admin/s/{site}/docs', [Admin::class, 'docs']);
 
+$r->get('/admin/s/{site}/responses', [Admin::class, 'responses']);
+$r->get('/admin/s/{site}/responses/docs', [Admin::class, 'responsesDocs']);
+$r->post('/admin/s/{site}/responses/slots', [Admin::class, 'responseSlotCreate']);
+$r->post('/admin/s/{site}/responses/slots/{ref}/toggle', [Admin::class, 'responseSlotToggle']);
+$r->post('/admin/s/{site}/responses/slots/{ref}/groups', [Admin::class, 'responseGroupSave']);
+$r->post('/admin/s/{site}/responses/slots/{ref}/seed', [Admin::class, 'responseSlotSeed']);
+$r->post('/admin/s/{site}/responses/slots/{ref}/groups/{key}/toggle', [Admin::class, 'responseGroupToggle']);
+$r->post('/admin/s/{site}/responses/slots/{ref}/groups/{key}/delete', [Admin::class, 'responseGroupDelete']);
+$r->post('/admin/s/{site}/responses', [Admin::class, 'responseCreate']);
+$r->post('/admin/s/{site}/responses/{id}/toggle', [Admin::class, 'responseToggle']);
+$r->post('/admin/s/{site}/responses/{id}/delete', [Admin::class, 'responseDelete']);
+
+$r->get('/admin/s/{site}/taxonomy', [Admin::class, 'taxonomy']);
+$r->post('/admin/s/{site}/taxonomy', [Admin::class, 'termCreate']);
+$r->post('/admin/s/{site}/taxonomy/{id}/delete', [Admin::class, 'termDelete']);
+
+$r->get('/admin/s/{site}/routes', [Admin::class, 'routes']);
+$r->post('/admin/s/{site}/routes', [Admin::class, 'routeCreate']);
+$r->post('/admin/s/{site}/routes/{id}/toggle', [Admin::class, 'routeToggle']);
+$r->post('/admin/s/{site}/routes/{id}/delete', [Admin::class, 'routeDelete']);
+
 // 模板外观（可视化编辑器）
 $r->get('/admin/s/{site}/templates', [Admin::class, 'templates']);
 $r->get('/admin/s/{site}/templates/new', [Admin::class, 'templateNew']);
@@ -151,21 +181,82 @@ $r->get('/api/v1/analytics/summary', [Api::class, 'analyticsSummary']);
 $r->get('/api/v1/logs/audit', [Api::class, 'auditLogs']);
 
 /* ============ 2. 媒体读取（proxy 模式：/media/{id}） ============ */
-if (preg_match('#^/media/([A-Za-z0-9]+)(?:/[^/]+)?$#', $path, $m)) {
+if (preg_match('#^/media/([A-Za-z0-9]+)(?:/([^/]+))?$#', $path, $m)) {
     $mediaId = $m[1];
-    $cached = null;
-    $html = (string) (Req::query('v') ?? '');
+    $suffix = (string) ($m[2] ?? '');
     $row = Db::one("SELECT * FROM media WHERE id = ? AND status = 'ready'", [$mediaId]);
     if (!$row) {
         Res::err('MEDIA_NOT_FOUND', '文件不存在', 404);
     }
-    $fh = Media::driver()->readStream((string) $row['key']);
-    Res::header('Content-Type', (string) $row['mime']);
-    Res::header('Content-Length', (string) $row['size']);
+    $key = (string) $row['key'];
+    $mime = (string) $row['mime'];
+    $size = (int) $row['size'];
+    $etag = '"' . substr(hash('sha256', $key), 0, 16) . '"';
+
+    Res::header('Content-Type', $mime);
+    Res::header('Accept-Ranges', 'bytes');
+    Res::header('ETag', $etag);
     Res::header('Cache-Control', 'public, max-age=31536000, immutable');
-    Res::header('ETag', '"' . substr(hash('sha256', (string) $row['key']), 0, 16) . '"');
+    // /media/{id}/file 当附件下发（APK 装包必须带 Content-Disposition，否则安卓浏览器会当页面打开）
+    if ($suffix === 'file' || (string) (Req::query('dl') ?? '') === '1') {
+        $filename = preg_replace('#[\r\n"\\\\]#', '', (string) ($row['filename'] ?? '')) ?: ($mediaId . '.bin');
+        Res::header('Content-Disposition', 'attachment; filename="' . $filename . '"');
+    }
+
+    $inm = trim((string) (Req::header('if-none-match') ?? ''));
+    if ($inm !== '' && $inm === $etag) {
+        http_response_code(304);
+        exit;
+    }
+
+    // 视频 / 大文件必须支持 Range：否则 iOS Safari 不出进度条，也拉不动进度
+    $range = trim((string) (Req::header('range') ?? ''));
+    if ($range !== '' && preg_match('#^bytes=(\d*)-(\d*)$#', $range, $rm)) {
+        $start = $rm[1] === '' ? null : (int) $rm[1];
+        $end = $rm[2] === '' ? null : (int) $rm[2];
+        if ($start === null && $end !== null) {
+            $start = max(0, $size - $end);
+            $end = $size - 1;
+        } elseif ($start !== null && $end === null) {
+            $end = $size - 1;
+        }
+        if ($start === null || $end === null || $start > $end || $start >= $size) {
+            Res::header('Content-Range', 'bytes */' . $size);
+            http_response_code(416);
+            exit;
+        }
+        $end = min($end, $size - 1);
+        $len = $end - $start + 1;
+        http_response_code(206);
+        Res::header('Content-Range', 'bytes ' . $start . '-' . $end . '/' . $size);
+        Res::header('Content-Length', (string) $len);
+        $fh = Media::driver()->readStream($key);
+        if ($start > 0 && is_resource($fh) && @fseek($fh, $start) !== 0) {
+            // 流不可随机访问（对象存储）时退化成全量，宁可慢也别给残缺数据
+            $fh = Media::driver()->readStream($key);
+            $len = $size;
+        }
+        $left = $len;
+        while ($left > 0 && is_resource($fh) && !feof($fh)) {
+            $buf = fread($fh, min(8192, $left));
+            if ($buf === false || $buf === '') {
+                break;
+            }
+            echo $buf;
+            $left -= strlen($buf);
+        }
+        if (is_resource($fh)) {
+            fclose($fh);
+        }
+        exit;
+    }
+
+    Res::header('Content-Length', (string) $size);
+    $fh = Media::driver()->readStream($key);
     fpassthru($fh);
-    fclose($fh);
+    if (is_resource($fh)) {
+        fclose($fh);
+    }
     exit;
 }
 
@@ -177,7 +268,7 @@ if (str_starts_with($path, '/preview/')) {
     $slug = rawurldecode($parts[0]);
     $sub = isset($parts[1]) ? '/' . $parts[1] : '/';
     $site = SiteContext::resolve($slug, (string) $user['id']);
-    PublicSite::render($site, $sub);
+    PublicSite::render($site, $sub, true);
 }
 
 /* ============ 4. 前台站点（按 Host 定位） ============ */
@@ -197,6 +288,21 @@ if (!$isReserved) {
         // 前台埋点
         if ($path === '/_e') {
             PublicSite::collect($site);
+        }
+        // 动态暗响应：/r/{槽} 按上下文出内容；/dl/{资产} 走签名跳转，真实地址不落在页面里
+        if (preg_match('#^/r/([A-Za-z0-9._-]{1,64})/?$#', $path, $m)) {
+            ResponsePool::dispatch($site, $m[1]);
+        }
+        if (preg_match('#^/dl/([A-Za-z0-9._-]{1,64})/?$#', $path, $m)) {
+            ResponsePool::download($site, $m[1]);
+        }
+        // 内部预览：/rp/{槽}?e=&s=[&rid=]，强制 noindex，不计命中
+        if (preg_match('#^/rp/([A-Za-z0-9._-]{1,64})/?$#', $path, $m)) {
+            ResponsePool::preview($site, $m[1]);
+        }
+        // slug 路由显式入口：/go/{slug}
+        if (preg_match('#^/go/([A-Za-z0-9._-]{1,64})/?$#', $path, $m)) {
+            Routes::dispatch($site, $m[1]);
         }
         PublicSite::render($site, $path);
     }

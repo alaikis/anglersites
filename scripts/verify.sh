@@ -8,7 +8,7 @@ PORT="${1:-${PORT:-8100}}"
 BASE="http://127.0.0.1:${PORT}"
 FAIL=0
 
-echo "== 1/3 PHP 语法检查 =="
+echo "== 1/5 PHP 语法检查 =="
 if command -v php >/dev/null 2>&1; then
   # 只认真正的语法错误，忽略 PHP startup 阶段的扩展加载警告
   LINT_BAD=$(find app views public bin tests -name '*.php' -print0 2>/dev/null | xargs -0 -n1 php -l 2>&1 | grep -Ei 'parse error|errors parsing' || true)
@@ -23,10 +23,10 @@ else
   exit 1
 fi
 
-echo "== 2/3 迁移 =="
+echo "== 2/5 迁移 =="
 php bin/migrate.php >/dev/null 2>&1 && echo "migrate ok" || echo "migrate skipped"
 
-echo "== 3/3 启动内置服务器 ${BASE} 并跑测试 =="
+echo "== 3/5 启动内置服务器 ${BASE} 并跑测试 =="
 php -S "127.0.0.1:${PORT}" -t public public/index.php >/dev/null 2>&1 &
 SRV=$!
 cleanup() { kill "$SRV" >/dev/null 2>&1 || true; }
@@ -39,8 +39,18 @@ for i in 1 2 3 4 5 6 7 8 9 10; do
   sleep 1
 done
 
+echo "-- 专项：compliance_test --"
+php tests/compliance_test.php "${BASE}" || FAIL=1
+echo "-- 专项：variant_test --"
+php tests/variant_test.php "${BASE}" || FAIL=1
 echo "-- 专项：entry_page_test --"
 php tests/entry_page_test.php "${BASE}" || FAIL=1
+echo "-- 专项：response_test（响应池/资产/镜像/slug 路由）--"
+php tests/response_test.php "${BASE}" || FAIL=1
+echo "-- 专项：doppel_test（影分身粘性/策略/熔断/来源分池）--"
+php tests/doppel_test.php "${BASE}" || FAIL=1
+echo "-- 专项：admin_test（后台动态响应/分类标签/短链路由）--"
+php tests/admin_test.php "${BASE}" || FAIL=1
 echo "-- 基线：e2e --"
 php tests/e2e.php "${BASE}" || FAIL=1
 

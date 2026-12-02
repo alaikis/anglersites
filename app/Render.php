@@ -8,6 +8,53 @@ declare(strict_types=1);
 
 final class Render
 {
+    /**
+     * 条目正文渲染：先过块级变体，再走 Portable Text。
+     *
+     * 条目级变体已经在 PublicSite::build() 里合进 $entry['data']，
+     * 这里只处理「正文里留了位置、按条件换一块」的情况：
+     *   {"type":"variant-slot","ref":"promo-1"}
+     * 上下文没命中或者根本没有变体 → 原样输出，一个字节都不改。
+     */
+    public static function entryBody(array $entry, ?array $ctx = null): string
+    {
+        $body = $entry['data']['body'] ?? '';
+        if (!is_array($body)) {
+            return self::portableToHtml($body);
+        }
+        $siteId = (string) ($entry['site_id'] ?? '');
+        $entryId = (string) ($entry['id'] ?? '');
+        if ($siteId === '' || $entryId === '') {
+            return self::portableToHtml($body);
+        }
+        $ctx ??= Context::collect();
+        $out = [];
+        foreach ($body as $block) {
+            if (is_array($block) && (string) ($block['type'] ?? '') === 'variant-slot') {
+                $ref = (string) ($block['ref'] ?? $block['id'] ?? '');
+                if ($ref !== '') {
+                    [$v] = Variants::forBlock($siteId, $entryId, $ref, $ctx);
+                    if ($v !== null) {
+                        $payload = json_decode((string) ($v['payload_json'] ?? '{}'), true);
+                        $repl = is_array($payload) ? ($payload['body'] ?? ($payload['text'] ?? '')) : '';
+                        if (is_array($repl)) {
+                            foreach ($repl as $x) {
+                                $out[] = $x;
+                            }
+                            continue;
+                        }
+                        if (is_string($repl) && trim($repl) !== '') {
+                            $out[] = trim($repl);
+                            continue;
+                        }
+                    }
+                }
+            }
+            $out[] = $block;
+        }
+        return self::portableToHtml($out);
+    }
+
     /** 兼容两种写法：纯字符串（按空行分段）与块数组（可视化编辑产物） */
     public static function portableToHtml(mixed $body): string
     {

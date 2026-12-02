@@ -704,6 +704,22 @@ final class Admin
             }
             Settings::set($sidCached, $k, $type === 'flag' ? '1' : (string) $post[$k]);
         }
+
+        // 合规配置：分级 / 部署模式 / 地理策略。分级与部署模式组合不合法时硬拦，不静默降级。
+        if (array_key_exists('rating', $post) || array_key_exists('deployment_mode', $post) || array_key_exists('geo_mode', $post)) {
+            try {
+                Sites::updateCompliance($sidCached, [
+                    'rating' => (string) ($post['rating'] ?? $c['site']['rating'] ?? Rating::GENERAL),
+                    'deployment_mode' => (string) ($post['deployment_mode'] ?? $c['site']['deployment_mode'] ?? Deployment::SAAS_SHARED),
+                    'geo_mode' => (string) ($post['geo_mode'] ?? $c['site']['geo_mode'] ?? GeoPolicy::OFF),
+                ]);
+            } catch (ComplianceException $e) {
+                self::go((string) $c['site']['slug'], '/settings', '', $e->getMessage());
+                return;
+            }
+            Audit::log('site.compliance.update', $sidCached, 'settings', null, ['rating', 'deployment_mode', 'geo_mode']);
+        }
+
         Audit::log('site.settings.update', $sidCached, 'settings', null, array_keys($map));
         self::go((string) $c['site']['slug'], '/settings', '设置已保存');
     }
@@ -883,4 +899,353 @@ final class Admin
         ]);
         Res::html($out['html'], 200);
     }
+
+    // ------------------------------------------------------------ 动态响应
+
+    public static function responses(array $args): void
+    {
+        $c = self::ctx((string) $args['site'], 'responses');
+        $sid = (string) $c['site']['id'];
+        $slots = ResponsePool::slots($sid);
+        $ref = trim((string) (Req::query('slot') ?? ''));
+        $current = $ref !== '' ? ResponsePool::slot($sid, $ref) : null;
+        if ($current === null && $slots !== []) {
+            $current = $slots[0];
+        }
+        $list = $current !== null ? ResponsePool::listOf($sid, (string) $current['id']) : [];
+        $groups = $current !== null ? ResponsePool::groups((string) $current['id']) : [];
+        $audit = $current !== null ? ResponsePool::audit($sid, (string) $current['id']) : null;
+        $events = ResponsePool::recentEvents($sid, 20);
+        Res::html(Views::admin('responses', [
+            'site' => $c['site'],
+            'slots' => $slots,
+            'current' => $current,
+            'list' => $list,
+            'groups' => $groups,
+            'audit' => $audit,
+            'events' => $events,
+        ], $c, '动态响应'));
+    }
+
+    public static function responsesDocs(array $args): void
+    {
+        $c = self::ctx((string) $args['site'], 'responses');
+        Res::html(Views::admin('response_docs', [
+            'site' => $c['site'],
+            'catalog' => Shortcodes::catalog(),
+        ], $c, '字段说明'));
+    }
+
+    public static function responseSlotCreate(array $args): void
+    {
+        $c = self::ctx((string) $args['site'], 'responses');
+        Auth::assertCsrf();
+        $in = Req::body();
+        try {
+            $slot = ResponsePool::slotCreate((string) $c['site']['id'], [
+                'ref' => (string) ($in['ref'] ?? ''),
+                'name' => (string) ($in['name'] ?? ''),
+            ]);
+        } catch (HttpError $e) {
+            self::goResponses((string) $c['site']['slug'], '', '', $e->getMessage());
+            return;
+        }
+        self::goResponses((string) $c['site']['slug'], (string) $slot['ref'], '响应槽已创建', '');
+    }
+
+    public static function responseSlotToggle(array $args): void
+    {
+        $c = self::ctx((string) $args['site'], 'responses');
+        Auth::assertCsrf();
+        $sid = (string) $c['site']['id'];
+        $slot = ResponsePool::slot($sid, (string) $args['ref']);
+        if ($slot === null) {
+            self::goResponses((string) $c['site']['slug'], '', '', '响应槽不存在');
+            return;
+        }
+        $next = (string) $slot['status'] === 'active' ? 'paused' : 'active';
+        Db::q('UPDATE response_slots SET status = ?, updated_at = ? WHERE id = ? AND site_id = ?', [$next, Str::now(), (string) $slot['id'], $sid]);
+        self::goResponses((string) $c['site']['slug'], (string) $slot['ref'], '槽状态已更新', '');
+    }
+
+    public static function responseSlotSeed(array $args): void
+    {
+        $c = self::ctx((string) $args['site'], 'responses');
+        Auth::assertCsrf();
+        $in = Req::body();
+        $seeds = $in['seeds'] ?? [];
+        if (!is_array($seeds)) {
+            $seeds = [(string) $seeds];
+        }
+        try {
+            ResponsePool::slotSeed((string) $c['site']['id'], (string) $args['ref'], $seeds);
+        } catch (HttpError $e) {
+            self::goResponses((string) $c['site']['slug'], (string) $args['ref'], '', $e->getMessage());
+            return;
+        }
+        self::goResponses((string) $c['site']['slug'], (string) $args['ref'], '防飘设置已保存', '');
+    }
+
+    public static function responseCreate(array $args): void
+    {
+        $c = self::ctx((string) $args['site'], 'responses');
+        Auth::assertCsrf();
+        $sid = (string) $c['site']['id'];
+        $in = Req::body();
+        $slotRef = (string) ($in['slot'] ?? '');
+        $payload = trim((string) ($in['payload'] ?? ''));
+        $conds = trim((string) ($in['conditions'] ?? ''));
+        try {
+            ResponsePool::create($sid, [
+                'slot' => $slotRef,
+                'type' => (string) ($in['type'] ?? 'html'),
+                'name' => (string) ($in['name'] ?? ''),
+                'parent_id' => (string) ($in['parent_id'] ?? ''),
+                'group_key' => (string) ($in['group_key'] ?? ''),
+                'priority' => (int) ($in['priority'] ?? 100),
+                'weight' => (int) ($in['weight'] ?? 100),
+                'is_fallback' => (int) ($in['is_fallback'] ?? 0) === 1 ? 1 : 0,
+                'status' => (string) ($in['status'] ?? 'active'),
+                'payload_json' => $payload !== '' ? $payload : '{}',
+                'conditions_json' => $conds !== '' ? $conds : '{"all":[]}',
+            ]);
+        } catch (HttpError $e) {
+            self::goResponses((string) $c['site']['slug'], $slotRef, '', $e->getMessage());
+            return;
+        }
+        self::goResponses((string) $c['site']['slug'], $slotRef, '响应已保存', '');
+    }
+
+    public static function responseToggle(array $args): void
+    {
+        $c = self::ctx((string) $args['site'], 'responses');
+        Auth::assertCsrf();
+        $sid = (string) $c['site']['id'];
+        $row = ResponsePool::get($sid, (string) $args['id']);
+        if ($row === null) {
+            self::goResponses((string) $c['site']['slug'], '', '', '响应不存在');
+            return;
+        }
+        $next = (string) $row['status'] === 'active' ? 'paused' : 'active';
+        try {
+            ResponsePool::update($sid, (string) $row['id'], ['status' => $next]);
+        } catch (HttpError $e) {
+            self::goResponses((string) $c['site']['slug'], '', '', $e->getMessage());
+            return;
+        }
+        self::goResponses((string) $c['site']['slug'], self::slotRefOf($sid, (string) $row['slot_id']), '状态已切换', '');
+    }
+
+    public static function responseDelete(array $args): void
+    {
+        $c = self::ctx((string) $args['site'], 'responses');
+        Auth::assertCsrf();
+        $sid = (string) $c['site']['id'];
+        $row = ResponsePool::get($sid, (string) $args['id']);
+        if ($row === null) {
+            self::goResponses((string) $c['site']['slug'], '', '', '响应不存在');
+            return;
+        }
+        ResponsePool::remove($sid, (string) $row['id']);
+        self::goResponses((string) $c['site']['slug'], self::slotRefOf($sid, (string) $row['slot_id']), '响应已删除', '');
+    }
+
+    public static function responseGroupSave(array $args): void
+    {
+        $c = self::ctx((string) $args['site'], 'responses');
+        Auth::assertCsrf();
+        $sid = (string) $c['site']['id'];
+        $slot = ResponsePool::slot($sid, (string) $args['ref']);
+        if ($slot === null) {
+            self::goResponses((string) $c['site']['slug'], '', '', '响应槽不存在');
+            return;
+        }
+        $in = Req::body();
+        $conds = trim((string) ($in['conditions'] ?? ''));
+        try {
+            ResponsePool::groupSave($sid, (string) $slot['id'], (string) ($in['key'] ?? ''), [
+                'name' => (string) ($in['name'] ?? ''),
+                'priority' => (int) ($in['priority'] ?? 100),
+                'conditions_json' => $conds !== '' ? $conds : '{"all":[]}',
+                'policy' => (string) ($in['policy'] ?? 'weighted'),
+            ]);
+        } catch (HttpError $e) {
+            self::goResponses((string) $c['site']['slug'], (string) $slot['ref'], '', $e->getMessage());
+            return;
+        }
+        self::goResponses((string) $c['site']['slug'], (string) $slot['ref'], '分组已保存', '');
+    }
+
+    public static function responseGroupToggle(array $args): void
+    {
+        $c = self::ctx((string) $args['site'], 'responses');
+        Auth::assertCsrf();
+        $sid = (string) $c['site']['id'];
+        $slot = ResponsePool::slot($sid, (string) $args['ref']);
+        if ($slot === null) {
+            self::goResponses((string) $c['site']['slug'], '', '', '响应槽不存在');
+            return;
+        }
+        $key = (string) $args['key'];
+        $groups = ResponsePool::groups((string) $slot['id']);
+        $g = $groups[$key] ?? null;
+        if ($g === null) {
+            self::goResponses((string) $c['site']['slug'], (string) $slot['ref'], '', '分组不存在');
+            return;
+        }
+        $next = (string) $g['status'] === 'active' ? 'paused' : 'active';
+        try {
+            ResponsePool::groupSave($sid, (string) $slot['id'], $key, [
+                'name' => (string) $g['name'],
+                'priority' => (int) $g['priority'],
+                'conditions_json' => (string) $g['conditions_json'],
+                'policy' => (string) ($g['policy'] ?? 'weighted'),
+                'status' => $next,
+            ]);
+        } catch (HttpError $e) {
+            self::goResponses((string) $c['site']['slug'], (string) $slot['ref'], '', $e->getMessage());
+            return;
+        }
+        self::goResponses((string) $c['site']['slug'], (string) $slot['ref'], '分组状态已切换', '');
+    }
+
+    public static function responseGroupDelete(array $args): void
+    {
+        $c = self::ctx((string) $args['site'], 'responses');
+        Auth::assertCsrf();
+        $sid = (string) $c['site']['id'];
+        $slot = ResponsePool::slot($sid, (string) $args['ref']);
+        if ($slot === null) {
+            self::goResponses((string) $c['site']['slug'], '', '', '响应槽不存在');
+            return;
+        }
+        ResponsePool::groupRemove($sid, (string) $slot['id'], (string) $args['key']);
+        self::goResponses((string) $c['site']['slug'], (string) $slot['ref'], '分组已删除', '');
+    }
+
+    // ------------------------------------------------------------ 分类与标签
+
+    public static function taxonomy(array $args): void
+    {
+        $c = self::ctx((string) $args['site'], 'taxonomy');
+        $sid = (string) $c['site']['id'];
+        Res::html(Views::admin('taxonomy', [
+            'site' => $c['site'],
+            'tree' => Taxonomy::tree($sid, 'category'),
+            'categories' => Taxonomy::listOf($sid, 'category'),
+            'tags' => Taxonomy::listOf($sid, 'tag'),
+        ], $c, '分类与标签'));
+    }
+
+    public static function termCreate(array $args): void
+    {
+        $c = self::ctx((string) $args['site'], 'taxonomy');
+        Auth::assertCsrf();
+        $in = Req::body();
+        try {
+            Taxonomy::create((string) $c['site']['id'], [
+                'taxonomy' => (string) ($in['taxonomy'] ?? 'category'),
+                'name' => (string) ($in['name'] ?? ''),
+                'slug' => (string) ($in['slug'] ?? ''),
+                'parent_id' => (string) ($in['parent_id'] ?? ''),
+                'description' => (string) ($in['description'] ?? ''),
+            ]);
+        } catch (HttpError $e) {
+            self::go((string) $c['site']['slug'], '/taxonomy', '', $e->getMessage());
+            return;
+        }
+        self::go((string) $c['site']['slug'], '/taxonomy', '已创建');
+    }
+
+    public static function termDelete(array $args): void
+    {
+        $c = self::ctx((string) $args['site'], 'taxonomy');
+        Auth::assertCsrf();
+        Taxonomy::remove((string) $c['site']['id'], (string) $args['id']);
+        self::go((string) $c['site']['slug'], '/taxonomy', '已删除');
+    }
+
+    // ------------------------------------------------------------ 短链路由
+
+    public static function routes(array $args): void
+    {
+        $c = self::ctx((string) $args['site'], 'routes');
+        $sid = (string) $c['site']['id'];
+        Res::html(Views::admin('routes', [
+            'site' => $c['site'],
+            'routes' => Routes::listOf($sid),
+            'slots' => ResponsePool::slots($sid),
+            'assets' => Asset::listOf($sid),
+        ], $c, '短链路由'));
+    }
+
+    public static function routeCreate(array $args): void
+    {
+        $c = self::ctx((string) $args['site'], 'routes');
+        Auth::assertCsrf();
+        $in = Req::body();
+        $conds = trim((string) ($in['conditions'] ?? ''));
+        try {
+            Routes::create((string) $c['site']['id'], [
+                'slug' => (string) ($in['slug'] ?? ''),
+                'target_type' => (string) ($in['target_type'] ?? 'slot'),
+                'target_ref' => (string) ($in['target_ref'] ?? ''),
+                'priority' => (int) ($in['priority'] ?? 100),
+                'conditions' => $conds !== '' ? $conds : null,
+            ]);
+        } catch (HttpError $e) {
+            self::go((string) $c['site']['slug'], '/routes', '', $e->getMessage());
+            return;
+        }
+        self::go((string) $c['site']['slug'], '/routes', '路由已保存');
+    }
+
+    public static function routeToggle(array $args): void
+    {
+        $c = self::ctx((string) $args['site'], 'routes');
+        Auth::assertCsrf();
+        $sid = (string) $c['site']['id'];
+        $row = Routes::get($sid, (string) $args['id']);
+        if ($row === null) {
+            self::go((string) $c['site']['slug'], '/routes', '', '路由不存在');
+            return;
+        }
+        $next = (string) $row['status'] === 'active' ? 'paused' : 'active';
+        Routes::update($sid, (string) $row['id'], ['status' => $next]);
+        self::go((string) $c['site']['slug'], '/routes', '状态已切换');
+    }
+
+    public static function routeDelete(array $args): void
+    {
+        $c = self::ctx((string) $args['site'], 'routes');
+        Auth::assertCsrf();
+        Routes::remove((string) $c['site']['id'], (string) $args['id']);
+        self::go((string) $c['site']['slug'], '/routes', '路由已删除');
+    }
+
+    private static function goResponses(string $siteSlug, string $slotRef, string $ok = '', string $err = ''): void
+    {
+        $q = [];
+        if ($slotRef !== '') {
+            $q[] = 'slot=' . rawurlencode($slotRef);
+        }
+        if ($ok !== '') {
+            $q[] = 'ok=' . rawurlencode($ok);
+        }
+        if ($err !== '') {
+            $q[] = 'err=' . rawurlencode($err);
+        }
+        $url = '/admin/s/' . rawurlencode($siteSlug) . '/responses';
+        if ($q !== []) {
+            $url .= '?' . implode('&', $q);
+        }
+        Res::redirect($url);
+    }
+
+    private static function slotRefOf(string $siteId, string $slotId): string
+    {
+        $slot = Db::one('SELECT ref FROM response_slots WHERE id = ? AND site_id = ?', [$slotId, $siteId]);
+        return $slot === null ? '' : (string) $slot['ref'];
+    }
+
 }

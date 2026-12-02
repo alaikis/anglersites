@@ -46,14 +46,14 @@ $footerText = (string) ($tokens['footer_text'] ?? '');
   <article>
     <div class="post-meta"><?= Views::time((string) ($entry['published_at'] ?? $entry['updated_at'])) ?></div>
     <h1 class="article-title"><?= Str::h((string) ($entry['data']['title'] ?? $entry['slug'] ?? '')) ?></h1>
-    <div class="prose"><?= Render::portableToHtml($entry['data']['body'] ?? '') ?></div>
+    <div class="prose"><?= Render::entryBody($entry) ?></div>
   </article>
   <div style="margin-top:var(--s6)"><a href="/" style="font-size:13.5px">← 返回列表</a></div>
 
 <?php elseif ($view === 'page' && $entry): ?>
   <article>
     <h1 class="article-title"><?= Str::h((string) ($entry['data']['title'] ?? '')) ?></h1>
-    <div class="prose"><?= Render::portableToHtml($entry['data']['body'] ?? '') ?></div>
+    <div class="prose"><?= Render::entryBody($entry) ?></div>
   </article>
 
 <?php else: ?>

@@ -8,9 +8,24 @@ declare(strict_types=1);
 final class PublicSite
 {
     /** @param array $site 由 SiteContext::byHost 解析出的站点 */
-    public static function render(array $site, string $path): void
+    public static function render(array $site, string $path, bool $preview = false): void
     {
+        if (!$preview) {
+            // 站点级合规门禁：分级 × 部署模式 × 地理规则，先于任何内容渲染
+            $d = Gate::forSite($site);
+            if ($d['decision'] !== 'allow' && !Gate::hasPass($site, $d)) {
+                Res::securityHeaders();
+                Gate::respond($site, $d, $path);
+            }
+        }
+        // 分类归档页：/t/{taxonomy}/{slug}
+        if (preg_match('#^/t/([a-z]+)/([^/]+)/?$#', $path, $tm)) {
+            $out = self::archive($site, (string) $tm[1], rawurldecode((string) $tm[2]));
+            Res::securityHeaders();
+            Res::html($out['html'], $out['status']);
+        }
         $out = self::build($site, $path);
+        $out['html'] = Shortcodes::render($out['html'], $site);
         Res::securityHeaders();
         Res::html($out['html'], $out['status']);
     }
@@ -95,6 +110,15 @@ final class PublicSite
             }
         }
 
+        // 还没命中任何页面/集合：试试 slug 路由（可绑定响应槽、媒体资产、跳转或内联 HTML）。
+        // 页面与集合优先，保证老链接和存档不受影响；模板预览模式下不接管。
+        if ($template === null && $view === 'list' && $entry === null && $path !== '/' && $path !== '') {
+            $maybeSlug = trim($path, '/');
+            if ($maybeSlug !== '' && !str_contains($maybeSlug, '/') && Routes::bySlug($siteId, $maybeSlug) !== null) {
+                Routes::dispatch($site, $maybeSlug);
+            }
+        }
+
         if ($view !== 'list' && !$entry) {
             return [
                 'status' => 404,
@@ -103,9 +127,32 @@ final class PublicSite
             ];
         }
 
+        // 条目级合规门禁：条目评级（继承站点）+ 条目级地理规则。预览（$template !== null）不拦。
+        if ($template === null && $entry) {
+            $d = Gate::forEntry($site, $entry);
+            if ($d['decision'] !== 'allow' && !Gate::hasPass($site, $d)) {
+                ComplianceLog::record($site, $d, (string) $entry['id'], $path);
+                return ['status' => $d['status'], 'html' => Gate::page($site, $d)];
+            }
+        }
+
         if ($view === 'list' && !isset($collectionMap['posts'])) {
             // 站点还没有 posts 集合，主页仍可渲染空态
             $posts = [];
+        }
+
+        // 条件变体（合规门禁之后）：命中就用变体内容，没命中一个字节都不改。
+        // 模板预览 / 后台预览不带 __ctx 时也走真实上下文，但不会写 debug 头。
+        if ($entry) {
+            [$variant, $from] = Variants::forEntry($siteId, (string) $entry['id'], self::context($settings, $template !== null));
+            if ($variant !== null) {
+                Variants::bump((string) $variant['id']);
+                $entry = Variants::apply($entry, $variant);
+            }
+            if ($template === null && !headers_sent()) {
+                header('X-Variant: ' . ($variant !== null ? (string) $variant['id'] : 'none'));
+                header('X-Variant-Source: ' . $from);
+            }
         }
 
         $pages = [];
@@ -142,5 +189,86 @@ final class PublicSite
         $in = Req::body();
         Analytics::collect($in, (string) $site['id']);
         Res::json([]);
+    }
+
+    /**
+     * 请求上下文。用真实请求算，一次算一次。
+     * 后台预览可以带 ?__ctx=device=mobile&country=ES 做沙箱覆盖——只在前台之外生效，
+     * 外面的人改 URL 也改不了真实上下文。
+     */
+    private static function context(array $settings, bool $sandbox): array
+    {
+        $ctx = Context::collect(['timezone' => (string) ($settings['timezone'] ?? '')]);
+        if (!$sandbox) {
+            return $ctx;
+        }
+        $raw = $_GET['__ctx'] ?? '';
+        if (!is_string($raw) || trim($raw) === '') {
+            return $ctx;
+        }
+        $allowed = Context::FIELDS;
+        foreach (preg_split('/[&,;]+/', $raw) ?: [] as $pair) {
+            $pair = trim($pair);
+            if ($pair === '' || !str_contains($pair, '=')) {
+                continue;
+            }
+            [$k, $v] = explode('=', $pair, 2);
+            $k = trim($k);
+            $v = substr(trim($v), 0, 100);
+            if (!in_array($k, $allowed, true)) {
+                continue;
+            }
+            $ctx[$k] = $k === 'day_of_week' ? (int) $v : $v;
+        }
+        Context::preset($ctx);
+        return $ctx;
+    }
+
+    /** 分类归档页：极简干净，够用就行 */
+    public static function archive(array $site, string $tax, string $slug): array
+    {
+        $siteId = (string) $site['id'];
+        $term = Taxonomy::bySlug($siteId, $tax, $slug);
+        if ($term === null || (string) $term['status'] !== 'active') {
+            return [
+                'status' => 404,
+                'html' => '<!doctype html><meta charset="utf-8"><title>404</title>'
+                    . '<h1>404</h1><p>这个分类不存在或还没公开。</p>',
+            ];
+        }
+        $entries = Taxonomy::entriesOf($siteId, (string) $term['id'], 50, 0);
+        $items = '';
+        foreach ($entries as $e) {
+            $data = json_decode((string) $e['data_json'], true);
+            $title = (string) (is_array($data) ? ($data['title'] ?? '') : '');
+            $title = $title !== '' ? $title : (string) $e['slug'];
+            $pattern = (string) ($e['collection_pattern'] ?? '');
+            $eslug = (string) $e['slug'];
+            $href = ($pattern !== '' && str_contains($pattern, '{slug}'))
+                ? str_replace('{slug}', rawurlencode($eslug), $pattern)
+                : (($e['collection_slug'] ?? '') === 'pages' ? '/p/' . rawurlencode($eslug) : '/post/' . rawurlencode($eslug));
+            $sum = (string) (is_array($data) ? ($data['summary'] ?? '') : '');
+            $items .= '<li style="margin:0 0 14px"><a href="' . Str::h($href) . '" style="font-size:17px">'
+                . Str::h($title) . '</a>'
+                . ($sum !== '' ? '<div style="color:#555;font-size:14px;margin-top:4px">' . Str::h($sum) . '</div>' : '')
+                . '</li>';
+        }
+        if ($items === '') {
+            $items = '<li style="color:#666">这个分类下还没有公开内容。</li>';
+        }
+        $siteName = Str::h((string) ($site['name'] ?? ''));
+        $termName = Str::h((string) $term['name']);
+        $desc = (string) ($term['description'] ?? '');
+        $html = '<!doctype html><html lang="zh"><head><meta charset="utf-8">'
+            . '<meta name="viewport" content="width=device-width,initial-scale=1">'
+            . '<title>' . $termName . ($siteName !== '' ? ' · ' . $siteName : '') . '</title>'
+            . '<meta name="description" content="' . Str::h($desc !== '' ? $desc : $termName) . '">'
+            . '<link rel="canonical" href="/t/' . rawurlencode(Taxonomy::taxonomy($tax)) . '/' . rawurlencode((string) $term['slug']) . '">'
+            . '<style>body{font:16px/1.7 -apple-system,Segoe UI,Helvetica,Arial,sans-serif;max-width:760px;margin:40px auto;padding:0 18px;color:#111}a{color:#0a58ca;text-decoration:none}a:hover{text-decoration:underline}</style>'
+            . '</head><body><h1 style="font-size:22px">' . $termName . '</h1>'
+            . ($desc !== '' ? '<p style="color:#555">' . Str::h($desc) . '</p>' : '')
+            . '<ul style="list-style:none;padding:0">' . $items . '</ul>'
+            . '<p style="margin-top:32px"><a href="/">回首页</a></p></body></html>';
+        return ['status' => 200, 'html' => Shortcodes::render($html, $site)];
     }
 }

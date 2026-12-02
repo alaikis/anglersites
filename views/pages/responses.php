@@ -1,0 +1,290 @@
+<?php
+/** @var array $site */ /** @var array $slots */ /** @var ?array $current */
+/** @var array $list */ /** @var array $groups */ /** @var ?array $audit */ /** @var array $events */
+$base = '/admin/s/' . $site['slug'];
+$types = ['download' => '下载', 'html' => 'HTML', 'image' => '图片', 'video' => '视频', 'redirect' => '跳转'];
+$assets = $assets ?? [];
+?>
+<div class="page-head">
+  <div>
+    <h1>动态响应</h1>
+    <div class="sub">
+      一个槽 = 一个入口地址 <span class="mono">/r/{槽}</span>。命中顺序：组条件 → 组内权重轮换 → 兜底池轮换。
+      所有输出都先过合规门禁。
+    </div>
+  </div>
+  <div class="row">
+    <a class="btn" href="<?= Str::h($base) ?>/responses/docs">字段说明</a>
+  </div>
+</div>
+
+<div class="grid-2" style="display:grid;grid-template-columns:300px 1fr;gap:var(--s4);align-items:start">
+  <div class="card" style="padding:var(--s4)">
+    <div class="side-title" style="padding:0 0 var(--s2)">响应槽（<?= count($slots) ?>）</div>
+    <?php if (!$slots): ?>
+      <p class="muted" style="font-size:13px">还没有槽。先建一个，比如 <span class="mono">main</span>。</p>
+    <?php else: ?>
+      <?php foreach ($slots as $s): ?>
+        <a class="nav-item <?= $current && $current['id'] === $s['id'] ? 'active' : '' ?>"
+           href="<?= Str::h($base) ?>/responses?slot=<?= Str::h(rawurlencode((string) $s['ref'])) ?>">
+          <span class="mono"><?= Str::h((string) $s['ref']) ?></span>
+          <span class="muted" style="font-size:11.5px"> · <?= Str::h((string) $s['name']) ?></span>
+          <?php if ((string) $s['status'] !== 'active'): ?>
+            <span class="badge badge-muted"><?= Str::h((string) $s['status']) ?></span>
+          <?php endif; ?>
+        </a>
+      <?php endforeach; ?>
+    <?php endif; ?>
+
+    <div class="divider"></div>
+    <form method="post" action="<?= Str::h($base) ?>/responses/slots" style="display:grid;gap:var(--s2)">
+      <input type="hidden" name="_csrf" value="<?= Str::h(Auth::csrf()) ?>">
+      <input class="input mono" name="ref" placeholder="槽标识，如 main" required maxlength="32">
+      <input class="input" name="name" placeholder="显示名，如 主入口">
+      <button class="btn btn-primary btn-sm" type="submit">新建槽</button>
+    </form>
+  </div>
+
+  <div>
+    <?php if (!$current): ?>
+      <div class="card empty">
+        <h3>选一个槽</h3>
+        <p>左边点一个槽，就能看到它里面的所有响应、分组和一致性检查结果。</p>
+      </div>
+    <?php else: ?>
+      <div class="card" style="padding:var(--s4);margin-bottom:var(--s4)">
+        <div class="row" style="justify-content:space-between;align-items:flex-start;gap:var(--s3)">
+          <div>
+            <h2 style="margin:0"><span class="mono"><?= Str::h((string) $current['ref']) ?></span> · <?= Str::h((string) $current['name']) ?></h2>
+            <div class="muted" style="font-size:12.5px;margin-top:4px">
+              入口 <span class="mono">/r/<?= Str::h((string) $current['ref']) ?></span> ·
+              状态 <span class="badge badge-muted"><?= Str::h((string) $current['status']) ?></span> ·
+              条目 <?= count($list) ?>
+            </div>
+          </div>
+          <div class="row" style="gap:var(--s2)">
+            <a class="btn btn-sm" target="_blank" rel="noopener"
+               href="<?= Str::h(ResponsePool::previewUrl($current)) ?>">预览当前解析结果</a>
+            <form method="post" action="<?= Str::h($base) ?>/responses/slots/<?= Str::h((string) $current['ref']) ?>/toggle" style="margin:0">
+              <input type="hidden" name="_csrf" value="<?= Str::h(Auth::csrf()) ?>">
+              <button class="btn btn-sm" type="submit"><?= (string) $current['status'] === 'active' ? '暂停此槽' : '启用此槽' ?></button>
+            </form>
+          </div>
+        </div>
+      </div>
+
+      <div class="card" style="margin-bottom:var(--s4)">
+        <div style="padding:var(--s3) var(--s4);border-bottom:1px solid var(--c-border)"><b>响应条目</b></div>
+        <?php if (!$list): ?>
+          <div class="empty"><p>这个槽还是空的。下面加第一条。</p></div>
+        <?php else: ?>
+          <table>
+            <thead>
+            <tr>
+              <th>名称</th><th style="width:80px">类型</th><th style="width:80px">分身池</th><th style="width:60px">血缘</th>
+              <th style="width:70px">优先级</th><th style="width:70px">权重</th>
+              <th style="width:90px">状态</th><th style="width:70px">命中</th><th style="width:230px">操作</th>
+            </tr>
+            </thead>
+            <tbody>
+            <?php foreach ($list as $r): ?>
+              <tr>
+                <td>
+                  <div><?= Str::h((string) $r['name']) ?></div>
+                  <div class="muted mono" style="font-size:11px"><?= Str::h(mb_substr((string) $r['payload_json'], 0, 64)) ?></div>
+                </td>
+                <td><?= Str::h($types[(string) $r['type']] ?? (string) $r['type']) ?></td>
+                <td class="mono"><?= Str::h((string) ($r['group_key'] ?: '-')) ?></td>
+                <td><?= !empty($r['parent_id']) ? '<span class="badge badge-muted">替身</span>' : '<span class="muted" style="font-size:11.5px">本体</span>' ?></td>
+                <td><?= (int) $r['priority'] ?></td>
+                <td><?= (int) $r['weight'] ?><?= (int) $r['is_fallback'] === 1 ? ' <span class="badge badge-muted">兜底</span>' : '' ?></td>
+                <td><span class="badge badge-muted"><?= Str::h((string) $r['status']) ?></span></td>
+                <td><?= (int) $r['hit_count'] ?></td>
+                <td>
+                  <div class="row" style="gap:var(--s2)">
+                    <a class="btn btn-sm" target="_blank" rel="noopener"
+                       href="<?= Str::h(ResponsePool::previewUrl($current, (string) $r['id'])) ?>">预览</a>
+                    <form method="post" action="<?= Str::h($base) ?>/responses/<?= Str::h((string) $r['id']) ?>/toggle" style="margin:0">
+                      <input type="hidden" name="_csrf" value="<?= Str::h(Auth::csrf()) ?>">
+                      <button class="btn btn-sm" type="submit"><?= (string) $r['status'] === 'active' ? '停用' : '启用' ?></button>
+                    </form>
+                    <form method="post" action="<?= Str::h($base) ?>/responses/<?= Str::h((string) $r['id']) ?>/delete" style="margin:0"
+                          onsubmit="return confirm('删除这条响应？')">
+                      <input type="hidden" name="_csrf" value="<?= Str::h(Auth::csrf()) ?>">
+                      <button class="btn btn-sm" type="submit">删除</button>
+                    </form>
+                  </div>
+                </td>
+              </tr>
+            <?php endforeach; ?>
+            </tbody>
+          </table>
+        <?php endif; ?>
+      </div>
+
+      <div class="card" style="padding:var(--s4);margin-bottom:var(--s4)">
+        <b>新增响应</b>
+        <form method="post" action="<?= Str::h($base) ?>/responses" style="display:grid;gap:var(--s2);margin-top:var(--s3)">
+          <input type="hidden" name="_csrf" value="<?= Str::h(Auth::csrf()) ?>">
+          <input type="hidden" name="slot" value="<?= Str::h((string) $current['ref']) ?>">
+          <div class="row" style="gap:var(--s2)">
+            <input class="input" name="name" placeholder="名称，如 安卓下载包" required style="flex:1">
+            <select class="input" name="type" style="width:110px">
+              <?php foreach ($types as $k => $v): ?><option value="<?= Str::h($k) ?>"><?= Str::h($v) ?></option><?php endforeach; ?>
+            </select>
+            <input class="input mono" name="group_key" placeholder="分身池(可空)" style="width:120px" maxlength="32">
+            <input class="input mono" name="parent_id" placeholder="本体ID(替身才填)" style="width:150px">
+            <input class="input" name="priority" type="number" value="100" style="width:90px" title="优先级">
+            <input class="input" name="weight" type="number" value="100" style="width:90px" title="权重">
+            <select class="input" name="status" style="width:100px">
+              <option value="active">立即启用</option>
+              <option value="draft">存为草稿</option>
+            </select>
+          </div>
+          <label class="row" style="gap:6px;font-size:13px">
+            <input type="checkbox" name="is_fallback" value="1"> 兜底池（不满足任何条件时使用）
+          </label>
+          <textarea class="input mono" name="payload" rows="3"
+            placeholder='内容 JSON，按类型填：download {"asset":"apk-main"}；html {"html":"<p>hi</p>"}；image {"asset":"cover"} 或 {"url":"https://..."}；redirect {"url":"https://..."}'></textarea>
+          <textarea class="input mono" name="conditions" rows="2"
+            placeholder='条件 JSON，可空。例 {"all":[{"field":"os","op":"eq","value":"android"}]}；按来源 {"all":[{"field":"utm_source","op":"eq","value":"google"}]}'></textarea>
+          <div><button class="btn btn-primary btn-sm" type="submit">保存响应</button></div>
+        </form>
+      </div>
+
+      <div class="card" style="padding:var(--s4);margin-bottom:var(--s4)">
+        <b>影分身池（原“响应组”）</b>
+        <p class="muted" style="font-size:12.5px;margin:4px 0 var(--s3)">
+          一个分身池 = 一道池子条件 + 一池分身。池子条件不满足整池跳过；满足就在池内按策略挑一个分身，池内全落空才走兜底。
+          优先级数字大的池先判。分身池适合放“来源/设备/地区”这类粗筛，池内分身再各自加细条件。
+        </p>
+        <?php if ($groups): ?>
+          <table style="margin-bottom:var(--s3)">
+            <thead><tr><th>分身池</th><th>名称</th><th style="width:80px">优先级</th><th style="width:100px">挑法</th><th style="width:90px">状态</th><th>池条件</th><th style="width:170px">操作</th></tr></thead>
+            <tbody>
+            <?php foreach ($groups as $k => $g): ?>
+              <tr>
+                <td class="mono"><?= Str::h((string) $k) ?></td>
+                <td><?= Str::h((string) $g['name']) ?></td>
+                <td><?= (int) $g['priority'] ?></td>
+                <td class="mono" style="font-size:11.5px"><?= Str::h(Doppelganger::policyOf($g)) ?></td>
+                <td><span class="badge badge-muted"><?= Str::h((string) $g['status']) ?></span></td>
+                <td class="mono muted" style="font-size:11px"><?= Str::h(mb_substr((string) $g['conditions_json'], 0, 80)) ?></td>
+                <td>
+                  <div class="row" style="gap:var(--s2)">
+                    <form method="post" action="<?= Str::h($base) ?>/responses/slots/<?= Str::h((string) $current['ref']) ?>/groups/<?= Str::h((string) $k) ?>/toggle" style="margin:0">
+                      <input type="hidden" name="_csrf" value="<?= Str::h(Auth::csrf()) ?>">
+                      <button class="btn btn-sm" type="submit"><?= (string) $g['status'] === 'active' ? '暂停' : '启用' ?></button>
+                    </form>
+                    <form method="post" action="<?= Str::h($base) ?>/responses/slots/<?= Str::h((string) $current['ref']) ?>/groups/<?= Str::h((string) $k) ?>/delete" style="margin:0"
+                          onsubmit="return confirm('删除这个组配置？组内条目不会被删。')">
+                      <input type="hidden" name="_csrf" value="<?= Str::h(Auth::csrf()) ?>">
+                      <button class="btn btn-sm" type="submit">删除</button>
+                    </form>
+                  </div>
+                </td>
+              </tr>
+            <?php endforeach; ?>
+            </tbody>
+          </table>
+        <?php endif; ?>
+        <form method="post" action="<?= Str::h($base) ?>/responses/slots/<?= Str::h((string) $current['ref']) ?>/groups" style="display:grid;gap:var(--s2)">
+          <input type="hidden" name="_csrf" value="<?= Str::h(Auth::csrf()) ?>">
+          <div class="row" style="gap:var(--s2)">
+            <input class="input mono" name="key" placeholder="池标识，如 android" required style="width:150px" maxlength="32">
+            <input class="input" name="name" placeholder="名称，如 安卓访客" style="flex:1">
+            <input class="input" name="priority" type="number" value="100" style="width:90px">
+            <select class="input" name="policy" style="width:150px" title="池内怎么挑分身">
+              <option value="weighted">weighted 按权重轮换</option>
+              <option value="failover">failover 主备切换</option>
+              <option value="least_fail">least_fail 失败少的优先</option>
+              <option value="random">random 纯随机（不粘）</option>
+            </select>
+          </div>
+          <textarea class="input mono" name="conditions" rows="2" placeholder='池条件 JSON，例 {"all":[{"field":"os","op":"eq","value":"android"}]}；按来源分池可用 {"all":[{"field":"utm_source","op":"eq","value":"google"}]} 或 {"all":[{"field":"referrer_host","op":"in","value":["google.com","www.google.com"]}]}'></textarea>
+          <div><button class="btn btn-sm" type="submit">保存分身池</button></div>
+        </form>
+      </div>
+
+      <div class="card" style="padding:var(--s4);margin-bottom:var(--s4)">
+        <b>防飘设置（同一访客不换分身）</b>
+        <p class="muted" style="font-size:12.5px;margin:4px 0 var(--s3)">
+          首次访问选中的分身会写进签名 cookie <span class="mono">dfid</span>，之后刷新、换网络都还用它。
+          cookie 拿不到时才按下面的顺序降级取标识重算——所以“随机”是访客之间随机，不是刷新就变。
+        </p>
+        <?php
+          $seedNow = Doppelganger::seedsOf($current);
+          $seedLabels = [
+              'cookie' => '粘性 cookie（推荐，唯一主锚点）',
+              'ip' => 'IP 段（IPv4 /24、IPv6 /64）',
+              'ua' => 'UA + 语言 + 时区',
+              'lang' => '语言',
+              'session' => '会话级（最不稳定）',
+          ];
+        ?>
+        <form method="post" action="<?= Str::h($base) ?>/responses/slots/<?= Str::h((string) $current['ref']) ?>/seed" style="display:grid;gap:var(--s2)">
+          <input type="hidden" name="_csrf" value="<?= Str::h(Auth::csrf()) ?>">
+          <div class="row" style="gap:var(--s3);flex-wrap:wrap">
+            <?php foreach ($seedLabels as $k => $label): ?>
+              <label class="row" style="gap:6px;font-size:13px">
+                <input type="checkbox" name="seeds[]" value="<?= Str::h($k) ?>" <?= in_array($k, $seedNow, true) ? 'checked' : '' ?>>
+                <?= Str::h($label) ?>
+              </label>
+            <?php endforeach; ?>
+          </div>
+          <div class="muted mono" style="font-size:11.5px">当前生效：<?= Str::h(implode(' → ', $seedNow)) ?></div>
+          <div><button class="btn btn-sm" type="submit">保存防飘设置</button></div>
+        </form>
+      </div>
+
+      <?php if ($audit): ?>
+        <div class="card" style="padding:var(--s4);margin-bottom:var(--s4)">
+          <b>内容一致性自查</b>
+          <p class="muted" style="font-size:12.5px;margin:4px 0 var(--s3)">
+            给每条响应算指纹，和兜底版本比词袋相似度。同一入口在不同条件下文案差太多，广告平台或用户都会觉得前后不一致，建议人工确认。
+          </p>
+          <table>
+            <thead><tr><th>条目</th><th style="width:80px">分组</th><th style="width:120px">指纹</th><th style="width:100px">与兜底相似度</th><th>提示</th></tr></thead>
+            <tbody>
+            <?php foreach ($audit['items'] as $it): ?>
+              <tr>
+                <td><?= Str::h((string) $it['name']) ?></td>
+                <td class="mono"><?= Str::h((string) ($it['group'] ?: '-')) ?></td>
+                <td class="mono muted" style="font-size:11px"><?= Str::h((string) $it['fingerprint']) ?></td>
+                <td><?= $it['similarity'] === null ? '<span class="muted">-</span>' : round((float) $it['similarity'], 2) ?></td>
+                <td class="muted" style="font-size:12px"><?= Str::h(implode('；', $it['flags'])) ?></td>
+              </tr>
+            <?php endforeach; ?>
+            </tbody>
+          </table>
+          <?php if ($audit['warnings']): ?>
+            <div class="alert alert-warn" style="margin-top:var(--s3)"><?= Str::h(implode('；', $audit['warnings'])) ?></div>
+          <?php endif; ?>
+        </div>
+      <?php endif; ?>
+
+      <div class="card">
+        <div style="padding:var(--s3) var(--s4);border-bottom:1px solid var(--c-border)"><b>最近命中流水</b></div>
+        <?php if (!$events): ?>
+          <div class="empty"><p>还没有访问记录。</p></div>
+        <?php else: ?>
+          <table>
+            <thead><tr><th style="width:160px">时间</th><th style="width:80px">槽</th><th style="width:90px">来源</th><th style="width:60px">状态</th><th style="width:90px">设备</th><th>地区</th></tr></thead>
+            <tbody>
+            <?php foreach ($events as $e): ?>
+              <tr>
+                <td class="muted"><?= Views::time((string) $e['created_at']) ?></td>
+                <td class="mono"><?= Str::h((string) ($e['slot_ref'] ?? '-')) ?></td>
+                <td><span class="badge badge-muted"><?= Str::h((string) $e['source']) ?></span></td>
+                <td><?= (int) $e['status'] ?></td>
+                <td><?= Str::h((string) ($e['device'] ?? '-')) ?></td>
+                <td><?= Str::h((string) ($e['country'] ?? '-')) ?></td>
+              </tr>
+            <?php endforeach; ?>
+            </tbody>
+          </table>
+        <?php endif; ?>
+      </div>
+    <?php endif; ?>
+  </div>
+</div>

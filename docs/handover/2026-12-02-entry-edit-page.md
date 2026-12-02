@@ -1,3 +1,14 @@
+---
+AIGC:
+    Label: "1"
+    ContentProducer: 001191440300708461136T1XGW3
+    ProduceID: ccdb5f1afb85a6c9dc58ee10b06ac953_228e90f0ee4411f1a20652540072b1e8
+    ReservedCode1: MwGWu21RAUD8/BtPJm9KW+WEt0v1n7ZkpVApIVDA1c8rEO/7qTHpBGOBd4AluiD/pBfnz3Vbi2epqp39VZkRbp7pkl1NW3GmsJ+Uv1X03k1tlZdN/b9YivXwtTo7EXr/zyEPCscWCovbSKVIS/U49eJ229t/qIYxvscUmiouoQ/CIUawgyfQBu43hBg=
+    ContentPropagator: 001191440300708461136T1XGW3
+    PropagateID: ccdb5f1afb85a6c9dc58ee10b06ac953_228e90f0ee4411f1a20652540072b1e8
+    ReservedCode2: MwGWu21RAUD8/BtPJm9KW+WEt0v1n7ZkpVApIVDA1c8rEO/7qTHpBGOBd4AluiD/pBfnz3Vbi2epqp39VZkRbp7pkl1NW3GmsJ+Uv1X03k1tlZdN/b9YivXwtTo7EXr/zyEPCscWCovbSKVIS/U49eJ229t/qIYxvscUmiouoQ/CIUawgyfQBu43hBg=
+---
+
 # 交付说明：内容条目独立编辑页（entry-edit-page）
 
 - 变更编号：`entry-edit-page`
@@ -131,3 +142,4 @@ nginx: configuration file ... test is successful
 1. `bin/backup.php` 的 Windows 快照策略属平台兜底，Linux 生产环境仍走 `VACUUM INTO` 一次成功路径，无额外开销。
 2. 抽屉模式保留为快速预览与快速新建，若后续发现表单字段继续膨胀，建议直接下线抽屉入口，统一整页。
 3. 演示站发布依赖 Jenkins 出站代理完成公网探活，Jenkins 主机 443 出站策略如需放开，可简化探活逻辑。
+*（内容由AI生成，仅供参考）*

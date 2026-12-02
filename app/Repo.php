@@ -25,6 +25,9 @@ final class Sites
             'locale' => 'zh-CN',
             'status' => 'active',
             'quota_media_bytes' => 5368709120,
+            'rating' => Rating::GENERAL,
+            'deployment_mode' => Deployment::SAAS_SHARED,
+            'geo_mode' => GeoPolicy::OFF,
             'created_at' => Str::now(),
             'updated_at' => Str::now(),
         ]);
@@ -39,6 +42,33 @@ final class Sites
         if ($allowed) {
             Db::update('sites', $allowed, 'id = :id', ['id' => $siteId]);
         }
+        return Db::one('SELECT * FROM sites WHERE id = ?', [$siteId]);
+    }
+
+    /**
+     * 合规配置写入（分级 / 部署模式 / 地理策略）。
+     * 这里做硬校验：受限内容落在共享层直接抛 ComplianceException，不允许静默降级。
+     */
+    public static function updateCompliance(string $siteId, array $patch): array
+    {
+        $site = Db::one('SELECT * FROM sites WHERE id = ?', [$siteId]);
+        if (!$site) {
+            throw new ComplianceException('站点不存在');
+        }
+        $rating = array_key_exists('rating', $patch)
+            ? Rating::normalize((string) $patch['rating'])
+            : Rating::normalize((string) ($site['rating'] ?? Rating::GENERAL));
+        $mode = array_key_exists('deployment_mode', $patch)
+            ? Deployment::normalize((string) $patch['deployment_mode'])
+            : Deployment::normalize((string) ($site['deployment_mode'] ?? Deployment::SAAS_SHARED));
+
+        Rating::assert($rating, $mode);
+
+        $row = ['rating' => $rating, 'deployment_mode' => $mode];
+        if (array_key_exists('geo_mode', $patch)) {
+            $row['geo_mode'] = GeoPolicy::normalize((string) $patch['geo_mode']);
+        }
+        Db::update('sites', $row, 'id = :id', ['id' => $siteId]);
         return Db::one('SELECT * FROM sites WHERE id = ?', [$siteId]);
     }
 
@@ -338,6 +368,22 @@ final class Entries
             'updated_at' => Str::now(),
         ], 'id = :id', ['id' => $entryId]);
         self::revision($entryId, $rev, $judged, $e['status']);
+        return self::get($siteId, $entryId);
+    }
+
+    /** 设置条目评级；null / 空串表示继承站点评级 */
+    public static function setRating(string $siteId, string $entryId, ?string $rating): array
+    {
+        $site = Db::one('SELECT * FROM sites WHERE id = ?', [$siteId]);
+        if (!$site) {
+            throw new HttpError('站点不存在', 404, 'SITE_NOT_FOUND');
+        }
+        self::get($siteId, $entryId);
+        $r = ($rating === null || trim($rating) === '') ? null : Rating::normalize($rating);
+        if ($r !== null) {
+            Rating::assert($r, (string) ($site['deployment_mode'] ?? Deployment::SAAS_SHARED));
+        }
+        Db::update('entries', ['rating' => $r], 'id = :id AND site_id = :sid', ['id' => $entryId, 'sid' => $siteId]);
         return self::get($siteId, $entryId);
     }
 
