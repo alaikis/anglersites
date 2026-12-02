@@ -19,8 +19,10 @@ final class Auth
     public static function hashPassword(string $password): string
     {
         // 优先 argon2id；PHP 构建不支持时回落 bcrypt（同样是强哈希，不是明文降级）
+        // threads 必须为 1：PHP 8.5 起，非线程安全（NTS）构建的 argon2 实现会拒绝 threads != 1 并抛 ValueError，
+        // 表现为注册接口 500；本机 PHP 8.3.12 NTS 尚能接受 threads=2，故该问题只在 8.5+ 暴露。
         if (defined('PASSWORD_ARGON2ID')) {
-            return password_hash($password, PASSWORD_ARGON2ID, ['memory_cost' => 65536, 'time_cost' => 3, 'threads' => 2]);
+            return password_hash($password, PASSWORD_ARGON2ID, ['memory_cost' => 65536, 'time_cost' => 3, 'threads' => 1]);
         }
         return password_hash($password, PASSWORD_BCRYPT, ['cost' => 12]);
     }
