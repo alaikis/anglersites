@@ -28,13 +28,13 @@ final class Render
                     continue;
                 }
                 if (str_starts_with($b, '## ')) {
-                    $html .= '<h2>' . Str::h(substr($b, 3)) . '</h2>';
+                    $html .= '<h2>' . self::inline(substr($b, 3)) . '</h2>';
                 } elseif (str_starts_with($b, '### ')) {
-                    $html .= '<h3>' . Str::h(substr($b, 4)) . '</h3>';
+                    $html .= '<h3>' . self::inline(substr($b, 4)) . '</h3>';
                 } elseif (str_starts_with($b, '> ')) {
-                    $html .= '<blockquote>' . nl2br(Str::h(substr($b, 2))) . '</blockquote>';
+                    $html .= '<blockquote>' . nl2br(self::inline(substr($b, 2))) . '</blockquote>';
                 } else {
-                    $html .= '<p>' . nl2br(Str::h($b)) . '</p>';
+                    $html .= '<p>' . nl2br(self::inline($b)) . '</p>';
                 }
             }
             return $html;
@@ -47,7 +47,7 @@ final class Render
         $html = '';
         foreach ($body as $block) {
             if (is_string($block)) {
-                $html .= '<p>' . Str::h($block) . '</p>';
+                $html .= '<p>' . self::inline($block) . '</p>';
                 continue;
             }
             if (!is_array($block)) {
@@ -56,19 +56,38 @@ final class Render
             $type = (string) ($block['type'] ?? 'paragraph');
             $text = (string) ($block['text'] ?? $block['value'] ?? '');
             $html .= match ($type) {
-                'h1' => '<h1>' . Str::h($text) . '</h1>',
-                'h2', 'heading' => '<h2>' . Str::h($text) . '</h2>',
-                'h3' => '<h3>' . Str::h($text) . '</h3>',
-                'quote', 'blockquote' => '<blockquote>' . nl2br(Str::h($text)) . '</blockquote>',
+                'h1' => '<h1>' . self::inline($text) . '</h1>',
+                'h2', 'heading' => '<h2>' . self::inline($text) . '</h2>',
+                'h3' => '<h3>' . self::inline($text) . '</h3>',
+                'quote', 'blockquote' => '<blockquote>' . nl2br(self::inline($text)) . '</blockquote>',
                 'code' => '<pre><code>' . Str::h($text) . '</code></pre>',
                 'hr', 'divider' => '<hr>',
                 'ul', 'list' => self::listHtml((array) ($block['items'] ?? []), 'ul'),
                 'ol' => self::listHtml((array) ($block['items'] ?? []), 'ol'),
                 'image', 'media' => self::imageHtml($block),
-                default => $text === '' ? '' : '<p>' . nl2br(Str::h($text)) . '</p>',
+                default => $text === '' ? '' : '<p>' . nl2br(self::inline($text)) . '</p>',
             };
         }
         return $html;
+    }
+
+    /**
+     * 行内富文本：转义后把 **粗体**、*斜体*、`代码`、[文字](链接) 转成安全标签。
+     * 只处理行内标记，块级结构由块编辑器负责。
+     */
+    public static function inline(string $text): string
+    {
+        $s = Str::h($text);
+        $s = (string) preg_replace('/`([^`\n]+)`/u', '<code>$1</code>', $s);
+        $s = (string) preg_replace('/\*\*([^*\n]+)\*\*/u', '<strong>$1</strong>', $s);
+        $s = (string) preg_replace('/(?<![*\w])\*([^*\n]+)\*(?![*\w])/u', '<em>$1</em>', $s);
+        $s = (string) preg_replace_callback(
+            '/\[([^\]\n]+)\]\((https?:\/\/[^\s)]+|\/[^\s)]*)\)/u',
+            static fn(array $m): string => '<a href="' . $m[2] . '" rel="noopener">' . $m[1] . '</a>',
+            $s
+        );
+
+        return $s;
     }
 
     private static function listHtml(array $items, string $tag): string
@@ -81,7 +100,7 @@ final class Render
             if (is_array($it)) {
                 $it = (string) ($it['text'] ?? $it['value'] ?? '');
             }
-            $html .= '<li>' . Str::h((string) $it) . '</li>';
+            $html .= '<li>' . self::inline((string) $it) . '</li>';
         }
         return $html . '</' . $tag . '>';
     }

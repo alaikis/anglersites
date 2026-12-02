@@ -464,8 +464,17 @@ S3_SECRET_KEY=你的SecretAccessKey</code></pre>
       <p>创建令牌时按需勾选，最小化授权：<code>content:read</code>、<code>content:write</code>、<code>content:publish</code>、<code>content:delete</code>、<code>media:read</code>、<code>media:write</code>、<code>media:delete</code>、<code>domain:read</code>、<code>domain:write</code>、<code>analytics:read</code>、<code>logs:read</code>、<code>settings:read</code>、<code>settings:write</code>、<code>admin</code>。其中 <code>admin</code> 是通配，包含全部权限，仅在服务端集成时使用。</p>
       <pre><code>curl -H "Authorization: Bearer ac_pat_xxxxxxxx" \
      https://你的域名/api/v1/whoami</code></pre>
+      <h3>7.4 智能体接入（MCP 与 skills.md）</h3>
+      <p><code>GET /mcp</code> 返回服务概览与工具清单；<code>POST /mcp</code> 走 JSON-RPC 2.0（<code>initialize</code>、<code>ping</code>、<code>tools/list</code>、<code>tools/call</code>、<code>resources/list</code>、<code>resources/read</code>、<code>prompts/list</code>），鉴权同样用 <code>Authorization: Bearer &lt;令牌&gt;</code>。工具覆盖内容模型、条目、首页与模板外观，读 <code>anglersites://skills.md</code> 资源可拿到完整说明。</p>
+      <p>把 <a href="/skills.md" target="_blank" rel="noopener">/skills.md</a> 这一页直接交给外部智能体，它就能自己装好并开始建页面、做模板；人读版在 <a href="/docs" target="_blank" rel="noopener">/docs</a>。模板类工具需要 <code>site:write</code> 权限。</p>
+
+      <h3>7.5 首页与正文编辑器</h3>
+      <p>在「内容条目」里对已发布条目点「设为首页」，站点根路径就渲染这张页面；点「取消首页」回到文章列表。草稿不能设首页。</p>
+      <p>正文有两种字段：<code>text</code> 是富文本，存 HTML（加粗、标题、列表、链接，脚本会被清洗）；<code>portableText</code> 是块编辑器，存块数组，块类型有 <code>paragraph</code>、<code>h1</code>、<code>h2</code>、<code>h3</code>、<code>quote</code>、<code>code</code>、<code>ul</code>、<code>ol</code>、<code>image</code>、<code>hr</code>。老内容里的纯文本会自动按段落渲染，不需要迁移。</p>
+      <p>外观在「模板外观」里调：颜色、圆角、内容宽度、字号、字体、页头布局、列表样式、首页大标题、页脚文字，右侧实时预览，保存后点「启用」才对前台生效。</p>
+
       <div class="doc-warn">
-        设置页里提到的 <code>POST /mcp</code>（JSON-RPC）、写操作的 <code>dry_run</code> 预演，当前版本<strong>尚未提供对应端点</strong>，请不要按该描述接入，以免上线后才发现在 404。除上表列出的路径外，其余地址都不可依赖。
+        写操作的 <code>dry_run</code> 预演当前版本<strong>尚未提供</strong>，请不要按该参数接入；除本章列出的地址外，其余路径都不可依赖。
       </div>
     </section>
 

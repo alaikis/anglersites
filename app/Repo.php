@@ -132,6 +132,153 @@ final class Collections
         $c['fields'] = Db::all('SELECT * FROM fields WHERE collection_id = ? ORDER BY sort ASC', [$c['id']]);
         return $c;
     }
+
+    /** 支持的字段类型集合：可视化编辑器与后端校验共用同一份白名单 */
+    public const FIELD_TYPES = [
+        'string', 'text', 'number', 'boolean', 'datetime',
+        'select', 'reference', 'slug', 'portableText', 'json', 'media',
+    ];
+
+    /** 只更新集合元信息，slug 与 kind 创建后不允许改，避免前台 URL 断裂 */
+    public static function update(string $siteId, string $idOrSlug, array $patch): array
+    {
+        $c = self::get($siteId, $idOrSlug);
+        $allowed = array_intersect_key($patch, array_flip(['name', 'url_pattern']));
+        if ($allowed) {
+            Db::update('collections', $allowed, 'id = :id', ['id' => $c['id']]);
+            Audit::log('collection.update', $siteId, 'collection', (string) $c['id'], $allowed);
+        }
+        return self::get($siteId, $c['id']);
+    }
+
+    /**
+     * 全量同步字段声明（可视化编辑器的保存入口）。
+     * 以 slug 为身份键：已存在则更新，新增则插入，本次未提交的删除声明。
+     * 删除只删字段定义，条目的 data_json / draft_json 历史数据一律保留，
+     * 后续把同名字段加回来数据就能重新读到。
+     */
+    public static function syncFields(string $siteId, string $idOrSlug, array $incoming): array
+    {
+        $c = self::get($siteId, $idOrSlug);
+        $existing = [];
+        foreach ($c['fields'] as $f) {
+            $existing[(string) $f['slug']] = $f;
+        }
+
+        $seen = [];
+        $sort = 0;
+        foreach ($incoming as $row) {
+            $row = (array) $row;
+            $slug = Str::slug((string) ($row['slug'] ?? ''));
+            if ($slug === '') {
+                continue;
+            }
+            if (isset($seen[$slug])) {
+                throw new HttpError('字段标识重复：' . $slug, 422, 'FIELD_SLUG_DUP');
+            }
+            $type = (string) ($row['type'] ?? 'string');
+            if (!in_array($type, self::FIELD_TYPES, true)) {
+                throw new HttpError('不支持的字段类型：' . $type, 422, 'FIELD_TYPE_INVALID');
+            }
+            $label = trim((string) ($row['label'] ?? ''));
+            $seen[$slug] = true;
+
+            $payload = [
+                'label' => $label !== '' ? $label : $slug,
+                'type' => $type,
+                'required' => (int) ($row['required'] ?? 0),
+                'indexed' => (int) ($row['indexed'] ?? 1),
+                'sort' => $sort++,
+            ];
+
+            if (isset($existing[$slug])) {
+                Db::update('fields', $payload, 'id = :id', ['id' => $existing[$slug]['id']]);
+            } else {
+                Db::insert('fields', array_merge([
+                    'id' => Str::ulid(),
+                    'collection_id' => $c['id'],
+                    'slug' => $slug,
+                    'options_json' => json_encode(new stdClass()),
+                ], $payload));
+            }
+        }
+
+        // 一个字段都不剩的话前台模板拿不到任何取值，直接拒绝
+        if ($seen === []) {
+            throw new HttpError('集合至少需要保留一个字段', 422, 'FIELDS_EMPTY');
+        }
+
+        foreach ($existing as $slug => $f) {
+            if (!isset($seen[(string) $slug])) {
+                Db::q('DELETE FROM fields WHERE id = ?', [$f['id']]);
+            }
+        }
+
+        Audit::log('collection.fields', $siteId, 'collection', (string) $c['id'], ['fields' => array_keys($seen)]);
+        return self::get($siteId, $c['id']);
+    }
+}
+
+/**
+ * 站点首页：把某条已发布条目指定为站点根路径内容。
+ * 未配置时前台维持原有行为（渲染文章列表），保证老站点升级后表现不变。
+ */
+final class Home
+{
+    public static function get(string $siteId): ?array
+    {
+        $raw = Settings::all($siteId)['home'] ?? null;
+        if (!is_array($raw)) {
+            return null;
+        }
+        $collectionSlug = (string) ($raw['collection'] ?? '');
+        $entryId = (string) ($raw['entry_id'] ?? '');
+        if ($collectionSlug === '' || $entryId === '') {
+            return null;
+        }
+        try {
+            $collection = Collections::get($siteId, $collectionSlug);
+            $entry = Entries::get($siteId, $entryId);
+        } catch (HttpError) {
+            return null;
+        }
+        // 条目被移到别的集合、或下线后，首页配置自动失效而不是吐 500
+        if ((string) $entry['collection_id'] !== (string) $collection['id']) {
+            return null;
+        }
+        if ((string) $entry['status'] !== 'published') {
+            return null;
+        }
+        return ['collection' => $collection, 'entry' => $entry];
+    }
+
+    public static function set(string $siteId, string $entryId): array
+    {
+        $entry = Entries::get($siteId, $entryId);
+        if ((string) $entry['status'] !== 'published') {
+            throw new HttpError('只有已发布的条目才能设为首页，请先发布', 422, 'HOME_ENTRY_UNPUBLISHED');
+        }
+        $collection = Collections::get($siteId, (string) $entry['collection_id']);
+        Settings::set($siteId, 'home', [
+            'collection' => (string) $collection['slug'],
+            'entry_id' => $entryId,
+        ]);
+        Audit::log('site.home.set', $siteId, 'entry', $entryId);
+        return ['collection' => $collection, 'entry' => $entry];
+    }
+
+    public static function clear(string $siteId): void
+    {
+        Settings::set($siteId, 'home', null);
+        Audit::log('site.home.clear', $siteId, 'site', $siteId);
+    }
+
+    /** 哪些条目里有一条正被当作首页，用于列表页打标 */
+    public static function currentEntryId(string $siteId): ?string
+    {
+        $h = self::get($siteId);
+        return $h === null ? null : (string) $h['entry']['id'];
+    }
 }
 
 final class Entries
@@ -301,12 +448,33 @@ final class Entries
                 'boolean' => (bool) $v,
                 'select' => self::inOptions($f, (string) $v),
                 'slug' => Str::slug((string) $v),
-                'json', 'portableText' => is_array($v) ? $v : (string) $v,
+                'json' => is_array($v) ? $v : (string) $v,
+                // 块编辑器提交的是 blocks JSON 字符串；解析失败就按纯文本存，前台回落到分段渲染
+                'portableText' => self::portable($v),
                 default => is_array($v) ? json_encode($v, JSON_UNESCAPED_UNICODE) : (string) $v,
             };
         }
         // 未声明的字段不静默接收，避免脏数据污染线上版本
         return $out;
+    }
+
+    /**
+     * portableText 入库归一：块编辑器给 JSON 数组字符串，外部脚本给数组，老内容给纯文本。
+     */
+    private static function portable(mixed $v): mixed
+    {
+        if (is_array($v)) {
+            return $v;
+        }
+        $s = trim((string) $v);
+        if ($s !== '' && ($s[0] === '[' || $s[0] === '{')) {
+            $decoded = json_decode($s, true);
+            if (is_array($decoded)) {
+                return $decoded;
+            }
+        }
+
+        return (string) $v;
     }
 
     private static function inOptions(array $f, string $v): string

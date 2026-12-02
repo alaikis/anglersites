@@ -1,0 +1,136 @@
+<?php /** @var array $site */ /** @var array $tpl */ /** @var array $slots */ /** @var bool $isNew */ ?>
+<?php
+$slug = (string) $site['slug'];
+$id = (string) ($tpl['id'] ?? '');
+$tokens = $tpl['tokens'] ?? [];
+$previewBase = '/admin/s/' . rawurlencode($slug) . '/templates/preview';
+?>
+<div class="page-head">
+  <div>
+    <h1><?= $isNew ? '新建模板' : '编辑模板' ?></h1>
+    <p class="muted" style="margin:6px 0 0">
+      <?= $isNew ? '先起个名，右边的预览会跟着你调。' : '改完点保存，再去模板列表点“启用”才对外生效。' ?>
+      <?php if (!$isNew && $id !== ''): ?> · key <code><?= Str::h((string) ($tpl['key'] ?? '')) ?></code><?php endif; ?>
+    </p>
+  </div>
+  <div class="row" style="gap:var(--s3)">
+    <a class="btn" href="/admin/s/<?= Str::h($slug) ?>/templates">返回列表</a>
+  </div>
+</div>
+
+<form method="post" action="/admin/s/<?= Str::h($slug) ?>/templates/save" id="tpl-form" class="tpl-layout">
+  <input type="hidden" name="_csrf" value="<?= Str::h(Auth::csrf()) ?>">
+  <input type="hidden" name="id" value="<?= Str::h($id) ?>">
+
+  <div class="tpl-controls">
+    <div class="card">
+      <label class="tpl-field">
+        <span class="tpl-label">模板名称</span>
+        <input class="input" type="text" name="name" value="<?= Str::h((string) ($tpl['name'] ?? '')) ?>" maxlength="60" required>
+      </label>
+    </div>
+
+    <div class="card">
+      <div class="tpl-section">外观参数</div>
+      <?php foreach ($slots as $key => $slot): $val = $tokens[$key] ?? ($slot['default'] ?? ''); ?>
+        <label class="tpl-field">
+          <span class="tpl-label">
+            <?= Str::h((string) $slot['label']) ?>
+            <?php if (!empty($slot['hint'])): ?><em class="tpl-hint"><?= Str::h((string) $slot['hint']) ?></em><?php endif; ?>
+          </span>
+          <?php if ($slot['type'] === 'color'): ?>
+            <span class="tpl-color">
+              <input type="color" name="tokens[<?= Str::h((string) $key) ?>]" value="<?= Str::h((string) $val) ?>">
+              <code class="tpl-color-val"><?= Str::h((string) $val) ?></code>
+            </span>
+          <?php elseif ($slot['type'] === 'range'): ?>
+            <span class="tpl-range">
+              <input type="range" name="tokens[<?= Str::h((string) $key) ?>]"
+                     min="<?= (int) $slot['min'] ?>" max="<?= (int) $slot['max'] ?>" step="<?= (int) $slot['step'] ?>"
+                     value="<?= (int) $val ?>">
+              <code class="tpl-range-val"><?= (int) $val ?><?= Str::h((string) ($slot['unit'] ?? '')) ?></code>
+            </span>
+          <?php elseif ($slot['type'] === 'choice'): ?>
+            <select class="input" name="tokens[<?= Str::h((string) $key) ?>]">
+              <?php foreach ($slot['options'] as $ov => $ol): ?>
+                <option value="<?= Str::h((string) $ov) ?>" <?= (string) $val === (string) $ov ? 'selected' : '' ?>><?= Str::h((string) $ol) ?></option>
+              <?php endforeach; ?>
+            </select>
+          <?php else: ?>
+            <input class="input" type="text" name="tokens[<?= Str::h((string) $key) ?>]" value="<?= Str::h((string) $val) ?>" maxlength="80">
+          <?php endif; ?>
+        </label>
+      <?php endforeach; ?>
+    </div>
+
+    <div class="card">
+      <div class="tpl-section">自定义 CSS（可选）</div>
+      <p class="muted" style="font-size:12px;margin:0 0 8px;line-height:1.7">
+        想改上面没覆盖的细节就写这里，会追加到主题样式末尾。外部链接、脚本、@import 会被过滤掉。
+      </p>
+      <textarea class="input tpl-css" name="css" rows="8" spellcheck="false" placeholder=".post-item h2 { letter-spacing: .01em; }"><?= Str::h((string) ($tpl['css'] ?? '')) ?></textarea>
+    </div>
+
+    <div class="row" style="gap:var(--s3)">
+      <button class="btn btn-primary" type="submit">保存模板</button>
+      <a class="btn" href="/admin/s/<?= Str::h($slug) ?>/templates">取消</a>
+    </div>
+  </div>
+
+  <div class="tpl-preview">
+    <div class="tpl-preview-head">
+      <span>实时预览（未保存也会变）</span>
+      <span class="row" style="gap:6px">
+        <button class="btn btn-sm" type="button" data-tpl-path="/">首页</button>
+        <a class="btn btn-sm" href="<?= Str::h($previewBase) ?>?<?= Str::h(http_build_query(['id' => $id])) ?>" target="_blank" rel="noopener">新窗口打开</a>
+      </span>
+    </div>
+    <iframe id="tpl-preview" class="tpl-frame" title="模板预览" src="<?= Str::h($previewBase) . '?' . Str::h(http_build_query(['id' => $id])) ?>"></iframe>
+  </div>
+</form>
+
+<script>
+(function () {
+  var form = document.getElementById('tpl-form');
+  var frame = document.getElementById('tpl-preview');
+  if (!form || !frame) { return; }
+
+  var base = <?= json_encode($previewBase, JSON_UNESCAPED_UNICODE) ?>;
+  var timer = null;
+  var path = '/';
+
+  function refresh() {
+    var params = new URLSearchParams(new FormData(form));
+    params.delete('_csrf');
+    params.set('path', path);
+    frame.src = base + '?' + params.toString();
+  }
+
+  function schedule() {
+    if (timer) { clearTimeout(timer); }
+    timer = setTimeout(refresh, 350);
+  }
+
+  form.addEventListener('input', function (e) {
+    var t = e.target;
+    if (t && t.type === 'color') {
+      var code = t.parentNode && t.parentNode.querySelector('.tpl-color-val');
+      if (code) { code.textContent = t.value; }
+    }
+    if (t && t.type === 'range') {
+      var out = t.parentNode && t.parentNode.querySelector('.tpl-range-val');
+      if (out) { out.textContent = t.value + 'px'; }
+    }
+    schedule();
+  });
+  form.addEventListener('change', schedule);
+  form.addEventListener('submit', function () { if (timer) { clearTimeout(timer); } });
+
+  Array.prototype.forEach.call(document.querySelectorAll('[data-tpl-path]'), function (btn) {
+    btn.addEventListener('click', function () {
+      path = btn.getAttribute('data-tpl-path') || '/';
+      refresh();
+    });
+  });
+})();
+</script>

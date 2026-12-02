@@ -3,15 +3,17 @@ declare(strict_types=1);
 
 final class Views
 {
-    public static function render(string $tpl, array $data = []): string
+    /**
+     * 渲染视图。参数名统一带 __ 前缀：旧版参数名 $tpl/$data 会被 EXTR_SKIP 跳过，
+     * 导致视图里同名变量拿到的是模板路径字符串而不是页面数据。
+     */
+    public static function render(string $__tpl, array $__data = []): string
     {
-        $file = APP_ROOT . '/views/' . $tpl . '.php';
+        $file = APP_ROOT . '/views/' . $__tpl . '.php';
         if (!is_file($file)) {
-            return '<!-- missing view: ' . Str::h($tpl) . ' -->';
+            return '<!-- missing view: ' . Str::h($__tpl) . ' -->';
         }
-        $vars = $data;
-        unset($data);
-        extract($vars, EXTR_SKIP);
+        extract($__data, EXTR_SKIP);
         ob_start();
         include $file;
         return (string) ob_get_clean();

@@ -18,6 +18,7 @@ require $root . '/app/Auth.php';
 require $root . '/app/Repo.php';
 require $root . '/app/Storage.php';
 require $root . '/app/Render.php';
+require $root . '/app/Templates.php';
 require $root . '/app/Views.php';
 require $root . '/app/Update.php';
 require $root . '/app/Controllers/Admin.php';
@@ -25,6 +26,7 @@ require $root . '/app/Controllers/Api.php';
 require $root . '/app/Controllers/AuthPages.php';
 require $root . '/app/Controllers/PublicSite.php';
 require $root . '/app/Controllers/Landing.php';
+require $root . '/app/Controllers/Mcp.php';
 
 if (!defined('APP_ROOT')) {
     define('APP_ROOT', $root);
@@ -80,6 +82,11 @@ $r->post('/onboarding', [AuthPages::class, 'onboarding']);
 $r->get('/admin', [Admin::class, 'index']);
 $r->get('/admin/s/{site}', [Admin::class, 'dashboard']);
 $r->get('/admin/s/{site}/collections', [Admin::class, 'collections']);
+$r->post('/admin/s/{site}/collections', [Admin::class, 'collectionCreate']);
+$r->get('/admin/s/{site}/collections/{id}', [Admin::class, 'collectionEdit']);
+$r->post('/admin/s/{site}/collections/{id}', [Admin::class, 'collectionUpdate']);
+$r->post('/admin/s/{site}/home', [Admin::class, 'homeSet']);
+$r->post('/admin/s/{site}/home/clear', [Admin::class, 'homeClear']);
 $r->get('/admin/s/{site}/entries', [Admin::class, 'entries']);
 $r->get('/admin/s/{site}/entries/new', [Admin::class, 'entryNew']);
 $r->post('/admin/s/{site}/entries/new', [Admin::class, 'entryStore']);
@@ -104,6 +111,21 @@ $r->post('/admin/s/{site}/settings/tokens/{id}/revoke', [Admin::class, 'tokenRev
 $r->post('/admin/s/{site}/settings/update-check', [Admin::class, 'updateCheck']);
 $r->post('/admin/s/{site}/settings/update-apply', [Admin::class, 'updateApply']);
 $r->get('/admin/s/{site}/docs', [Admin::class, 'docs']);
+
+// 模板外观（可视化编辑器）
+$r->get('/admin/s/{site}/templates', [Admin::class, 'templates']);
+$r->get('/admin/s/{site}/templates/new', [Admin::class, 'templateNew']);
+$r->get('/admin/s/{site}/templates/preview', [Admin::class, 'templatePreview']);
+$r->get('/admin/s/{site}/templates/{id}', [Admin::class, 'templateEdit']);
+$r->post('/admin/s/{site}/templates/save', [Admin::class, 'templateSave']);
+$r->post('/admin/s/{site}/templates/apply', [Admin::class, 'templateApply']);
+$r->post('/admin/s/{site}/templates/delete', [Admin::class, 'templateDelete']);
+
+// MCP（智能体工具调用）与对外文档
+$r->get('/mcp', [Mcp::class, 'handle']);
+$r->post('/mcp', [Mcp::class, 'handle']);
+$r->get('/skills.md', [SkillDoc::class, 'raw']);
+$r->get('/docs', [SkillDoc::class, 'page']);
 
 // REST v1
 $r->get('/api/v1/whoami', [Api::class, 'whoami']);
@@ -159,7 +181,7 @@ if (str_starts_with($path, '/preview/')) {
 }
 
 /* ============ 4. 前台站点（按 Host 定位） ============ */
-$reserved = ['/admin', '/api', '/login', '/register', '/logout', '/onboarding', '/assets', '/healthz'];
+$reserved = ['/admin', '/api', '/login', '/register', '/logout', '/onboarding', '/assets', '/healthz', '/mcp', '/docs', '/skills.md'];
 $isReserved = false;
 foreach ($reserved as $prefix) {
     if ($path === $prefix || str_starts_with($path, $prefix . '/')) {

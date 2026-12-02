@@ -1,0 +1,752 @@
+<?php
+/**
+ * 渔夫建站 · MCP 服务端（Model Context Protocol）
+ *
+ * 传输：JSON-RPC 2.0 over HTTP（POST）。鉴权复用站点访问令牌（Authorization: Bearer <PAT>）。
+ * 目的：让智能体用标准工具调用管理内容模型、页面、首页与文档，
+ *       从而“连上系统就能创建模板和页面”，不必先学一遍 REST 细节。
+ */
+declare(strict_types=1);
+
+final class Mcp
+{
+    public const PROTOCOL_VERSION = '2024-11-05';
+
+    /** MCP 入口：GET 给出版本与工具概览，POST 处理 JSON-RPC。 */
+    public static function handle(array $args): void
+    {
+        $method = (string) ($_SERVER['REQUEST_METHOD'] ?? 'GET');
+        if ($method !== 'POST') {
+            Res::json([
+                'name' => 'anglersites',
+                'protocolVersion' => self::PROTOCOL_VERSION,
+                'transport' => 'http-jsonrpc',
+                'endpoint' => '/mcp',
+                'auth' => 'Authorization: Bearer <站点访问令牌>',
+                'docs' => '/skills.md',
+                'tools' => array_map(static fn(array $t): string => $t['name'], self::definitions()),
+            ]);
+        }
+
+        $raw = (string) file_get_contents('php://input');
+        $req = json_decode($raw, true);
+        if (!is_array($req)) {
+            self::fail(null, -32700, '请求不是合法 JSON');
+        }
+
+        $id = $req['id'] ?? null;
+        $rpcMethod = (string) ($req['method'] ?? '');
+        $params = (array) ($req['params'] ?? []);
+
+        // 通知类消息不需要响应体
+        if ($id === null && str_starts_with($rpcMethod, 'notifications/')) {
+            http_response_code(202);
+            exit;
+        }
+
+        try {
+            $result = match ($rpcMethod) {
+                'initialize' => [
+                    'protocolVersion' => self::PROTOCOL_VERSION,
+                    'serverInfo' => ['name' => 'anglersites', 'version' => trim((string) @file_get_contents(APP_ROOT . '/VERSION')) ?: '1.0.0'],
+                    'capabilities' => [
+                        'tools' => ['listChanged' => false],
+                        'resources' => ['subscribe' => false, 'listChanged' => false],
+                    ],
+                    'instructions' => '渔夫建站（AnglerSites）内容管理服务。先调 site_info 与 collections_list 摸清结构，再用 entry_create 建页面，最后 home_set 把页面设为站点首页。完整说明见资源 anglersites://skills.md。',
+                ],
+                'ping' => new stdClass(),
+                'tools/list' => ['tools' => self::publicDefinitions()],
+                'tools/call' => self::callTool($params),
+                'resources/list' => ['resources' => [[
+                    'uri' => 'anglersites://skills.md',
+                    'name' => 'skills.md',
+                    'description' => '渔夫建站对接说明：MCP 端点、工具清单、建页面与设首页的标准流程',
+                    'mimeType' => 'text/markdown',
+                ]]],
+                'resources/read' => self::readResource((string) ($params['uri'] ?? '')),
+                'prompts/list' => ['prompts' => []],
+                default => throw new HttpError('未知方法：' . $rpcMethod, 404, 'METHOD_NOT_FOUND'),
+            };
+        } catch (HttpError $e) {
+            self::fail($id, -32000, $e->getMessage(), ['errorCode' => $e->errorCode, 'status' => $e->status]);
+        } catch (Throwable $e) {
+            Log::error('mcp 调用失败', ['err' => $e->getMessage()]);
+            self::fail($id, -32603, '服务内部错误：' . $e->getMessage());
+        }
+
+        Res::json(['jsonrpc' => '2.0', 'id' => $id, 'result' => $result]);
+    }
+
+    /** 供 /skills.md 复用的说明文档 */
+    public static function skillsMarkdown(string $baseUrl = ''): string
+    {
+        $base = rtrim($baseUrl, '/');
+        $tools = '';
+        foreach (self::definitions() as $t) {
+            $tools .= '| `' . $t['name'] . '` | ' . $t['description'] . ' | ' . $t['scope'] . " |\n";
+        }
+
+        $slots = '';
+        foreach (Templates::SLOTS as $k => $s) {
+            $rule = match ($s['type']) {
+                'color' => '`#rrggbb`',
+                'range' => (int) $s['min'] . '–' . (int) $s['max'],
+                'choice' => '`' . implode('` / `', array_keys($s['options'])) . '`',
+                default => '纯文本，≤80 字',
+            };
+            $def = (string) $s['default'];
+            $slots .= '| `' . $k . '` | ' . $s['label'] . ' | ' . $rule . ' | ' . ($def === '' ? '（空）' : $def) . " |\n";
+        }
+
+        return <<<MD
+---
+name: anglersites
+title: 渔夫建站（AnglerSites）
+description: 用智能体管理站点：建内容模型、写页面、把页面设为首页、生成整套外观模板。
+version: 1.1.0
+mcp:
+  transport: http
+  url: {$base}/mcp
+  auth: "Authorization: Bearer <站点访问令牌>"
+  resources: ["anglersites://skills.md"]
+---
+
+# 渔夫建站 · 智能体接入说明（skills.md）
+
+把这一页交给任何一个能连 MCP 的智能体，它就能自己建页面、写正文、做外观模板、设首页。
+
+## 0. 三十秒安装
+
+1. 后台「设置与令牌 → API 令牌」建一个令牌，权限勾上 `site:read`、`schema:read`、`schema:write`、`content:read`、`content:write`、`content:publish`、`site:write`（想让它做模板就必须给 `site:write`）。
+2. 在智能体里新增一个 MCP 服务，地址填 `{$base}/mcp`，请求头带 `Authorization: Bearer <令牌>`。
+3. 连上后先调 `site_info` 核对站点，再按下面流程干活。
+
+## 1. MCP 客户端配置
+
+```json
+{
+  "mcpServers": {
+    "anglersites": {
+      "type": "http",
+      "url": "{$base}/mcp",
+      "headers": { "Authorization": "Bearer <粘贴刚才的令牌>" }
+    }
+  }
+}
+```
+
+## 2. 工具清单
+
+| 工具 | 作用 | 需要权限 |
+| --- | --- | --- |
+{$tools}
+
+## 3. 从零做一个页面并设为首页
+
+1. `collections_list` 看有没有 `pages`；没有就 `collection_create`（slug=`pages`，字段 `title`/`slug`/`body`）。
+2. `entry_create`：`collection=pages`，`data` 放 `title`、`slug`、`body`，`publish=true` 直接上线。
+3. `home_set` 把这条设成首页；想还原成文章列表就 `home_clear`。
+4. 打开站点主域名，根路径就是这张页面。
+
+## 4. 正文写法
+
+后台有两种编辑器，对应两种字段类型：
+
+- `text` 字段 = 富文本，存 HTML：`<h2>标题</h2><p>正文 <strong>加粗</strong></p><ul><li>项</li></ul><p><a href="/about">链接</a></p>`。只保留基础排版标签，脚本一律清洗。
+- `portableText` 字段 = 块编辑器（古登堡式），存块数组 JSON，版式最稳：
+
+```json
+[
+  {"type":"h2","text":"为什么选我们"},
+  {"type":"paragraph","text":"十年跨境履约经验，货在本地仓。"},
+  {"type":"ul","items":["当天出库","七天无理由"]},
+  {"type":"quote","text":"客户原话：比预期快两天。"},
+  {"type":"image","url":"/media/xxx.jpg","alt":"仓库实拍"},
+  {"type":"hr"}
+]
+```
+
+可用块类型：`paragraph`、`h1`、`h2`、`h3`、`quote`、`code`、`ul`、`ol`、`image`、`hr`。
+不给结构化数组时也可以直接传纯文本（空行分段、`## ` 标题、`> ` 引用），系统会自己转。
+
+## 5. 外观模板
+
+模板只改观感，不动内容结构，所以可以让智能体放心生成。
+
+可选 token：
+
+| token | 含义 | 取值 | 默认 |
+| --- | --- | --- | --- |
+{$slots}
+
+推荐流程：
+
+1. `template_list` 看现有模板与 `slots` 规则。
+2. `template_create`：给 `name` 和一组 `tokens`（比如主色 `#c2410c`、衬线字体、卡片列表），先不启用。
+3. `template_apply` 启用；不满意就 `template_update` 微调，或 `template_delete` 回内置默认。
+4. 需要上面没覆盖的细节时，`template_create`/`template_update` 的 `css` 参数可写补充样式（会过滤 `@import`、脚本、外链 url）。
+
+## 6. 错误码
+
+- `UNAUTHENTICATED`：令牌没带上或已失效。
+- `INSUFFICIENT_SCOPE`：令牌缺权限范围。
+- `FIELDS_EMPTY`：字段结构不能为空，至少留一个字段。
+- `TEMPLATE_NOT_FOUND`：模板 id/key 不存在。
+- `VALIDATION`：字段校验没过，按返回的字段名补数据。
+
+## 7. 其它入口
+
+- REST：`{$base}/api/v1/...`
+- 人读文档页：`{$base}/docs`
+- 本文档：`{$base}/skills.md`
+- MCP 资源：`anglersites://skills.md`
+
+MD;
+    }
+
+    public static function publicDefinitions(): array
+    {
+        return array_map(static function (array $t): array {
+            unset($t['scope']);
+            return $t;
+        }, self::definitions());
+    }
+
+    /** 工具定义：名称、说明、入参 schema、所需权限 */
+    private static function definitions(): array
+    {
+        $obj = static fn(array $props = [], array $required = []): array => [
+            'type' => 'object',
+            'properties' => $props === [] ? new stdClass() : $props,
+            'required' => $required,
+            'additionalProperties' => false,
+        ];
+        $str = static fn(string $desc): array => ['type' => 'string', 'description' => $desc];
+        $bool = static fn(string $desc): array => ['type' => 'boolean', 'description' => $desc];
+
+        return [
+            [
+                'name' => 'site_info',
+                'description' => '站点概况：站点标识、主域名、集合清单',
+                'scope' => 'site:read',
+                'inputSchema' => $obj(),
+            ],
+            [
+                'name' => 'collections_list',
+                'description' => '列出内容模型（集合）及其字段',
+                'scope' => 'schema:read',
+                'inputSchema' => $obj(),
+            ],
+            [
+                'name' => 'collection_get',
+                'description' => '按 slug 取单个集合与字段定义',
+                'scope' => 'schema:read',
+                'inputSchema' => $obj(['slug' => $str('集合标识，如 pages')], ['slug']),
+            ],
+            [
+                'name' => 'collection_create',
+                'description' => '新建内容模型；fields 不传则默认 title/slug/body 三个字段',
+                'scope' => 'schema:write',
+                'inputSchema' => $obj([
+                    'slug' => $str('集合标识，小写字母数字与连字符'),
+                    'name' => $str('显示名'),
+                    'kind' => $str('collection 列表型（默认）或 singleton 单例型'),
+                    'url_pattern' => $str('前台 URL 模板，如 /{slug}'),
+                    'fields' => [
+                        'type' => 'array',
+                        'description' => '字段数组，每项 {slug,label,type,required}',
+                        'items' => [
+                            'type' => 'object',
+                            'properties' => [
+                                'slug' => $str('字段标识'),
+                                'label' => $str('显示名'),
+                                'type' => $str('string/text/number/boolean/datetime/select/reference/slug/portableText/json/media'),
+                                'required' => ['type' => 'boolean'],
+                            ],
+                        ],
+                    ],
+                ], ['slug', 'name']),
+            ],
+            [
+                'name' => 'collection_update',
+                'description' => '改集合显示名或 URL 模板（标识与类型不可改）',
+                'scope' => 'schema:write',
+                'inputSchema' => $obj([
+                    'slug' => $str('集合标识'),
+                    'name' => $str('新的显示名'),
+                    'url_pattern' => $str('新的 URL 模板，留空表示不带模板'),
+                ], ['slug']),
+            ],
+            [
+                'name' => 'collection_sync_fields',
+                'description' => '整体替换字段结构（按字段 slug 对齐，未提交的字段会被删除，条目里已存数据保留）',
+                'scope' => 'schema:write',
+                'inputSchema' => $obj([
+                    'slug' => $str('集合标识'),
+                    'fields' => ['type' => 'array', 'description' => '完整字段数组，顺序即表单顺序', 'items' => ['type' => 'object']],
+                ], ['slug', 'fields']),
+            ],
+            [
+                'name' => 'entries_list',
+                'description' => '分页列出某集合下的条目',
+                'scope' => 'content:read',
+                'inputSchema' => $obj([
+                    'collection' => $str('集合标识'),
+                    'page' => ['type' => 'integer', 'description' => '页码，从 1 开始'],
+                    'per' => ['type' => 'integer', 'description' => '每页条数，默认 20'],
+                    'q' => $str('按标题搜索'),
+                ], ['collection']),
+            ],
+            [
+                'name' => 'entry_get',
+                'description' => '按条目 ID 取单条内容（含草稿与线上数据）',
+                'scope' => 'content:read',
+                'inputSchema' => $obj(['id' => $str('条目 ID')], ['id']),
+            ],
+            [
+                'name' => 'entry_create',
+                'description' => '新建条目；publish=true 时直接上线',
+                'scope' => 'content:write',
+                'inputSchema' => $obj([
+                    'collection' => $str('集合标识'),
+                    'data' => ['type' => 'object', 'description' => '字段数据，键为字段 slug'],
+                    'publish' => $bool('是否立即发布，默认 false 存草稿'),
+                ], ['collection', 'data']),
+            ],
+            [
+                'name' => 'entry_update',
+                'description' => '更新条目字段数据（可带 rev 做乐观锁）',
+                'scope' => 'content:write',
+                'inputSchema' => $obj([
+                    'id' => $str('条目 ID'),
+                    'data' => ['type' => 'object', 'description' => '要更新的字段，键为字段 slug'],
+                    'rev' => ['type' => 'integer', 'description' => '期望的当前修订号，防并发覆盖'],
+                ], ['id', 'data']),
+            ],
+            [
+                'name' => 'entry_publish',
+                'description' => '把条目发布上线',
+                'scope' => 'content:publish',
+                'inputSchema' => $obj(['id' => $str('条目 ID')], ['id']),
+            ],
+            [
+                'name' => 'entry_unpublish',
+                'description' => '把条目下线回草稿',
+                'scope' => 'content:publish',
+                'inputSchema' => $obj(['id' => $str('条目 ID')], ['id']),
+            ],
+            [
+                'name' => 'entry_delete',
+                'description' => '把条目移入回收状态（逻辑删除）',
+                'scope' => 'content:write',
+                'inputSchema' => $obj(['id' => $str('条目 ID')], ['id']),
+            ],
+            [
+                'name' => 'home_get',
+                'description' => '查看当前首页配置',
+                'scope' => 'content:read',
+                'inputSchema' => $obj(),
+            ],
+            [
+                'name' => 'home_set',
+                'description' => '把某条已发布条目设为站点首页',
+                'scope' => 'content:publish',
+                'inputSchema' => $obj(['entry_id' => $str('条目 ID')], ['entry_id']),
+            ],
+            [
+                'name' => 'home_clear',
+                'description' => '取消首页配置，根路径回到文章列表',
+                'scope' => 'content:publish',
+                'inputSchema' => $obj(),
+            ],
+            [
+                'name' => 'template_list',
+                'description' => '列出站点模板外观（tokens、custom css）与当前生效模板 key；slots 给出全部可调项与取值规则',
+                'scope' => 'site:read',
+                'inputSchema' => $obj(),
+            ],
+            [
+                'name' => 'template_get',
+                'description' => '按 id 或 key 读取单个模板外观',
+                'scope' => 'site:read',
+                'inputSchema' => $obj(['id' => $str('模板 ID'), 'key' => $str('模板 key，如 sunrise')]),
+            ],
+            [
+                'name' => 'template_create',
+                'description' => '新建模板外观并返回模板 id。tokens 为外观键值：accent/bg/fg/muted 用 #rrggbb，radius 0-28，width 600-1200，font_size 14-20，font_family 取 sans|serif|mono，header_style 取 split|center|minimal，list_style 取 card|plain，hero_title/footer_text 为纯文本',
+                'scope' => 'site:write',
+                'inputSchema' => $obj([
+                    'name' => $str('模板名称'),
+                    'tokens' => ['type' => 'object', 'description' => '外观 token 键值对', 'additionalProperties' => true],
+                    'css' => $str('自定义 CSS（可选，会过滤脚本与外部链接）'),
+                    'apply' => $bool('创建后立即启用'),
+                ], ['name']),
+            ],
+            [
+                'name' => 'template_update',
+                'description' => '修改模板外观：只传要改的字段，tokens 为增量覆盖',
+                'scope' => 'site:write',
+                'inputSchema' => $obj([
+                    'id' => $str('模板 ID'),
+                    'name' => $str('新名称（可选）'),
+                    'tokens' => ['type' => 'object', 'description' => '要覆盖的 token（可选）', 'additionalProperties' => true],
+                    'css' => $str('自定义 CSS（可选，传空串可清空）'),
+                    'apply' => $bool('保存后立即启用'),
+                ], ['id']),
+            ],
+            [
+                'name' => 'template_apply',
+                'description' => '启用指定模板，站点前台立刻换外观',
+                'scope' => 'site:write',
+                'inputSchema' => $obj(['id' => $str('模板 ID 或 key')], ['id']),
+            ],
+            [
+                'name' => 'template_delete',
+                'description' => '删除模板；若删的是当前生效模板，自动回到内置默认',
+                'scope' => 'site:write',
+                'inputSchema' => $obj(['id' => $str('模板 ID')], ['id']),
+            ],
+        ];
+    }
+
+    private static function callTool(array $params): array
+    {
+        $name = (string) ($params['name'] ?? '');
+        $in = (array) ($params['arguments'] ?? []);
+
+        $def = null;
+        foreach (self::definitions() as $t) {
+            if ($t['name'] === $name) {
+                $def = $t;
+                break;
+            }
+        }
+        if ($def === null) {
+            throw new HttpError('未知工具：' . $name, 404, 'TOOL_NOT_FOUND');
+        }
+
+        $c = self::auth((string) $def['scope']);
+        $sid = $c['site_id'];
+        $data = self::dispatch($name, $in, $sid, $c['site']);
+
+        return [
+            'content' => [['type' => 'text', 'text' => json_encode($data, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_PRETTY_PRINT) ?: '{}']],
+            'structuredContent' => $data,
+            'isError' => false,
+        ];
+    }
+
+    private static function dispatch(string $name, array $in, string $sid, array $site): array
+    {
+        switch ($name) {
+            case 'site_info':
+                $cols = [];
+                foreach (Collections::listOf($sid) as $col) {
+                    $cols[] = ['slug' => $col['slug'], 'name' => $col['name'], 'kind' => $col['kind'], 'entry_count' => $col['entry_count'] ?? null];
+                }
+                return [
+                    'site' => ['id' => $site['id'], 'slug' => $site['slug'], 'name' => $site['name']],
+                    'home' => Home::get($sid) === null ? null : ['entry_id' => Home::currentEntryId($sid)],
+                    'collections' => $cols,
+                ];
+
+            case 'collections_list':
+                $out = [];
+                foreach (Collections::listOf($sid) as $col) {
+                    $out[] = self::shapeCollection($col);
+                }
+                return ['collections' => $out];
+
+            case 'collection_get':
+                return ['collection' => self::shapeCollection(Collections::get($sid, (string) ($in['slug'] ?? '')))];
+
+            case 'collection_create':
+                $fields = [];
+                foreach ((array) ($in['fields'] ?? []) as $row) {
+                    $row = (array) $row;
+                    if (trim((string) ($row['slug'] ?? '')) === '') {
+                        continue;
+                    }
+                    $fields[] = [
+                        'slug' => (string) $row['slug'],
+                        'label' => (string) ($row['label'] ?? $row['slug']),
+                        'type' => (string) ($row['type'] ?? 'string'),
+                        'required' => !empty($row['required']) ? 1 : 0,
+                    ];
+                }
+                if ($fields === []) {
+                    $fields = [
+                        ['slug' => 'title', 'label' => '标题', 'type' => 'string', 'required' => 1],
+                        ['slug' => 'slug', 'label' => '路径', 'type' => 'slug', 'required' => 1],
+                        ['slug' => 'body', 'label' => '正文', 'type' => 'portableText', 'required' => 0],
+                    ];
+                }
+                $kind = (string) ($in['kind'] ?? 'collection');
+                if (!in_array($kind, ['collection', 'singleton'], true)) {
+                    $kind = 'collection';
+                }
+                $pattern = isset($in['url_pattern']) && trim((string) $in['url_pattern']) !== '' ? trim((string) $in['url_pattern']) : null;
+                $col = Collections::create($sid, (string) ($in['slug'] ?? ''), (string) ($in['name'] ?? ''), $kind, $fields, $pattern);
+                return ['collection' => self::shapeCollection($col)];
+
+            case 'collection_update':
+                $patch = [];
+                if (isset($in['name']) && trim((string) $in['name']) !== '') {
+                    $patch['name'] = trim((string) $in['name']);
+                }
+                if (array_key_exists('url_pattern', $in)) {
+                    $p = trim((string) $in['url_pattern']);
+                    $patch['url_pattern'] = $p !== '' ? $p : null;
+                }
+                return ['collection' => self::shapeCollection(Collections::update($sid, (string) ($in['slug'] ?? ''), $patch))];
+
+            case 'collection_sync_fields':
+                return ['collection' => self::shapeCollection(Collections::syncFields($sid, (string) ($in['slug'] ?? ''), (array) ($in['fields'] ?? [])))];
+
+            case 'entries_list':
+                $col = Collections::get($sid, (string) ($in['collection'] ?? ''));
+                $page = max(1, (int) ($in['page'] ?? 1));
+                $per = min(100, max(1, (int) ($in['per'] ?? 20)));
+                $res = Entries::adminList($sid, $col, $page, $per, (string) ($in['q'] ?? ''));
+                $res['list'] = array_map(static fn(array $e): array => [
+                    'id' => $e['id'],
+                    'slug' => $e['slug'],
+                    'status' => $e['status'],
+                    'title' => $e['title'] ?? null,
+                    'updated_at' => $e['updated_at'] ?? null,
+                ], $res['list'] ?? []);
+                return $res;
+
+            case 'entry_get':
+                $e = Entries::get($sid, (string) ($in['id'] ?? ''));
+                if ($e === null) {
+                    throw new HttpError('条目不存在', 404, 'ENTRY_NOT_FOUND');
+                }
+                return ['entry' => $e];
+
+            case 'entry_create':
+                $col = Collections::get($sid, (string) ($in['collection'] ?? ''));
+                $status = !empty($in['publish']) ? 'published' : 'draft';
+                $e = Entries::create($sid, $col, (array) ($in['data'] ?? []), $status);
+                return ['entry' => $e];
+
+            case 'entry_update':
+                $id = (string) ($in['id'] ?? '');
+                $e = Entries::get($sid, $id);
+                if ($e === null) {
+                    throw new HttpError('条目不存在', 404, 'ENTRY_NOT_FOUND');
+                }
+                $col = Collections::get($sid, (string) $e['collection_id']);
+                $rev = isset($in['rev']) ? (int) $in['rev'] : null;
+                return ['entry' => Entries::update($sid, $col, $id, (array) ($in['data'] ?? []), $rev)];
+
+            case 'entry_publish':
+                return ['entry' => Entries::publish($sid, (string) ($in['id'] ?? ''))];
+
+            case 'entry_unpublish':
+                return ['entry' => Entries::unpublish($sid, (string) ($in['id'] ?? ''))];
+
+            case 'entry_delete':
+                Entries::trash($sid, (string) ($in['id'] ?? ''));
+                return ['ok' => true];
+
+            case 'home_get':
+                $h = Home::get($sid);
+                return $h === null
+                    ? ['home' => null]
+                    : ['home' => ['collection' => $h['collection']['slug'] ?? null, 'entry_id' => (string) ($h['entry']['id'] ?? '')]];
+
+            case 'home_set':
+                Home::set($sid, (string) ($in['entry_id'] ?? ''));
+                return ['ok' => true, 'home_entry_id' => Home::currentEntryId($sid)];
+
+            case 'home_clear':
+                Home::clear($sid);
+                return ['ok' => true];
+
+            case 'template_list':
+                $active = Templates::active($sid);
+                return [
+                    'active' => (string) $active['key'],
+                    'slots' => Templates::SLOTS,
+                    'templates' => array_map([self::class, 'shapeTemplate'], Templates::all($sid)),
+                ];
+
+            case 'template_get':
+                $tpl = null;
+                if (trim((string) ($in['id'] ?? '')) !== '') {
+                    $tpl = Templates::find($sid, (string) $in['id']);
+                } elseif (trim((string) ($in['key'] ?? '')) !== '') {
+                    $tpl = Templates::find($sid, (string) $in['key']);
+                }
+                if ($tpl === null) {
+                    throw new HttpError('模板不存在', 404, 'TEMPLATE_NOT_FOUND');
+                }
+                return ['template' => self::shapeTemplate($tpl)];
+
+            case 'template_create':
+                $tpl = Templates::create(
+                    $sid,
+                    (string) ($in['name'] ?? ''),
+                    is_array($in['tokens'] ?? null) ? $in['tokens'] : [],
+                    (string) ($in['css'] ?? '')
+                );
+                if (!empty($in['apply'])) {
+                    Templates::apply($sid, (string) ($tpl['id'] ?? ''));
+                }
+                return ['template' => self::shapeTemplate($tpl)];
+
+            case 'template_update':
+                $id = (string) ($in['id'] ?? '');
+                $patch = [];
+                if (array_key_exists('name', $in)) {
+                    $patch['name'] = (string) $in['name'];
+                }
+                if (array_key_exists('tokens', $in)) {
+                    $patch['tokens'] = is_array($in['tokens']) ? $in['tokens'] : [];
+                }
+                if (array_key_exists('css', $in)) {
+                    $patch['css'] = (string) $in['css'];
+                }
+                $tpl = Templates::update($sid, $id, $patch);
+                if (!empty($in['apply'])) {
+                    Templates::apply($sid, $id);
+                }
+                return ['template' => self::shapeTemplate($tpl)];
+
+            case 'template_apply':
+                $tpl = Templates::apply($sid, (string) ($in['id'] ?? ''));
+                return ['ok' => true, 'active' => (string) $tpl['key'], 'name' => (string) $tpl['name']];
+
+            case 'template_delete':
+                Templates::remove($sid, (string) ($in['id'] ?? ''));
+                $active = Templates::active($sid);
+                return ['ok' => true, 'active' => (string) $active['key']];
+        }
+
+        throw new HttpError('工具未实现：' . $name, 501, 'TOOL_NOT_IMPLEMENTED');
+    }
+
+    private static function shapeTemplate(array $tpl): array
+    {
+        return [
+            'id' => (string) ($tpl['id'] ?? ''),
+            'key' => (string) ($tpl['key'] ?? ''),
+            'name' => (string) ($tpl['name'] ?? ''),
+            'tokens' => $tpl['tokens'] ?? Templates::defaults(),
+            'css' => (string) ($tpl['css'] ?? ''),
+        ];
+    }
+
+    private static function shapeCollection(array $col): array
+    {
+        return [
+            'slug' => $col['slug'],
+            'name' => $col['name'],
+            'kind' => $col['kind'],
+            'url_pattern' => $col['url_pattern'] ?? null,
+            'entry_count' => $col['entry_count'] ?? null,
+            'fields' => array_map(static fn(array $f): array => [
+                'slug' => $f['slug'],
+                'label' => $f['label'],
+                'type' => $f['type'],
+                'required' => (int) ($f['required'] ?? 0),
+            ], $col['fields'] ?? []),
+        ];
+    }
+
+    private static function readResource(string $uri): array
+    {
+        if ($uri !== 'anglersites://skills.md') {
+            throw new HttpError('未知资源：' . $uri, 404, 'RESOURCE_NOT_FOUND');
+        }
+        return ['contents' => [[
+            'uri' => $uri,
+            'mimeType' => 'text/markdown',
+            'text' => self::skillsMarkdown(self::baseUrl()),
+        ]]];
+    }
+
+    public static function baseUrl(): string
+    {
+        $host = (string) ($_SERVER['HTTP_HOST'] ?? '');
+        if ($host === '') {
+            return rtrim((string) Env::get('APP_URL'), '/');
+        }
+        $https = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off');
+        return ($https ? 'https://' : 'http://') . $host;
+    }
+
+    private static function auth(string $scope): array
+    {
+        $tok = Auth::bearer();
+        if (!$tok) {
+            throw new HttpError('缺少或无效的访问令牌（Authorization: Bearer <PAT>）', 401, 'UNAUTHENTICATED');
+        }
+        Scope::assert($tok['scopes'], $scope);
+        $site = Db::one('SELECT * FROM sites WHERE id = ? AND deleted_at IS NULL', [$tok['site_id']]);
+        if (!$site) {
+            throw new HttpError('令牌所属站点不存在', 404, 'SITE_NOT_FOUND');
+        }
+        return ['token' => $tok, 'site' => $site, 'site_id' => (string) $site['id']];
+    }
+
+    private static function fail(mixed $id, int $code, string $message, array $data = []): void
+    {
+        $err = ['code' => $code, 'message' => $message];
+        if ($data !== []) {
+            $err['data'] = $data;
+        }
+        Res::json(['jsonrpc' => '2.0', 'id' => $id, 'error' => $err], $code === -32700 ? 400 : 200);
+    }
+}
+
+/** /skills.md 与公开文档页共用的静态说明 */
+final class SkillDoc
+{
+    public static function markdown(): string
+    {
+        return Mcp::skillsMarkdown(Mcp::baseUrl());
+    }
+
+    /** 公开文档页（不需要登录，方便把链接直接丢给外部智能体） */
+    public static function page(array $args): void
+    {
+        $base = Mcp::baseUrl();
+        $md = self::markdown();
+        $toolCount = count(Mcp::publicDefinitions());
+        $html = '<!doctype html><html lang="zh-CN"><head><meta charset="utf-8">'
+            . '<meta name="viewport" content="width=device-width,initial-scale=1">'
+            . '<title>渔夫建站 · 智能体接入文档</title>'
+            . '<link rel="stylesheet" href="/assets/app.css"></head><body class="landing-body">'
+            . '<main class="landing-wrap docs-wrap"><h1>渔夫建站 · 智能体接入文档</h1>'
+            . '<p class="muted">这一页是给智能体看的说明书，也是给人看的：把地址发给智能体，它照着装完就能建页面、做模板、设首页。当前开放 '
+            . $toolCount . ' 个 MCP 工具。</p>'
+            . '<p class="docs-actions">'
+            . '<a class="btn btn-primary" href="/skills.md" target="_blank" rel="noopener">打开 /skills.md</a> '
+            . '<button class="btn" type="button" data-copy-md>复制全文</button> '
+            . '<a class="btn" href="/admin">进入后台</a>'
+            . '</p>'
+            . '<p class="muted">MCP 地址：<code>' . htmlspecialchars($base, ENT_QUOTES) . '/mcp</code>'
+            . '　鉴权：<code>Authorization: Bearer &lt;站点令牌&gt;</code></p>'
+            . '<pre class="docs-pre" id="skill-md">' . htmlspecialchars($md, ENT_NOQUOTES) . '</pre>'
+            . '</main>'
+            . '<script>(function(){var b=document.querySelector("[data-copy-md]");if(!b){return;}'
+            . 'b.addEventListener("click",function(){var el=document.getElementById("skill-md");'
+            . 'var t=el?el.textContent:"";var done=function(){var o=b.textContent;b.textContent="已复制";'
+            . 'setTimeout(function(){b.textContent=o;},1500);};'
+            . 'if(navigator.clipboard&&navigator.clipboard.writeText){navigator.clipboard.writeText(t).then(done,done);return;}'
+            . 'var ta=document.createElement("textarea");ta.value=t;document.body.appendChild(ta);ta.select();'
+            . 'try{document.execCommand("copy");}catch(e){}document.body.removeChild(ta);done();});})();</script>'
+            . '</body></html>';
+        Res::html($html);
+    }
+
+    public static function raw(array $args): void
+    {
+        Res::header('Content-Type', 'text/markdown; charset=utf-8');
+        echo self::markdown();
+        exit;
+    }
+}

@@ -23,6 +23,7 @@
       </div>
       <div class="row">
         <?php if ($c['url_pattern']): ?><span class="muted mono" style="font-size:12px"><?= Str::h($c['url_pattern']) ?></span><?php endif; ?>
+        <a class="btn btn-sm" href="/admin/s/<?= Str::h($site['slug']) ?>/collections/<?= Str::h($c['id']) ?>">编辑字段</a>
         <a class="btn btn-sm" href="/admin/s/<?= Str::h($site['slug']) ?>/entries?collection=<?= Str::h($c['slug']) ?>">查看内容</a>
       </div>
     </div>
@@ -71,13 +72,9 @@
       </div>
     </div>
     <div class="field">
-      <label for="c-fields">字段定义（JSON 数组）</label>
-      <textarea id="c-fields" name="fields_json" rows="6" spellcheck="false">[
-  {"slug":"title","label":"标题","type":"string","required":1},
-  {"slug":"slug","label":"路径","type":"slug","required":1},
-  {"slug":"body","label":"正文","type":"portableText"}
-]</textarea>
-      <div class="hint">类型可选：string / text / number / boolean / datetime / select / reference / slug / portableText / json / media</div>
+      <label>字段结构</label>
+      <div class="hint" style="margin-top:0;margin-bottom:var(--s2)">按顺序添加字段；类型决定条目表单里用什么控件。留空则会自动带上 标题 / 路径 / 正文 三个字段。</div>
+      <?= Views::render('partial/field_editor', ['rows' => [], 'types' => $types ?? []]) ?>
     </div>
     <button class="btn btn-primary" type="submit">创建集合</button>
   </form>

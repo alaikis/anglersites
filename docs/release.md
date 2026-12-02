@@ -1,3 +1,14 @@
+---
+AIGC:
+    Label: "1"
+    ContentProducer: 001191440300708461136T1XGW3
+    ProduceID: ccdb5f1afb85a6c9dc58ee10b06ac953_3add1eb6ed1e11f1a20652540072b1e8
+    ReservedCode1: TPMn9UK+Hg7tKQ9IBQAXEl7PEo2HP83PPc8r5o1Wdadz2cIriygf9/b4C1n2WvkALdHritT/Gg7zoFaQ9KtJWLTtPmLoJRCmrNqKSG07qr7DMrElroqdzxpG1CzVRnpIfqqBL+EqCJ9Mtzbr4fam+3kuMnhbYb0HU57/A7d2KBzTh5YMSH6yWva0q4A=
+    ContentPropagator: 001191440300708461136T1XGW3
+    PropagateID: ccdb5f1afb85a6c9dc58ee10b06ac953_3add1eb6ed1e11f1a20652540072b1e8
+    ReservedCode2: TPMn9UK+Hg7tKQ9IBQAXEl7PEo2HP83PPc8r5o1Wdadz2cIriygf9/b4C1n2WvkALdHritT/Gg7zoFaQ9KtJWLTtPmLoJRCmrNqKSG07qr7DMrElroqdzxpG1CzVRnpIfqqBL+EqCJ9Mtzbr4fam+3kuMnhbYb0HU57/A7d2KBzTh5YMSH6yWva0q4A=
+---
+
 # 发版流程（GitHub Actions 自动打标签 + 自动发布）
 
 仓库：`alaikis/anglersites` ｜ 工作流：`.github/workflows/release.yml`
@@ -58,3 +69,4 @@
 
 - `VERSION` 文件为唯一真源，格式 `x.y.z`，可带预发布后缀（如 `1.1.0-beta.1`）。
 - 带 `-` 的版本自动标记为 prerelease。
+*（内容由AI生成，仅供参考）*

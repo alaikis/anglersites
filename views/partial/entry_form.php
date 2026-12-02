@@ -23,7 +23,7 @@ $rev = $isNew ? 0 : (int) $entry['rev'];
     <?php if (!$isNew): ?>
       <div style="text-align:right">
         <div class="muted" style="font-size:12px">状态</div>
-        <div><?= Views::orderBadge((string) $entry['status']) ?></div>
+        <div><?= Views::orderBadge((string) $entry['status']) ?><?= ($is_home ?? false) ? ' <span class="badge badge-success">首页</span>' : '' ?></div>
       </div>
     <?php endif; ?>
   </div>
@@ -41,9 +41,11 @@ $rev = $isNew ? 0 : (int) $entry['rev'];
         <span class="muted mono" style="font-weight:400;font-size:11.5px"><?= Str::h($f['slug']) ?></span>
         <?= $req ? '<span style="color:var(--c-danger)">*</span>' : '' ?>
       </label>
-      <?php if ($f['type'] === 'text' || $f['type'] === 'portableText'): ?>
-        <textarea id="<?= Str::h($name) ?>" name="<?= Str::h($name) ?>" rows="<?= $f['type'] === 'portableText' ? 10 : 4 ?>" <?= $req ? 'required' : '' ?>><?= Str::h((string) ($val ?? '')) ?></textarea>
-        <?php if ($f['type'] === 'portableText'): ?><div class="hint">用空行分段即可，保存时自动转成结构化块。</div><?php endif; ?>
+      <?php if ($f['type'] === 'portableText'): ?>
+        <?= Views::render('partial/block_editor', ['name' => $name, 'value' => $val]) ?>
+        <div class="hint">区块式编辑，可拖顺序、切类型；前台按块渲染成标题/列表/引用/图片等。</div>
+      <?php elseif ($f['type'] === 'text'): ?>
+        <?= Views::render('partial/rich_text', ['name' => $name, 'value' => $val]) ?>
       <?php elseif ($f['type'] === 'boolean'): ?>
         <label class="checkbox"><input type="checkbox" id="<?= Str::h($name) ?>" name="<?= Str::h($name) ?>" value="1" <?= $val ? 'checked' : '' ?>> 开启</label>
       <?php elseif ($f['type'] === 'number'): ?>
@@ -87,6 +89,20 @@ $rev = $isNew ? 0 : (int) $entry['rev'];
 </form>
 
 <?php if (!$isNew): ?>
+<div class="card" style="margin-top:var(--s5)">
+  <div class="card-head">
+    <h2>字段结构</h2>
+    <span class="muted" style="font-size:12.5px">改了立刻生效，不用回到内容模型菜单</span>
+  </div>
+  <div class="card-pad">
+    <form id="entry-fields-form" method="post" action="<?= Str::h($base) ?>/collections/<?= Str::h((string) $collection['id']) ?>">
+      <input type="hidden" name="_csrf" value="<?= Str::h(Auth::csrf()) ?>">
+      <?= Views::render('partial/field_editor', ['rows' => $collection['fields'], 'types' => $types ?? []]) ?>
+      <button class="btn btn-sm btn-primary" type="submit" style="margin-top:var(--s3)">保存字段结构</button>
+    </form>
+  </div>
+</div>
+
 <div class="card" style="margin-top:var(--s5)">
   <div class="card-head"><h2>版本信息</h2></div>
   <div class="card-pad" style="font-size:13px">

@@ -6,6 +6,7 @@ $nav = [
     ['key' => 'collections', 'label' => '内容模型', 'href' => '/admin/s/' . $site['slug'] . '/collections'],
     ['key' => 'entries',     'label' => '内容条目', 'href' => '/admin/s/' . $site['slug'] . '/entries'],
     ['key' => 'media',       'label' => '媒体库', 'href' => '/admin/s/' . $site['slug'] . '/media'],
+    ['key' => 'templates',   'label' => '模板外观', 'href' => '/admin/s/' . $site['slug'] . '/templates'],
     ['key' => 'analytics',   'label' => '访问统计', 'href' => '/admin/s/' . $site['slug'] . '/analytics'],
     ['key' => 'domains',     'label' => '域名', 'href' => '/admin/s/' . $site['slug'] . '/domains'],
     ['key' => 'settings',    'label' => '设置与令牌', 'href' => '/admin/s/' . $site['slug'] . '/settings'],

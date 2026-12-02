@@ -47,7 +47,7 @@ $base = '/admin/s/' . $site['slug'];
             </a>
             <div class="muted mono" style="font-size:11.5px"><?= Str::h((string) ($e['slug'] ?? '')) ?></div>
           </td>
-          <td><?= Views::orderBadge((string) $e['status']) ?><?= (int) $e['has_draft'] === 1 && $e['status'] === 'published' ? ' <span class="badge badge-warn">有草稿</span>' : '' ?></td>
+          <td><?= Views::orderBadge((string) $e['status']) ?><?= (int) $e['has_draft'] === 1 && $e['status'] === 'published' ? ' <span class="badge badge-warn">有草稿</span>' : '' ?><?= ($home_id ?? null) === (string) $e['id'] ? ' <span class="badge badge-success">首页</span>' : '' ?></td>
           <td class="muted"><?= Views::time((string) $e['updated_at']) ?></td>
           <td>
             <div class="row" style="gap:var(--s2)">
@@ -60,6 +60,20 @@ $base = '/admin/s/' . $site['slug'];
                 <form method="post" action="<?= Str::h($base) ?>/entries/<?= Str::h($e['id']) ?>/publish" style="margin:0">
                   <input type="hidden" name="_csrf" value="<?= Str::h(Auth::csrf()) ?>">
                   <button class="btn btn-sm btn-primary" type="submit">发布</button>
+                </form>
+              <?php endif; ?>
+              <?php if (($home_id ?? null) === (string) $e['id']): ?>
+                <form method="post" action="<?= Str::h($base) ?>/home/clear" style="margin:0">
+                  <input type="hidden" name="_csrf" value="<?= Str::h(Auth::csrf()) ?>">
+                  <input type="hidden" name="back" value="<?= Str::h($base . '/entries?collection=' . $collection['slug']) ?>">
+                  <button class="btn btn-sm" type="submit">取消首页</button>
+                </form>
+              <?php elseif ((string) $e['status'] === 'published'): ?>
+                <form method="post" action="<?= Str::h($base) ?>/home" style="margin:0">
+                  <input type="hidden" name="_csrf" value="<?= Str::h(Auth::csrf()) ?>">
+                  <input type="hidden" name="entry_id" value="<?= Str::h($e['id']) ?>">
+                  <input type="hidden" name="back" value="<?= Str::h($base . '/entries?collection=' . $collection['slug']) ?>">
+                  <button class="btn btn-sm" type="submit">设为首页</button>
                 </form>
               <?php endif; ?>
             </div>

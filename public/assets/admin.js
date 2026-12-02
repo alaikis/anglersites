@@ -26,6 +26,7 @@ const AnglerSites = (() => {
       const res = await fetch(url, { headers: { 'X-Partial': '1' }, credentials: 'same-origin' });
       if (!res.ok) throw new Error('HTTP ' + res.status);
       body.innerHTML = await res.text();
+      initEditors(body);
       const form = body.querySelector('form');
       if (form && bar) {
         bar.style.display = 'flex';
@@ -90,6 +91,312 @@ const AnglerSites = (() => {
     return (await done.json()).media;
   }
 
-  return { openDrawer, closeDrawer, uploadFile };
+
+  /* ---------- 字段结构编辑器（内容模型 / 条目页共用） ---------- */
+  let fieldSeq = 0;
+
+  function fieldRowHtml(root) {
+    const tpl = root.querySelector('[data-field-template]');
+    if (!tpl) return null;
+    fieldSeq += 1;
+    const idx = 'n' + fieldSeq + '_' + String(Date.now()).slice(-4);
+    const wrap = document.createElement('div');
+    wrap.innerHTML = tpl.innerHTML.replace(/__i__/g, idx).trim();
+    return wrap.firstElementChild;
+  }
+
+  function resetFieldIndexes(form) {
+    form.querySelectorAll('[data-field-editor]').forEach((root) => {
+      root.querySelectorAll('[data-field-rows] > [data-field-row]').forEach((row, i) => {
+        row.querySelectorAll('[name]').forEach((el) => {
+          el.name = el.name.replace(/fields\[[^\]]*\]/, 'fields[' + i + ']');
+        });
+      });
+    });
+  }
+
+  document.addEventListener('click', (ev) => {
+    const addBtn = ev.target.closest('[data-field-add]');
+    if (addBtn) {
+      const root = addBtn.closest('[data-field-editor]');
+      const rows = root.querySelector('[data-field-rows]');
+      const row = fieldRowHtml(root);
+      if (row && rows) {
+        rows.appendChild(row);
+        const first = row.querySelector('input[type=text]');
+        if (first) first.focus();
+      }
+      return;
+    }
+    const act = ev.target.closest('[data-field-del],[data-field-up],[data-field-down]');
+    if (!act) return;
+    const row = act.closest('[data-field-row]');
+    if (!row) return;
+    if (act.hasAttribute('data-field-del')) {
+      row.remove();
+    } else if (act.hasAttribute('data-field-up')) {
+      const prev = row.previousElementSibling;
+      if (prev) row.parentNode.insertBefore(row, prev);
+    } else {
+      const next = row.nextElementSibling;
+      if (next) row.parentNode.insertBefore(next, row);
+    }
+  });
+
+  // 提交前统一重排索引，保证 sort 顺序等于页面上的顺序
+  document.addEventListener('submit', (ev) => {
+    if (ev.target instanceof HTMLFormElement) resetFieldIndexes(ev.target);
+  }, true);
+
+
+  /* ---------------- 区块编辑器（古登堡式正文） ---------------- */
+  const BE_TYPES = [
+    ['paragraph', '段落'], ['h2', '二级标题'], ['h3', '三级标题'],
+    ['quote', '引用'], ['ul', '无序列表'], ['ol', '有序列表'],
+    ['code', '代码块'], ['image', '图片'], ['hr', '分隔线']
+  ];
+  const BE_SLASH = { p: 'paragraph', h2: 'h2', h3: 'h3', quote: 'quote', ul: 'ul', ol: 'ol', code: 'code', image: 'image', hr: 'hr' };
+
+  function beGrow(el) {
+    el.style.height = 'auto';
+    el.style.height = Math.max(el.scrollHeight, 40) + 'px';
+  }
+
+  function beSerialize(root) {
+    const out = [];
+    root.querySelectorAll('[data-be-block]').forEach((node) => {
+      const type = node.dataset.type;
+      if (type === 'hr') { out.push({ type: 'hr' }); return; }
+      if (type === 'image') {
+        const media = node.querySelector('[data-be-media]');
+        const alt = node.querySelector('[data-be-alt]');
+        const id = media ? media.value.trim() : '';
+        if (!id) { return; }
+        out.push({ type: 'image', media_id: id, alt: alt ? alt.value.trim() : '' });
+        return;
+      }
+      const ta = node.querySelector('textarea');
+      const val = ta ? ta.value : '';
+      if (type === 'ul' || type === 'ol') {
+        const items = val.split('\n').map((x) => x.trim()).filter(Boolean);
+        if (items.length) { out.push({ type: type, items: items }); }
+        return;
+      }
+      if (val.trim() === '') { return; }
+      out.push({ type: type, text: val });
+    });
+    return out;
+  }
+
+  function beSync(root) {
+    const input = root.querySelector('[data-be-input]');
+    if (input) { input.value = JSON.stringify(beSerialize(root)); }
+  }
+
+  function beNode(type, data) {
+    data = data || {};
+    const wrap = document.createElement('div');
+    wrap.className = 'be-block';
+    wrap.dataset.type = type;
+    const opts = BE_TYPES.map(([v, l]) => '<option value="' + v + '"' + (v === type ? ' selected' : '') + '>' + l + '</option>').join('');
+    wrap.innerHTML = '<div class="be-gutter"><select class="be-type" data-be-type>' + opts + '</select>' +
+      '<div class="be-mini">' +
+      '<button type="button" data-be-up title="上移">↑</button>' +
+      '<button type="button" data-be-down title="下移">↓</button>' +
+      '<button type="button" data-be-dup title="复制">⧉</button>' +
+      '<button type="button" data-be-del title="删除">×</button>' +
+      '</div></div><div class="be-body"></div>';
+    const body = wrap.querySelector('.be-body');
+    if (type === 'hr') {
+      body.innerHTML = '<div class="be-hr"></div>';
+      return wrap;
+    }
+    if (type === 'image') {
+      body.innerHTML = '<div class="be-img-row"><input type="text" data-be-media placeholder="媒体 ID（媒体库页面可复制）">' +
+        '<input type="text" data-be-alt placeholder="替代文字 alt（可选）"></div>';
+      body.querySelector('[data-be-media]').value = data.media_id || data.id || '';
+      body.querySelector('[data-be-alt]').value = data.alt || '';
+      return wrap;
+    }
+    const ta = document.createElement('textarea');
+    ta.className = 'be-text be-' + type;
+    ta.rows = type === 'code' ? 6 : 3;
+    if (type === 'ul' || type === 'ol') {
+      ta.value = Array.isArray(data.items) ? data.items.join('\n') : '';
+      ta.placeholder = '一行一项';
+    } else {
+      ta.value = typeof data.text === 'string' ? data.text : (typeof data.value === 'string' ? data.value : '');
+      ta.placeholder = type === 'paragraph' ? '写点什么，回车换行；输入 /h2 可切成标题' : '标题内容';
+    }
+    body.appendChild(ta);
+    requestAnimationFrame(() => beGrow(ta));
+    return wrap;
+  }
+
+  function beReplace(root, node, type) {
+    const data = {};
+    if (node.dataset.type === 'image') {
+      const media = node.querySelector('[data-be-media]');
+      const alt = node.querySelector('[data-be-alt]');
+      data.media_id = media ? media.value : '';
+      data.alt = alt ? alt.value : '';
+    } else {
+      const ta = node.querySelector('textarea');
+      const val = ta ? ta.value : '';
+      if (node.dataset.type === 'ul' || node.dataset.type === 'ol') {
+        data.items = val.split('\n').map((x) => x.trim()).filter(Boolean);
+      } else {
+        data.text = val;
+      }
+    }
+    const next = beNode(type, type === 'image' ? data : (type === 'ul' || type === 'ol' ? { items: data.items || [] } : { text: data.text || '' }));
+    node.replaceWith(next);
+    beSync(root);
+    const focusEl = next.querySelector('textarea, [data-be-media]');
+    if (focusEl) { focusEl.focus(); }
+  }
+
+  function initBlockEditors(scope) {
+    (scope || document).querySelectorAll('[data-block-editor]').forEach((root) => {
+      if (root.dataset.beReady === '1') { return; }
+      root.dataset.beReady = '1';
+      const box = root.querySelector('[data-be-blocks]');
+      const input = root.querySelector('[data-be-input]');
+      let data = [];
+      try { data = JSON.parse((input && input.value) || '[]'); } catch (e) { data = []; }
+      if (!Array.isArray(data) || data.length === 0) { data = [{ type: 'paragraph', text: '' }]; }
+      data.forEach((b) => {
+        const type = (b && b.type) ? b.type : 'paragraph';
+        const known = BE_TYPES.some(([v]) => v === type);
+        box.appendChild(beNode(known ? type : 'paragraph', b || {}));
+      });
+      beSync(root);
+
+      root.addEventListener('click', (ev) => {
+        const up = ev.target.closest('[data-be-up]');
+        const down = ev.target.closest('[data-be-down]');
+        const del = ev.target.closest('[data-be-del]');
+        const dup = ev.target.closest('[data-be-dup]');
+        const add = ev.target.closest('[data-be-add]');
+        const pick = ev.target.closest('[data-be-new]');
+        const node = ev.target.closest('[data-be-block]');
+        const menu = root.querySelector('[data-be-menu]');
+        if (add) {
+          if (menu) { menu.hidden = !menu.hidden; }
+          return;
+        }
+        if (pick) {
+          const type = pick.getAttribute('data-be-new');
+          box.appendChild(beNode(type, {}));
+          if (menu) { menu.hidden = true; }
+          beSync(root);
+          const ta = box.lastElementChild.querySelector('textarea');
+          if (ta) { ta.focus(); }
+          return;
+        }
+        if (!node) { return; }
+        if (up && node.previousElementSibling) {
+          box.insertBefore(node, node.previousElementSibling);
+        } else if (down && node.nextElementSibling) {
+          box.insertBefore(node.nextElementSibling, node);
+        } else if (del) {
+          node.remove();
+          if (!box.children.length) { box.appendChild(beNode('paragraph', {})); }
+        } else if (dup) {
+          node.after(beNode(node.dataset.type, {
+            text: (node.querySelector('textarea') || {}).value || '',
+            items: ((node.querySelector('textarea') || {}).value || '').split('\n').filter(Boolean),
+            media_id: (node.querySelector('[data-be-media]') || {}).value || '',
+            alt: (node.querySelector('[data-be-alt]') || {}).value || ''
+          }));
+        } else {
+          return;
+        }
+        beSync(root);
+      });
+
+      root.addEventListener('change', (ev) => {
+        const sel = ev.target.closest('[data-be-type]');
+        if (!sel) { return; }
+        const node = sel.closest('[data-be-block]');
+        if (node) { beReplace(root, node, sel.value); }
+      });
+
+      root.addEventListener('input', (ev) => {
+        const node = ev.target.closest('[data-be-block]');
+        if (ev.target.tagName === 'TEXTAREA') {
+          beGrow(ev.target);
+          if (node && (node.dataset.type === 'paragraph' || node.dataset.type === 'h2' || node.dataset.type === 'h3')) {
+            const alias = ev.target.value.trim().toLowerCase();
+            if (alias.length > 1 && alias[0] === '/') {
+              const type = BE_SLASH[alias.slice(1)];
+              if (type) {
+                ev.target.value = '';
+                beReplace(root, node, type);
+                return;
+              }
+            }
+          }
+        }
+        beSync(root);
+      });
+
+      root.addEventListener('submit', () => beSync(root), true);
+    });
+  }
+
+  /* ---------------- 富文本编辑区 ---------------- */
+  function initRichText(scope) {
+    (scope || document).querySelectorAll('[data-rich-text]').forEach((root) => {
+      if (root.dataset.rtReady === '1') { return; }
+      root.dataset.rtReady = '1';
+      const body = root.querySelector('[data-rt-body]');
+      const input = root.querySelector('[data-rt-input]');
+      if (!body || !input) { return; }
+      const sync = () => {
+        const html = body.innerHTML.trim();
+        input.value = html === '<br>' ? '' : html;
+      };
+      root.querySelectorAll('[data-rt-cmd]').forEach((btn) => {
+        btn.addEventListener('click', (ev) => {
+          ev.preventDefault();
+          const cmd = btn.getAttribute('data-rt-cmd');
+          body.focus();
+          if (cmd === 'link') {
+            const url = window.prompt('链接地址（https://… 或 /path）', 'https://');
+            if (!url) { return; }
+            document.execCommand('createLink', false, url);
+          } else if (cmd.indexOf('formatBlock:') === 0) {
+            document.execCommand('formatBlock', false, cmd.slice(12));
+          } else {
+            document.execCommand(cmd, false, null);
+          }
+          sync();
+        });
+      });
+      body.addEventListener('input', sync);
+      body.addEventListener('blur', sync);
+      body.addEventListener('paste', (ev) => {
+        ev.preventDefault();
+        const text = ((ev.clipboardData || window.clipboardData).getData('text/plain') || '');
+        document.execCommand('insertText', false, text);
+        sync();
+      });
+      root.addEventListener('submit', sync, true);
+    });
+  }
+
+  function initEditors(scope) {
+    initBlockEditors(scope);
+    initRichText(scope);
+  }
+
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', () => initEditors(document));
+  } else {
+    initEditors(document);
+  }
+
+  return { openDrawer, closeDrawer, uploadFile, resetFieldIndexes, initEditors };
 })();
 window.AnglerSites = AnglerSites;

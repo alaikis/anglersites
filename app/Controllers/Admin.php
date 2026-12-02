@@ -94,7 +94,149 @@ final class Admin
         Res::html(Views::admin('collections', [
             'site' => $c['site'],
             'collections' => Collections::listOf((string) $c['site']['id']),
+            'types' => Collections::FIELD_TYPES,
         ], $c, '内容模型'));
+    }
+
+    /** 把表单里的 fields[i][xxx] 规整成 syncFields 需要的一维数组，空行自动忽略 */
+    private static function fieldRows(array $in): array
+    {
+        $raw = $in['fields'] ?? [];
+        if (!is_array($raw)) {
+            return [];
+        }
+        $out = [];
+        foreach ($raw as $row) {
+            if (!is_array($row)) {
+                continue;
+            }
+            $slug = trim((string) ($row['slug'] ?? ''));
+            if ($slug === '') {
+                continue;
+            }
+            $out[] = [
+                'slug' => $slug,
+                'label' => trim((string) ($row['label'] ?? '')),
+                'type' => (string) ($row['type'] ?? 'string'),
+                'required' => (int) ($row['required'] ?? 0),
+            ];
+        }
+        return $out;
+    }
+
+    public static function collectionCreate(array $args): void
+    {
+        $c = self::ctx((string) $args['site'], 'collections');
+        Auth::assertCsrf();
+        $sid = (string) $c['site']['id'];
+        $in = Req::body();
+        $slug = Str::slug((string) ($in['slug'] ?? ''));
+        $name = trim((string) ($in['name'] ?? ''));
+        $kind = (string) ($in['kind'] ?? 'collection');
+        $urlPattern = trim((string) ($in['url_pattern'] ?? ''));
+
+        if ($slug === '' || $name === '') {
+            self::go((string) $c['site']['slug'], '/collections', '', '集合标识和显示名都必须填');
+            return;
+        }
+        if (!in_array($kind, ['collection', 'singleton'], true)) {
+            $kind = 'collection';
+        }
+
+        $rows = self::fieldRows($in);
+        // 一个字段都没填时给一套最小可用结构，避免建出前台取不到值的空集合
+        if ($rows === []) {
+            $rows = [
+                ['slug' => 'title', 'label' => '标题', 'type' => 'string', 'required' => 1],
+                ['slug' => 'slug', 'label' => '路径', 'type' => 'slug', 'required' => 1],
+                ['slug' => 'body', 'label' => '正文', 'type' => 'portableText'],
+            ];
+        }
+
+        try {
+            Collections::create($sid, $slug, $name, $kind, $rows, $urlPattern !== '' ? $urlPattern : null);
+        } catch (HttpError $e) {
+            self::go((string) $c['site']['slug'], '/collections', '', $e->getMessage());
+            return;
+        }
+        self::go((string) $c['site']['slug'], '/collections', '集合「' . $name . '」已创建');
+    }
+
+    public static function collectionEdit(array $args): void
+    {
+        $c = self::ctx((string) $args['site'], 'collections');
+        $collection = Collections::get((string) $c['site']['id'], (string) $args['id']);
+        Res::html(Views::admin('collection_edit', [
+            'site' => $c['site'],
+            'collection' => $collection,
+            'types' => Collections::FIELD_TYPES,
+        ], $c, $collection['name'] . ' · 字段'));
+    }
+
+    public static function collectionUpdate(array $args): void
+    {
+        $c = self::ctx((string) $args['site'], 'collections');
+        Auth::assertCsrf();
+        $sid = (string) $c['site']['id'];
+        $in = Req::body();
+        $back = '/collections/' . rawurlencode((string) $args['id']);
+
+        $patch = [];
+        $name = trim((string) ($in['name'] ?? ''));
+        if ($name !== '') {
+            $patch['name'] = $name;
+        }
+        if (array_key_exists('url_pattern', $in)) {
+            $pattern = trim((string) $in['url_pattern']);
+            $patch['url_pattern'] = $pattern !== '' ? $pattern : null;
+        }
+
+        try {
+            if ($patch !== []) {
+                Collections::update($sid, (string) $args['id'], $patch);
+            }
+            Collections::syncFields($sid, (string) $args['id'], self::fieldRows($in));
+        } catch (HttpError $e) {
+            self::go((string) $c['site']['slug'], $back, '', $e->getMessage());
+            return;
+        }
+        self::go((string) $c['site']['slug'], $back, '字段结构已保存');
+    }
+
+    /* ---------------- 站点首页 ---------------- */
+
+    /** 只接受站内相对路径，避免 back 参数被拿来做开放重定向 */
+    private static function safeBack(array $in, string $fallback): string
+    {
+        $back = (string) ($in['back'] ?? '');
+        if ($back === '' || !str_starts_with($back, '/') || str_starts_with($back, '//')) {
+            return $fallback;
+        }
+        return $back;
+    }
+
+    public static function homeSet(array $args): void
+    {
+        $c = self::ctx((string) $args['site'], 'entries');
+        Auth::assertCsrf();
+        $in = Req::body();
+        $back = self::safeBack($in, '/entries');
+        try {
+            Home::set((string) $c['site']['id'], (string) ($in['entry_id'] ?? ''));
+        } catch (HttpError $e) {
+            self::go((string) $c['site']['slug'], $back, '', $e->getMessage());
+            return;
+        }
+        self::go((string) $c['site']['slug'], $back, '已设为站点首页');
+    }
+
+    public static function homeClear(array $args): void
+    {
+        $c = self::ctx((string) $args['site'], 'entries');
+        Auth::assertCsrf();
+        $in = Req::body();
+        Home::clear((string) $c['site']['id']);
+        self::go((string) $c['site']['slug'], self::safeBack($in, '/entries'), '已取消首页设置，站点恢复显示文章列表');
     }
 
     /* ---------------- 条目列表 ---------------- */
@@ -127,6 +269,7 @@ final class Admin
             'collections' => $collections,
             'list' => Entries::adminList($sid, $collection, $page, 20, $q),
             'q' => $q,
+            'home_id' => Home::currentEntryId($sid),
         ], $c, (string) $collection['name']));
     }
 
@@ -164,6 +307,8 @@ final class Admin
             'values' => $entry['draft'] ?: $entry['data'],
             'error' => null,
             'partial' => true,
+            'is_home' => Home::currentEntryId($sid) === (string) $entry['id'],
+            'types' => Collections::FIELD_TYPES,
         ]));
     }
 
@@ -174,18 +319,22 @@ final class Admin
         $data = [];
         foreach ($collection['fields'] as $f) {
             $k = $f['slug'];
-            if ($f['type'] === 'boolean') {
-                $data[$k] = !empty($post[$k]);
-                continue;
-            }
-            if (!array_key_exists($k, $post)) {
-                // 兼容旧表单/外部脚本的 body_html 命名
-                if (array_key_exists($k . '_html', $post)) {
-                    $data[$k] = trim((string) $post[$k . '_html']);
+            // 后台表单用 f_<slug>，REST/外部脚本用裸 slug，老表单用 <slug>_html，三种都认
+            $key = null;
+            foreach (['f_' . $k, $k, $k . '_html'] as $cand) {
+                if (array_key_exists($cand, $post)) {
+                    $key = $cand;
+                    break;
                 }
+            }
+            if ($f['type'] === 'boolean') {
+                $data[$k] = $key === null ? false : !empty($post[$key]);
                 continue;
             }
-            $v = $post[$k];
+            if ($key === null) {
+                continue;
+            }
+            $v = $post[$key];
             $data[$k] = is_string($v) ? trim($v) : $v;
         }
         return $data;
@@ -556,5 +705,156 @@ final class Admin
         Db::q('DELETE FROM api_tokens WHERE id = ? AND site_id = ?', [(string) $args['id'], (string) $c['site']['id']]);
         Audit::log('token.revoke', (string) $c['site']['id'], 'api_token', (string) $args['id']);
         self::go((string) $c['site']['slug'], '/settings', '令牌已吊销');
+    }
+
+    /* ---------------- 模板（可视化外观编辑器） ---------------- */
+
+    public static function templates(array $args): void
+    {
+        $c = self::ctx((string) $args['site'], 'templates');
+        $sid = (string) $c['site']['id'];
+        $active = Templates::active($sid);
+        Res::html(Views::admin('templates', [
+            'site' => $c['site'],
+            'templates' => Templates::all($sid),
+            'activeKey' => (string) $active['key'],
+            'activeName' => (string) $active['name'],
+        ], $c, '模板'));
+    }
+
+    public static function templateNew(array $args): void
+    {
+        $c = self::ctx((string) $args['site'], 'templates');
+        Res::html(Views::admin('template_edit', [
+            'site' => $c['site'],
+            'tpl' => [
+                'id' => '',
+                'name' => '新模板',
+                'key' => '',
+                'tokens' => Templates::defaults(),
+                'css' => '',
+            ],
+            'slots' => Templates::SLOTS,
+            'isNew' => true,
+        ], $c, '新建模板'));
+    }
+
+    public static function templateEdit(array $args): void
+    {
+        $c = self::ctx((string) $args['site'], 'templates');
+        $sid = (string) $c['site']['id'];
+        $tpl = Templates::find($sid, (string) $args['id']);
+        if (!$tpl) {
+            self::go((string) $c['site']['slug'], '/templates', '', '模板不存在');
+            return;
+        }
+        Res::html(Views::admin('template_edit', [
+            'site' => $c['site'],
+            'tpl' => $tpl,
+            'slots' => Templates::SLOTS,
+            'isNew' => false,
+        ], $c, '编辑模板'));
+    }
+
+    /** 表单 tokens[xxx] → 数组；空值回落原值 */
+    private static function templateTokens(array $in, array $base): array
+    {
+        $raw = $in['tokens'] ?? [];
+        return is_array($raw) ? Templates::sanitize($raw, $base) : $base;
+    }
+
+    public static function templateSave(array $args): void
+    {
+        $c = self::ctx((string) $args['site'], 'templates');
+        Auth::assertCsrf();
+        $sid = (string) $c['site']['id'];
+        $in = Req::body();
+        $id = trim((string) ($in['id'] ?? ''));
+        $name = trim((string) ($in['name'] ?? ''));
+        $css = (string) ($in['css'] ?? '');
+
+        try {
+            if ($id === '') {
+                $tpl = Templates::create($sid, $name === '' ? '新模板' : $name, self::templateTokens($in, Templates::defaults()), $css);
+                self::go((string) $c['site']['slug'], '/templates/' . rawurlencode((string) $tpl['id']), '模板已创建');
+                return;
+            }
+            $cur = Templates::find($sid, $id);
+            if (!$cur) {
+                self::go((string) $c['site']['slug'], '/templates', '', '模板不存在');
+                return;
+            }
+            Templates::update($sid, $id, [
+                'name' => $name,
+                'tokens' => self::templateTokens($in, $cur['tokens']),
+                'css' => $css,
+            ]);
+        } catch (HttpError $e) {
+            self::go((string) $c['site']['slug'], '/templates', '', $e->getMessage());
+            return;
+        }
+        self::go((string) $c['site']['slug'], '/templates/' . rawurlencode($id), '模板已保存');
+    }
+
+    public static function templateApply(array $args): void
+    {
+        $c = self::ctx((string) $args['site'], 'templates');
+        Auth::assertCsrf();
+        $in = Req::body();
+        $id = trim((string) ($in['id'] ?? ''));
+        try {
+            Templates::apply((string) $c['site']['id'], $id);
+        } catch (HttpError $e) {
+            self::go((string) $c['site']['slug'], '/templates', '', $e->getMessage());
+            return;
+        }
+        self::go((string) $c['site']['slug'], '/templates', '已启用该模板');
+    }
+
+    public static function templateDelete(array $args): void
+    {
+        $c = self::ctx((string) $args['site'], 'templates');
+        Auth::assertCsrf();
+        $sid = (string) $c['site']['id'];
+        $in = Req::body();
+        try {
+            Templates::remove($sid, (string) ($in['id'] ?? ''));
+        } catch (HttpError $e) {
+            self::go((string) $c['site']['slug'], '/templates', '', $e->getMessage());
+            return;
+        }
+        $active = Templates::active($sid);
+        if ((string) $active['key'] === 'default') {
+            Settings::set($sid, Templates::ACTIVE_KEY, '');
+        }
+        self::go((string) $c['site']['slug'], '/templates', '模板已删除');
+    }
+
+    /**
+     * 实时预览：把表单里未保存的 tokens 直接套到前台模板上渲染，供 iframe 使用。
+     * GET /admin/s/{site}/templates/preview?id=xxx&tokens[accent]=%23ff0000&css=...
+     */
+    public static function templatePreview(array $args): void
+    {
+        $c = self::ctx((string) $args['site'], 'templates');
+        $sid = (string) $c['site']['id'];
+        $q = $_GET;
+        $id = (string) ($q['id'] ?? '');
+        $base = $id !== '' ? (Templates::find($sid, $id) ?? Templates::active($sid)) : Templates::active($sid);
+        $tokens = self::templateTokens(['tokens' => $q['tokens'] ?? []], $base['tokens'] ?? Templates::defaults());
+        $css = array_key_exists('css', $q) ? (string) $q['css'] : (string) ($base['css'] ?? '');
+        $path = (string) ($q['path'] ?? '/');
+        if (!str_starts_with($path, '/')) {
+            $path = '/';
+        }
+
+        $out = PublicSite::build($c['site'], $path, [
+            'id' => (string) ($base['id'] ?? ''),
+            'key' => (string) ($base['key'] ?? 'preview'),
+            'name' => (string) ($base['name'] ?? '预览'),
+            'tokens' => $tokens,
+            'css' => $css,
+        ]);
+        Res::html($out['html'], 200);
     }
 }

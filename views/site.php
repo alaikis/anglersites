@@ -3,6 +3,11 @@
 /** @var array $seo */ /** @var array $menu */
 $seo = $seo ?? [];
 $menu = $menu ?? [];
+$theme = $theme ?? ['tokens' => Templates::defaults()];
+$theme_css = $theme_css ?? '';
+$tokens = $theme['tokens'] ?? Templates::defaults();
+$heroTitle = (string) ($tokens['hero_title'] ?? '');
+$footerText = (string) ($tokens['footer_text'] ?? '');
 ?>
 <!doctype html>
 <html lang="<?= Str::h((string) ($seo['locale'] ?? 'zh-CN')) ?>">
@@ -20,6 +25,9 @@ $menu = $menu ?? [];
 <meta property="og:title" content="<?= Str::h((string) ($seo['title'] ?? $site['name'])) ?>">
 <meta property="og:type" content="<?= $view === 'post' ? 'article' : 'website' ?>">
 <link rel="stylesheet" href="/assets/app.css">
+<?php if ($theme_css !== ''): ?>
+<style id="theme-css"><?= $theme_css /* 已由 Templates::css 净化 */ ?></style>
+<?php endif; ?>
 </head>
 <body>
 <header class="site-header">
@@ -49,6 +57,9 @@ $menu = $menu ?? [];
   </article>
 
 <?php else: ?>
+  <?php if ($heroTitle !== ''): ?>
+    <div class="site-hero"><h1><?= Str::h($heroTitle) ?></h1></div>
+  <?php endif; ?>
   <?php if (!$posts): ?>
     <div class="empty">
       <h3><?= Str::h((string) $site['name']) ?></h3>
@@ -75,7 +86,7 @@ $menu = $menu ?? [];
 </main>
 
 <footer style="border-top:1px solid var(--c-border);margin-top:var(--s7);padding:var(--s5) 0;text-align:center;font-size:12.5px;color:var(--c-muted)">
-  <?= Str::h((string) $site['name']) ?> · 由 渔夫建站 驱动
+  <?php if ($footerText !== ''): ?><?= Str::h($footerText) ?><?php else: ?><?= Str::h((string) $site['name']) ?> · 由 渔夫建站 驱动<?php endif; ?>
 </footer>
 </body>
 </html>
