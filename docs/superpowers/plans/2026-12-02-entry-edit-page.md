@@ -1,3 +1,7 @@
+---
+archived-with: 2026-12-02-entry-edit-page
+status: final
+---
 # 内容条目独立编辑页 实施计划
 
 change: entry-edit-page

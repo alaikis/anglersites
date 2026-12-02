@@ -2,6 +2,8 @@
 impetus_change: entry-edit-page
 role: technical-design
 canonical_spec: openspec
+archived-with: 2026-12-02-entry-edit-page
+status: final
 ---
 
 # 内容编辑独立页 Design Doc
