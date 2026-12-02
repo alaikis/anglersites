@@ -169,43 +169,105 @@ if ($free !== false && $free < $need) {
     );
 }
 
-/* ---------- 4. 用 VACUUM INTO 生成一致性快照 ---------- */
+/* ---------- 4. 生成一致性快照（VACUUM INTO，必要时回退物理复制） ---------- */
 $startedAt = microtime(true);
-$tmp = $outDir . DIRECTORY_SEPARATOR . '.snapshot-' . bin2hex(random_bytes(6)) . '.sqlite';
+$tmp = '';
+$bytes = 0;
 $verification = '';
+$tableCount = 0;
 
-try {
-    Db::init($dbPath);
-    $quoted = str_replace("'", "''", $tmp);
-    Db::pdo()->exec("VACUUM INTO '" . $quoted . "'");
-} catch (Throwable $e) {
-    if (is_file($tmp)) {
-        @unlink($tmp);
+/** 清理快照临时文件及其日志/共享内存残留 */
+$dropSnapshot = static function (string $path): void {
+    foreach ([$path, $path . '-journal', $path . '-wal', $path . '-shm'] as $f) {
+        if ($f !== '' && is_file($f)) {
+            @unlink($f);
+        }
     }
-    backup_fail('SNAPSHOT_FAILED', '生成快照失败：' . $e->getMessage(), 1, $asJson);
-}
+};
 
-/* ---------- 5. 备份文件可用性校验（quick_check + 表数量） ---------- */
-try {
-    $snap = new PDO('sqlite:' . $tmp, null, null, [
-        PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
-        PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,
-    ]);
-    $verification = strtolower((string) $snap->query('PRAGMA quick_check')->fetchColumn());
-    $tableCount = (int) $snap->query("SELECT COUNT(*) FROM sqlite_master WHERE type = 'table'")->fetchColumn();
-    $snap = null;
-    if ($verification !== 'ok' || $tableCount < 1) {
-        @unlink($tmp);
+/**
+ * 清掉快照残留的热日志。
+ * Windows 下 SQLite 收尾时删除目标 -journal 可能因文件被占用而失败，
+ * 残留的热日志会让快照在校验时被回滚成空库（quick_check=ok，table=0）。
+ */
+$dropHotJournal = static function (string $path): void {
+    $journal = $path . '-journal';
+    for ($i = 0; $i < 8 && is_file($journal); $i++) {
+        @unlink($journal);
+        clearstatcache(true, $journal);
+        if (is_file($journal)) {
+            usleep(30000);
+        }
+    }
+};
+
+/**
+ * 生成快照。strategy=vacuum 走 VACUUM INTO；strategy=copy 先把 WAL 合并回主库再物理复制。
+ * 后者作为兜底，保证在 VACUUM 目标文件被占用、日志残留的环境里仍能产出可用备份。
+ */
+$makeSnapshot = static function (string $target, string $strategy) use ($dbPath, $dropHotJournal): void {
+    Db::init($dbPath);
+    if ($strategy === 'copy') {
+        Db::pdo()->exec('PRAGMA wal_checkpoint(TRUNCATE)');
+        clearstatcache(true, $dbPath);
+        $wal = $dbPath . '-wal';
+        if (is_file($wal) && (int) @filesize($wal) > 0) {
+            throw new RuntimeException('WAL 未能合并回主库，跳过物理复制');
+        }
+        if (!@copy($dbPath, $target)) {
+            throw new RuntimeException('物理复制主库失败：' . $dbPath);
+        }
+        return;
+    }
+    $quoted = str_replace("'", "''", $target);
+    Db::pdo()->exec("VACUUM INTO '" . $quoted . "'");
+    $dropHotJournal($target);
+    clearstatcache(true, $target);
+};
+
+/* 依次尝试：VACUUM INTO 两次，仍不可用则回退到 checkpoint + 物理复制 */
+$strategies = ['vacuum', 'vacuum', 'copy'];
+$total = count($strategies);
+foreach ($strategies as $idx => $strategy) {
+    $tmp = $outDir . DIRECTORY_SEPARATOR . '.snapshot-' . bin2hex(random_bytes(6)) . '.sqlite';
+    $buildError = '';
+    try {
+        $makeSnapshot($tmp, $strategy);
+    } catch (Throwable $e) {
+        $dropSnapshot($tmp);
+        $buildError = $e->getMessage();
+    }
+
+    if ($buildError === '') {
+        /* ---------- 5. 备份文件可用性校验（quick_check + 表数量） ---------- */
+        try {
+            $snap = new PDO('sqlite:' . $tmp, null, null, [
+                PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
+                PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,
+            ]);
+            $verification = strtolower((string) $snap->query('PRAGMA quick_check')->fetchColumn());
+            $tableCount = (int) $snap->query("SELECT COUNT(*) FROM sqlite_master WHERE type = 'table'")->fetchColumn();
+            $snap = null;
+        } catch (Throwable $e) {
+            $verification = 'error';
+            $tableCount = 0;
+            $buildError = $e->getMessage();
+        }
+        if ($verification === 'ok' && $tableCount >= 1) {
+            break;
+        }
+    }
+
+    $dropSnapshot($tmp);
+    if (count($strategies) > 0 && $idx === $total - 1) {
         backup_fail(
             'VERIFY_FAILED',
-            '备份文件校验未通过（quick_check=' . ($verification ?: 'empty') . '，table=' . $tableCount . '）',
+            '备份文件校验未通过（' . $strategy . '：quick_check=' . ($verification ?: 'empty')
+                . '，table=' . $tableCount . ($buildError !== '' ? '，错误=' . $buildError : '') . '）',
             3,
             $asJson
         );
     }
-} catch (Throwable $e) {
-    @unlink($tmp);
-    backup_fail('VERIFY_FAILED', '备份文件校验失败：' . $e->getMessage(), 3, $asJson);
 }
 
 $bytes = (int) @filesize($tmp);

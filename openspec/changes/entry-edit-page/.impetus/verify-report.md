@@ -61,8 +61,37 @@
 | --- | --- | --- |
 | 抽屉入口仍保留 | 列表页保留「快速新建 / 预览」抽屉，行为为片段模式 | 设计内保留，主路径已切换整页 |
 | 外部样式兼容 | 两栏布局在 <1100px 回退单栏 | 已在 CSS 处理，未做多浏览器矩阵测试 |
-| 演示站发布 | `sites.elstella.net` 尚未发布本次变更 | 待分支处理后走 Jenkins 发布并探活 |
+| 演示站发布 | `sites.elstella.net` 已通过 Jenkins job `sites_elstella_net` 发布并探活 | 已完成，见第六章 |
 
-## 六、结论
+## 六、发布验证（sites.elstella.net）
+
+发布链路：Jenkins job `sites_elstella_net` → SCM `git@github.com:alaikis/anglersites.git`(*/main) → ansible `consumer` → `/www/wwwroot/sites.elstella.net/app`。全部发布均在目标机先整目录备份到 `/www/backup`，同步排除 `.env` / `data/` / `backups/`。
+
+| 项 | 结果 |
+| --- | --- |
+| 构建 #1（`658bb29`） | SUCCESS，但公网拿到旧 `app.css`（Cloudflare `cf-cache-status: HIT`、`max-age=43200`、`Age=10441`） |
+| 构建 #2（`8acce1b` 缓存修复） | SUCCESS，`/assets/app.css?v=<filemtime>` 返回 `cf-cache-status: MISS`，含 9 处 `.entry-edit` |
+| 构建 #3（`f78734f` 脚本修正） | SUCCESS，`语法错误数=0`，`nginx -t successful`，公网探活 `/ /login /register /healthz /assets/app.css` 均 200 |
+
+发布过程中发现并修复的两个链路缺陷：
+
+1. **静态资源被 CDN 长缓存钉住**：`app.css` / `admin.js` 硬编码 `/assets/app.css`，Cloudflare 边缘缓存 12 小时，导致发版后公网仍是旧样式。已在 `app/Support.php` 的 `Str` 类新增 `Str::asset()`（按 `filemtime` 生成 `?v=`），并替换 `views/admin_shell.php`、`views/auth.php`、`views/error.php`、`views/landing.php`、`views/onboarding.php`、`views/site.php` 及 `app/Controllers/Mcp.php` 中的引用。
+2. **远端 `php -l` 全量误报**：目标机 `php-cli.ini` 同时加载 Xdebug 3.2 + ionCube + OPcache，`php -l` 直接 segfault（rc=139），脚本报「语法错误数=38」。已在 `deploy/remote-post-deploy.sh` 改为 `php -d opcache.enable_cli=0 -d xdebug.mode=off -l`，现为 0。
+3. **Jenkins 主机到公网 443 出站被阻断**：原第 6 段公网探活从 Jenkins 机发起恒为 `000`。已改为在目标机执行（目标机出站正常，返回 200）。
+
+线上一致性核对（目标机 md5，本地按 LF 归一后逐一比对一致）：
+
+| 文件 | 结果 |
+| --- | --- |
+| `app/Controllers/Admin.php` | 一致（43730fc7…） |
+| `views/pages/entry_edit.php` | 一致（f6f055a8…） |
+| `views/pages/entries.php` | 一致（718259d5…） |
+| `views/partial/entry_form.php` | 一致（ccca67b6…） |
+| `app/Support.php` | 一致（e9b6f1e3…） |
+| `views/admin_shell.php` | 一致（9f356cb2…） |
+
+线上库现状（`data/app.sqlite`）：`users=2 sites=2 collections=4 entries=0`。匿名访问 `/admin` 返回 303 跳登录，符合预期。
+
+## 七、结论
 
 功能实现与规格一致，专项与基线测试全绿，无阻塞缺陷。**建议 verify_result = pass**，进入分支处理与归档。
