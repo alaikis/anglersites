@@ -363,4 +363,63 @@ final class SiteContext
         }
         return $out;
     }
+
+    /**
+     * 是否本站自身域名（主域名 / 本地开发地址）。
+     * 未绑定任何站点的第三方域名不在此列：那类请求一律给产品落地页，
+     * 不能因为访客手里恰好带着登录 cookie 就把他弹到 /admin。
+     */
+    public static function isSystemHost(string $host): bool
+    {
+        $host = self::bareHost($host);
+        if ($host === '') {
+            return false;
+        }
+        foreach (self::systemHosts() as $one) {
+            if ($host === $one || str_ends_with($host, '.' . $one)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** 归一化主机名：小写、去端口、去尾部点；非法返回空串 */
+    private static function bareHost(string $host): string
+    {
+        $host = strtolower(trim($host));
+        if ($host === '') {
+            return '';
+        }
+        if (preg_match('/^\[([0-9a-f:.]+)\](?::\d+)?$/', $host, $m)) {
+            $host = $m[1];
+        } elseif (str_contains($host, ':')) {
+            $host = (string) strtok($host, ':');
+        }
+        $host = rtrim($host, '.');
+        if (filter_var($host, FILTER_VALIDATE_IP)) {
+            return $host;
+        }
+        return filter_var($host, FILTER_VALIDATE_DOMAIN, FILTER_FLAG_HOSTNAME) ? $host : '';
+    }
+
+    /** 本站域名候选：APP_URL 的 host 与 SITE_BASE_DOMAIN */
+    private static function systemHosts(): array
+    {
+        $out = [];
+        $appUrl = (string) (Env::get('APP_URL') ?? '');
+        if ($appUrl !== '') {
+            $h = self::bareHost((string) parse_url($appUrl, PHP_URL_HOST));
+            if ($h !== '') {
+                $out[] = $h;
+            }
+        }
+        $base = (string) (Env::get('SITE_BASE_DOMAIN') ?? '');
+        if ($base !== '') {
+            $h = self::bareHost($base);
+            if ($h !== '') {
+                $out[] = $h;
+            }
+        }
+        return array_values(array_unique($out));
+    }
 }

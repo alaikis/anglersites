@@ -24,6 +24,7 @@ require $root . '/app/Controllers/Admin.php';
 require $root . '/app/Controllers/Api.php';
 require $root . '/app/Controllers/AuthPages.php';
 require $root . '/app/Controllers/PublicSite.php';
+require $root . '/app/Controllers/Landing.php';
 
 if (!defined('APP_ROOT')) {
     define('APP_ROOT', $root);
@@ -178,12 +179,16 @@ if (!$isReserved) {
         PublicSite::render($site, $path);
     }
     if ($path === '/') {
-        // 本域名只提供用户中心，不设官网落地页：根路径直接进控制台
-        http_response_code(302);
-        Res::securityHeaders();
-        Res::header('Cache-Control', 'no-store');
-        Res::header('Location', Auth::user() ? '/admin' : '/login');
-        exit;
+        // 主域名根路径：已登录直接进控制台（保持老习惯）；其余访客看产品落地页。
+        // 未绑定本站的域名一律给落地页 —— 访客带着别处的登录 cookie 也不该被弹到 /admin。
+        if (SiteContext::isSystemHost($host) && Auth::user()) {
+            http_response_code(302);
+            Res::securityHeaders();
+            Res::header('Cache-Control', 'no-store');
+            Res::header('Location', '/admin');
+            exit;
+        }
+        Landing::show();
     }
 }
 

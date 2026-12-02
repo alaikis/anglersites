@@ -146,3 +146,32 @@ tr:hover td{background:#fcfcfd}
 
 .brand-logo{width:26px;height:26px;border-radius:8px;display:block;flex:0 0 26px;object-fit:contain}
 .brand-mark{display:none}
+
+
+/* ---------- 落地页（主域名根路径 / 未绑定域名回落） ---------- */
+.landing{background:linear-gradient(160deg,#f0f6f4,#f7f8f9 58%)}
+.landing-wrap{width:min(880px,92vw);margin:0 auto}
+.landing-head{background:var(--c-surface);border-bottom:1px solid var(--c-border)}
+.landing-bar{display:flex;align-items:center;justify-content:space-between;padding:var(--s4) 0}
+.landing-main{padding:var(--s7) 0 var(--s6)}
+.landing-hero{margin-bottom:var(--s7)}
+.landing-hero h1{font-size:28px;line-height:1.3;letter-spacing:-.02em;margin-bottom:var(--s4)}
+.landing-hero .lede{font-size:15px;line-height:1.75;margin:0 0 var(--s3)}
+.landing-actions{margin-top:var(--s5);gap:var(--s3);flex-wrap:wrap}
+.landing-actions .btn{padding:9px 18px}
+.landing-grid{display:grid;grid-template-columns:1fr 1fr;gap:var(--s4);margin-bottom:var(--s5)}
+.landing-grid h3{margin-bottom:var(--s2)}
+.landing-grid p{margin:0;font-size:13.5px;line-height:1.7}
+.landing-about{margin-bottom:var(--s5)}
+.landing-about h2{margin-bottom:var(--s4)}
+.landing-list{margin:0;padding-left:var(--s5);font-size:13.5px;line-height:1.9;color:var(--c-muted)}
+.landing-list b{color:var(--c-text);font-weight:600}
+.landing-cta{background:var(--c-primary-soft);border:1px solid var(--c-border);border-radius:var(--r-lg);padding:var(--s5)}
+.landing-cta h2{margin-bottom:var(--s2)}
+.landing-cta p{margin:0;font-size:13.5px}
+.landing-cta .landing-actions{margin-top:var(--s4)}
+.landing-foot{padding:var(--s5) 0 var(--s6);color:var(--c-muted);font-size:12.5px;text-align:center}
+@media (max-width:720px){
+  .landing-hero h1{font-size:23px}
+  .landing-grid{grid-template-columns:1fr}
+}
