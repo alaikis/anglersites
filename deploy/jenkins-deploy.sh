@@ -36,11 +36,8 @@ ansible consumer -m copy -a "src=${WORKSPACE:-$(pwd)}/deploy/remote-post-deploy.
 echo "== 5. 远端收尾：迁移 / 权限 / 语法 / nginx / 探活 =="
 ansible consumer -m shell -a "ROOT=${ROOT} DOMAIN=${DOMAIN} bash /tmp/remote-post-deploy.sh"
 
-echo "== 6. 公网探活 =="
-for u in / /login /register /healthz /assets/app.css; do
-  code=$(curl -s -o /dev/null -w '%{http_code}' "https://${DOMAIN}${u}")
-  echo "  https://${DOMAIN}${u} -> ${code}"
-done
+echo "== 6. 公网探活（在目标机执行：Jenkins 主机出口到公网 443 被阻断） =="
+ansible consumer -m shell -a "for u in / /login /register /healthz /assets/app.css; do code=\$(curl -s -m 10 -o /dev/null -w '%{http_code}' https://${DOMAIN}\$u); echo \"  https://${DOMAIN}\$u -> \$code\"; done"
 
 echo "== 7. 线上版本 =="
 ansible consumer -m shell -a "cat ${ROOT}/VERSION 2>/dev/null; ls -1 ${ROOT} | head -20"

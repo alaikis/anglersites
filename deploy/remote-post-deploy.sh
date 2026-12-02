@@ -34,11 +34,17 @@ fi
 echo "[remote] 权限 OK"
 
 echo "[remote] == PHP 语法自检 =="
+# 注意：该机 php-cli.ini 加载了 Xdebug + ionCube，直接 php -l 会 segfault（rc=139）造成全量误报。
+# 关闭 CLI 侧 opcache 与 xdebug 后再 lint，结果才可信。
+PHP_LINT="php -d opcache.enable_cli=0 -d xdebug.mode=off -l"
 BAD=0
 while IFS= read -r f; do
-  php -l "$f" >/dev/null 2>&1 || { echo "[remote] 语法错误: $f"; BAD=$((BAD+1)); }
+  out=$($PHP_LINT "$f" 2>&1) || { rc=$?; echo "[remote] 语法错误($rc): $f"; echo "[remote]   $(echo "$out" | tail -1)"; BAD=$((BAD+1)); }
 done < <(find "$ROOT/app" "$ROOT/public" "$ROOT/views" -name '*.php' 2>/dev/null)
 echo "[remote] 语法错误数=$BAD"
+if [ "$BAD" -ne 0 ]; then
+  echo "[remote] 警告：存在语法错误，服务可能异常，请回滚备份"
+fi
 
 echo "[remote] == nginx 配置校验 =="
 nginx -t 2>&1 | grep -Ei 'emerg|successful|failed' || true
