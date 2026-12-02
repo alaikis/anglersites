@@ -1,0 +1,4 @@
+# 渔夫建站 · Impetus 项目级构建/验证命令
+# 由 Impetus guard 在 build / verify 阶段读取
+build_command: find app views public bin tests -name '*.php' -print0 | xargs -0 -n1 php -l > /dev/null && echo BUILD_OK
+verify_command: bash scripts/verify.sh 8100
