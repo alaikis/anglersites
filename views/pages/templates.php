@@ -5,6 +5,7 @@
     <p class="muted" style="margin:6px 0 0">调颜色、字号、宽窄、页头页脚，右侧即时预览。模板只改外观，不动内容数据。</p>
   </div>
   <div class="row" style="gap:var(--s3)">
+    <a class="btn" href="/admin/s/<?= Str::h($site['slug']) ?>/templates/tags">标签分身</a>
     <a class="btn" href="/admin/s/<?= Str::h($site['slug']) ?>/templates/new">＋ 新建模板</a>
   </div>
 </div>
@@ -16,7 +17,8 @@
       <div style="font-size:16px;font-weight:600;margin-top:4px"><?= Str::h($activeName !== '' ? $activeName : '内置默认') ?></div>
     </div>
     <div class="muted" style="font-size:12.5px;max-width:420px;line-height:1.7">
-      内置默认随时可用。启用别的模板后，前台立刻换外观；删掉模板会自动回到内置默认。
+      内置默认随时可用。启用别的模板后，前台立刻换外观；删掉模板会自动回到内置默认。<br>
+      模板里写了「页面骨架」的会接管页面主体；标签分身当前 <strong><?= (int) ($tagCount ?? 0) ?></strong> 条，按条件只改某一个标签。
     </div>
   </div>
 </div>
@@ -43,6 +45,12 @@
         </div>
         <div class="muted" style="font-size:12px;margin-top:4px">
           key: <?= Str::h((string) $t['key']) ?> · 圆角 <?= (int) ($tk['radius'] ?? 12) ?>px · 宽 <?= (int) ($tk['width'] ?? 880) ?>px
+        </div>
+        <div class="row" style="gap:6px;margin-top:8px;flex-wrap:wrap">
+          <span class="badge">仅外观</span>
+          <?php if ((string) ($t['body'] ?? '') !== ''): ?>
+            <span class="badge badge-success"><span class="dot"></span>含页面骨架</span>
+          <?php endif; ?>
         </div>
         <div class="row" style="gap:8px;margin-top:14px;flex-wrap:wrap">
           <a class="btn btn-sm" href="/admin/s/<?= Str::h($site['slug']) ?>/templates/<?= Str::h((string) $t['id']) ?>">编辑</a>

@@ -163,10 +163,13 @@ final class Render
     }
 
     /** HTML 白名单净化：只留结构标签，剥离脚本、事件属性与 javascript: 链接 */
-    public static function sanitizeHtml(string $html): string
+    public static function sanitizeHtml(string $html, bool $loose = false): string
     {
-        $allow = ['p', 'h2', 'h3', 'h4', 'ul', 'ol', 'li', 'blockquote', 'strong', 'b', 'em', 'i',
-            'a', 'img', 'figure', 'figcaption', 'br', 'hr', 'code', 'pre'];
+        $allow = ['p', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'ul', 'ol', 'li', 'blockquote', 'strong', 'b', 'em', 'i',
+            'a', 'img', 'figure', 'figcaption', 'br', 'hr', 'code', 'pre',
+            // 模板源（template-tags）需要的骨架标签：只有结构语义，没有脚本能力
+            'section', 'div', 'span', 'header', 'footer', 'main', 'nav', 'aside', 'article',
+            'table', 'thead', 'tbody', 'tfoot', 'tr', 'th', 'td', 'caption', 'dl', 'dt', 'dd', 'small'];
         $html = preg_replace('#<(script|style|iframe|object|embed|form)\b[^>]*>.*?</\1>#is', '', $html) ?? $html;
         $html = preg_replace('#<(script|style|iframe|object|embed|form)\b[^>]*/?>#i', '', $html) ?? $html;
         $html = preg_replace('#\son[a-z]+\s*=\s*("[^"]*"|\'[^\']*\'|[^\s>]+)#i', '', $html) ?? '';
@@ -181,6 +184,12 @@ final class Render
                 return in_array($tag, ['br', 'hr', 'img'], true) ? '' : '</' . $tag . '>';
             }
             $attrs = '';
+            // 结构标签得有 class/id/title 才排得出版；style 属性不放开，模板样式统一写模板的 css 字段
+            foreach (['class', 'id', 'title'] as $attrName) {
+                if (preg_match('#\b' . $attrName . '\s*=\s*"([^"]*)"#i', $m[2], $av)) {
+                    $attrs .= ' ' . $attrName . '="' . Str::h($av[1]) . '"';
+                }
+            }
             if ($tag === 'a' && preg_match('#href\s*=\s*"([^"]*)"#i', $m[2], $h)) {
                 $attrs .= ' href="' . Str::h($h[1]) . '"';
             }
@@ -190,7 +199,10 @@ final class Render
                     $src = $s[1];
                 }
                 // 站内媒体只允许走 /media/{id} 代理，杜绝直连对象存储
-                if ($src !== '' && !preg_match('#^/media/[A-Za-z0-9]{6,40}$#', $src)) {
+                // 严格模式只认 /media/{id} 代理；模板源（loose）额外放行 https 图片，别的协议一律丢弃
+                $srcOk = preg_match('#^/media/[A-Za-z0-9]{6,40}$#', $src) === 1
+                    || ($loose && preg_match('#^https://#i', $src) === 1);
+                if ($src !== '' && !$srcOk) {
                     return '';
                 }
                 $attrs .= ' src="' . Str::h($src) . '"';

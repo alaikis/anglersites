@@ -171,6 +171,21 @@ final class PublicSite
         $theme = $template ?? Templates::active($siteId);
         $themeCss = Templates::css($theme['tokens'] ?? [], (string) ($theme['css'] ?? ''));
 
+        // 分身的合并顺序是固定的：entry → block → tag。
+        // entry / block 上面已经合进 $entry 了；tag 分身在这里展开标签时现场解析，互不打架。
+        $themeBody = '';
+        $bodySource = trim((string) ($theme['body'] ?? ''));
+        if ($bodySource !== '') {
+            $themeBody = TemplateTags::renderBody(
+                $bodySource,
+                $site,
+                self::context($settings, $template !== null),
+                $entry,
+                null,
+                $theme['tokens'] ?? []
+            );
+        }
+
         $html = Views::render('site', [
             'site' => $site,
             'view' => $view,
@@ -180,6 +195,7 @@ final class PublicSite
             'menu' => $menu,
             'theme' => $theme,
             'theme_css' => $themeCss,
+            'theme_body' => $themeBody,
         ]);
 
         return ['status' => 200, 'html' => $html];
@@ -262,6 +278,34 @@ final class PublicSite
                 'status' => 404,
                 'html' => '<!doctype html><meta charset="utf-8"><title>404</title>'
                     . '<h1>404</h1><p>这个分类不存在或还没公开。</p>',
+            ];
+        }
+
+        // 归档页也吃自定义模板：模板源有 body 就整块用它，term 上下文让 [[field:title]] 落在分类名上
+        $theme = Templates::active($siteId);
+        $bodySource = trim((string) ($theme['body'] ?? ''));
+        if ($bodySource !== '') {
+            $inner = TemplateTags::renderBody(
+                $bodySource,
+                $site,
+                self::context([], false),
+                null,
+                $term,
+                $theme['tokens'] ?? []
+            );
+            $siteName = Str::h((string) ($site['name'] ?? ''));
+            $termName = Str::h((string) $term['name']);
+            $desc = (string) ($term['description'] ?? '');
+            return [
+                'status' => 200,
+                'html' => '<!doctype html><html lang="zh"><head><meta charset="utf-8">'
+                    . '<meta name="viewport" content="width=device-width,initial-scale=1">'
+                    . '<title>' . $termName . ($siteName !== '' ? ' · ' . $siteName : '') . '</title>'
+                    . '<meta name="description" content="' . Str::h($desc !== '' ? $desc : $termName) . '">'
+                    . '<link rel="canonical" href="/t/' . rawurlencode(Taxonomy::taxonomy($tax)) . '/' . rawurlencode((string) $term['slug']) . '">'
+                    . '<style id="theme-css">' . Templates::css($theme['tokens'] ?? [], (string) ($theme['css'] ?? '')) . '</style>'
+                    . '<style>body{margin:0;font:16px/1.7 -apple-system,Segoe UI,Helvetica,Arial,sans-serif}.site-body{max-width:760px;margin:40px auto;padding:0 24px}</style>'
+                    . '</head><body><main class="site-body">' . $inner . '</main></body></html>',
             ];
         }
         $entries = Taxonomy::entriesOf($siteId, (string) $term['id'], 50, 0);

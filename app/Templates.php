@@ -26,6 +26,12 @@ final class Templates
 
     public const ACTIVE_KEY = 'template.active';
 
+    /** 模板源格式（目前只有 html，留着给以后 markdown / 纯文本用） */
+    public const FORMAT = 'html';
+
+    /** 模板源体积上限（字符）：跟设计文档的 200KB 对齐 */
+    public const MAX_BODY = 204800;
+
     public static function defaults(): array
     {
         $out = [];
@@ -83,7 +89,7 @@ final class Templates
         return $row ? self::decorate($row) : null;
     }
 
-    public static function create(string $siteId, string $name, array $tokens, string $css = ''): array
+    public static function create(string $siteId, string $name, array $tokens, string $css = '', string $body = ''): array
     {
         $name = trim($name) === '' ? '未命名模板' : trim($name);
         $key = self::uniqueKey($siteId, $name);
@@ -97,6 +103,8 @@ final class Templates
             'name' => mb_substr($name, 0, 60),
             'tokens_json' => json_encode($clean, JSON_UNESCAPED_UNICODE),
             'css' => self::guardCss($css),
+            'body' => self::cleanBody($body),
+            'format' => self::FORMAT,
             'created_at' => $now,
             'updated_at' => $now,
         ]);
@@ -119,6 +127,12 @@ final class Templates
         }
         if (array_key_exists('css', $patch)) {
             $set['css'] = self::guardCss((string) $patch['css']);
+        }
+        if (array_key_exists('body', $patch)) {
+            $set['body'] = self::cleanBody((string) $patch['body']);
+        }
+        if (isset($patch['format']) && is_string($patch['format']) && $patch['format'] !== '') {
+            $set['format'] = self::FORMAT;
         }
         if (!$set) {
             return $cur;
@@ -172,6 +186,8 @@ final class Templates
             'name' => '内置默认',
             'tokens' => self::defaults(),
             'css' => '',
+            'body' => '',
+            'format' => self::FORMAT,
             'builtin' => true,
         ];
     }
@@ -180,8 +196,28 @@ final class Templates
     {
         $tokens = json_decode((string) ($row['tokens_json'] ?? '{}'), true);
         $row['tokens'] = self::sanitize(is_array($tokens) ? $tokens : []);
+        $row['body'] = (string) ($row['body'] ?? '');
+        $row['format'] = (string) ($row['format'] ?? '') !== '' ? (string) $row['format'] : self::FORMAT;
         $row['builtin'] = false;
         return $row;
+    }
+
+    /**
+     * 模板源净化：先按体积截断，再过正文白名单。
+     * 模板源是给"页面骨架"用的，所以这里比条目正文放得宽一点（Render 里已补 section/div 等），
+     * 但脚本、iframe、事件属性一样进不来。
+     */
+    public static function cleanBody(string $body): string
+    {
+        $body = str_replace(["\r\n", "\r"], "\n", $body);
+        if (mb_strlen($body) > self::MAX_BODY) {
+            $body = mb_substr($body, 0, self::MAX_BODY);
+        }
+        $body = trim($body);
+        if ($body === '') {
+            return '';
+        }
+        return Render::sanitizeHtml($body, true);
     }
 
     /** 由 token 生成前台 CSS；custom 为模板作者手写的补充样式（已净化） */

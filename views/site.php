@@ -42,7 +42,9 @@ $footerText = (string) ($tokens['footer_text'] ?? '');
 </header>
 
 <main class="site-body">
-<?php if ($view === 'post' && $entry): ?>
+<?php if (($theme_body ?? '') !== ''): ?>
+<?= $theme_body ?>
+<?php elseif ($view === 'post' && $entry): ?>
   <article>
     <div class="post-meta"><?= Views::time((string) ($entry['published_at'] ?? $entry['updated_at'])) ?></div>
     <h1 class="article-title"><?= Str::h((string) ($entry['data']['title'] ?? $entry['slug'] ?? '')) ?></h1>

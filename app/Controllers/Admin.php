@@ -810,11 +810,16 @@ final class Admin
         $c = self::ctx((string) $args['site'], 'templates');
         $sid = (string) $c['site']['id'];
         $active = Templates::active($sid);
+        $tagRow = Db::one(
+            "SELECT COUNT(*) AS n FROM variants WHERE site_id = ? AND target = 'tag' AND status = 'active' AND deleted_at IS NULL",
+            [$sid]
+        );
         Res::html(Views::admin('templates', [
             'site' => $c['site'],
             'templates' => Templates::all($sid),
             'activeKey' => (string) $active['key'],
             'activeName' => (string) $active['name'],
+            'tagCount' => (int) ($tagRow['n'] ?? 0),
         ], $c, '模板'));
     }
 
@@ -868,10 +873,11 @@ final class Admin
         $id = trim((string) ($in['id'] ?? ''));
         $name = trim((string) ($in['name'] ?? ''));
         $css = (string) ($in['css'] ?? '');
+        $body = (string) ($in['body'] ?? '');
 
         try {
             if ($id === '') {
-                $tpl = Templates::create($sid, $name === '' ? '新模板' : $name, self::templateTokens($in, Templates::defaults()), $css);
+                $tpl = Templates::create($sid, $name === '' ? '新模板' : $name, self::templateTokens($in, Templates::defaults()), $css, $body);
                 self::go((string) $c['site']['slug'], '/templates/' . rawurlencode((string) $tpl['id']), '模板已创建');
                 return;
             }
@@ -884,6 +890,7 @@ final class Admin
                 'name' => $name,
                 'tokens' => self::templateTokens($in, $cur['tokens']),
                 'css' => $css,
+                'body' => $body,
             ]);
         } catch (HttpError $e) {
             self::go((string) $c['site']['slug'], '/templates', '', $e->getMessage());
@@ -926,6 +933,145 @@ final class Admin
         self::go((string) $c['site']['slug'], '/templates', '模板已删除');
     }
 
+    /** 标签分身：给模板里的 [[tag:ref]] 挂条件分流，不挂在某条内容上 */
+    public static function templateTags(array $args): void
+    {
+        $c = self::ctx((string) $args['site'], 'templates');
+        $sid = (string) $c['site']['id'];
+        $mine = [];
+        foreach (Variants::listOf($sid) as $v) {
+            if (!empty($v['deleted_at'])) {
+                continue;
+            }
+            if ((string) ($v['target'] ?? '') === 'tag') {
+                $mine[] = $v;
+            }
+        }
+
+        // 从模板源里扫出已经在用的标签引用，方便直接选
+        // 模板里已经写好的 variant=xxx，直接给个待选清单
+        $refs = [];
+        foreach (Templates::all($sid) as $t) {
+            $body = (string) ($t['body'] ?? '');
+            if ($body === '' || !preg_match_all('/\bvariant=("?)([A-Za-z0-9_.-]+)\1/i', $body, $m)) {
+                continue;
+            }
+            foreach ($m[2] as $ref) {
+                $refs[$ref] = true;
+            }
+        }
+
+        Res::html(Views::admin('template_tags', [
+            'site' => $c['site'],
+            'variants' => $mine,
+            'refs' => array_keys($refs),
+            'back' => '/templates/tags',
+        ], $c, '标签分身 · 模板'));
+    }
+
+    public static function templateTagSave(array $args): void
+    {
+        $c = self::ctx((string) $args['site'], 'templates');
+        Auth::assertCsrf();
+        $sid = (string) $c['site']['id'];
+        $in = Req::body();
+        $back = self::safeBack($in, '/templates/tags');
+        try {
+            $ref = trim((string) ($in['target_ref'] ?? ''));
+            if ($ref === '') {
+                throw new HttpError('要填这个分身作用在哪个标签上（比如 hero）', 422);
+            }
+
+            // 替换内容：attrs 一行一个 k=v，text 换文字，html 整段换掉
+            $payload = [];
+            $attrs = [];
+            foreach (preg_split('/\r?\n/', (string) ($in['attrs_text'] ?? '')) as $line) {
+                $line = trim((string) $line);
+                if ($line === '' || !str_contains($line, '=')) {
+                    continue;
+                }
+                [$k, $v] = explode('=', $line, 2);
+                $k = trim($k);
+                if ($k !== '') {
+                    $attrs[$k] = trim($v);
+                }
+            }
+            if ($attrs !== []) {
+                $payload['attrs'] = $attrs;
+            }
+            $text = trim((string) ($in['text'] ?? ''));
+            if ($text !== '') {
+                $payload['text'] = $text;
+            }
+            $html = trim((string) ($in['html'] ?? ''));
+            if ($html !== '') {
+                $payload['html'] = $html;
+            }
+
+            $conds = ['all' => []];
+            if (is_array($in['cond'] ?? null)) {
+                $conds = Variants::conditionsFromRows((array) $in['cond']);
+            }
+
+            Variants::create($sid, [
+                'entry_id' => null,
+                'target' => 'tag',
+                'target_ref' => $ref,
+                'name' => trim((string) ($in['name'] ?? '')),
+                'priority' => (int) ($in['priority'] ?? 100),
+                'status' => (string) ($in['status'] ?? 'active'),
+                'is_fallback' => !empty($in['is_fallback']) ? 1 : 0,
+                'conditions_json' => json_encode($conds, JSON_UNESCAPED_UNICODE),
+                'payload_json' => json_encode($payload, JSON_UNESCAPED_UNICODE),
+            ]);
+        } catch (HttpError | ConditionsException $e) {
+            self::go((string) $c['site']['slug'], $back, '', $e->getMessage());
+            return;
+        }
+        self::go((string) $c['site']['slug'], $back, '标签分身已创建');
+    }
+
+    public static function templateTagToggle(array $args): void
+    {
+        $c = self::ctx((string) $args['site'], 'templates');
+        Auth::assertCsrf();
+        $sid = (string) $c['site']['id'];
+        $back = self::safeBack(Req::body(), '/templates/tags');
+        $row = Variants::get($sid, (string) $args['id']);
+        if ($row === null || (string) ($row['target'] ?? '') !== 'tag') {
+            self::go((string) $c['site']['slug'], $back, '', '标签分身不存在');
+            return;
+        }
+        $next = (string) $row['status'] === 'active' ? 'paused' : 'active';
+        try {
+            Variants::update($sid, (string) $row['id'], ['status' => $next]);
+        } catch (HttpError | ConditionsException $e) {
+            self::go((string) $c['site']['slug'], $back, '', $e->getMessage());
+            return;
+        }
+        self::go((string) $c['site']['slug'], $back, '标签分身状态已切换');
+    }
+
+    public static function templateTagDelete(array $args): void
+    {
+        $c = self::ctx((string) $args['site'], 'templates');
+        Auth::assertCsrf();
+        $sid = (string) $c['site']['id'];
+        $back = self::safeBack(Req::body(), '/templates/tags');
+        $row = Variants::get($sid, (string) $args['id']);
+        if ($row === null || (string) ($row['target'] ?? '') !== 'tag') {
+            self::go((string) $c['site']['slug'], $back, '', '标签分身不存在');
+            return;
+        }
+        try {
+            Variants::remove($sid, (string) $row['id']);
+        } catch (HttpError $e) {
+            self::go((string) $c['site']['slug'], $back, '', $e->getMessage());
+            return;
+        }
+        self::go((string) $c['site']['slug'], $back, '标签分身已删除');
+    }
+
     /**
      * 实时预览：把表单里未保存的 tokens 直接套到前台模板上渲染，供 iframe 使用。
      * GET /admin/s/{site}/templates/preview?id=xxx&tokens[accent]=%23ff0000&css=...
@@ -939,6 +1085,7 @@ final class Admin
         $base = $id !== '' ? (Templates::find($sid, $id) ?? Templates::active($sid)) : Templates::active($sid);
         $tokens = self::templateTokens(['tokens' => $q['tokens'] ?? []], $base['tokens'] ?? Templates::defaults());
         $css = array_key_exists('css', $q) ? (string) $q['css'] : (string) ($base['css'] ?? '');
+        $body = array_key_exists('body', $q) ? (string) $q['body'] : (string) ($base['body'] ?? '');
         $path = (string) ($q['path'] ?? '/');
         if (!str_starts_with($path, '/')) {
             $path = '/';
@@ -950,6 +1097,7 @@ final class Admin
             'name' => (string) ($base['name'] ?? '预览'),
             'tokens' => $tokens,
             'css' => $css,
+            'body' => $body,
         ]);
         Res::html($out['html'], 200);
     }

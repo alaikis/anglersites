@@ -59,6 +59,8 @@ echo "-- 专项：admin_test（后台动态响应/分类标签/短链路由）--
 php tests/admin_test.php "${BASE}" || FAIL=1
 echo "-- 专项：analytics_test（埋点/PV upsert/UV 去重/机器人隔离）--"
 php tests/analytics_test.php "${BASE}" || FAIL=1
+echo "-- 专项：template_tags_test（模板源 body/标签展开/标签分身/净化）--"
+php tests/template_tags_test.php "${BASE}" || FAIL=1
 echo "-- 基线：e2e --"
 php tests/e2e.php "${BASE}" || FAIL=1
 

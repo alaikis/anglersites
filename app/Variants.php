@@ -76,6 +76,70 @@ final class Variants
         return self::$resolved[$key] = self::resolve($rows, $ctx);
     }
 
+    /**
+     * 标签变体解析（模板标签 [[tag:ref variant=xxx]] 用）。
+     * 作用域：entry_id 为空 = 全站通用的标签覆盖；非空 = 只对那一条的页面生效。
+     * @return array{0:?array,1:string}
+     */
+    public static function forTag(string $siteId, string $ref, array $ctx, ?string $entryId = null): array
+    {
+        $key = $siteId . '|tag|' . ($entryId ?? '-') . '|' . $ref . '|' . self::ctxKey($ctx);
+        if (isset(self::$resolved[$key])) {
+            return self::$resolved[$key];
+        }
+        $sql = 'SELECT * FROM variants WHERE site_id = ? AND deleted_at IS NULL AND target = ? AND target_ref = ?'
+            . ' AND (entry_id IS NULL';
+        $args = [$siteId, 'tag', $ref];
+        if ($entryId !== null) {
+            $sql .= ' OR entry_id = ?';
+            $args[] = $entryId;
+        }
+        $sql .= ') ORDER BY priority DESC, created_at ASC';
+        $rows = array_values(array_filter(
+            Db::all($sql, $args),
+            static fn(array $r): bool => (string) $r['status'] === 'active'
+        ));
+        return self::$resolved[$key] = self::resolve($rows, $ctx);
+    }
+
+    /**
+     * 标签变体的 payload 拆解。
+     * 正形：{"attrs":{"alt":"轻量版"},"text":"","html":""}
+     * 兼容：直接把标量字段写成扁平结构 {"alt":"轻量版"}。
+     * @return array{attrs:array<string,string>,text:string,html:string}
+     */
+    public static function tagPayload(array $variant): array
+    {
+        $out = ['attrs' => [], 'text' => '', 'html' => ''];
+        $payload = json_decode((string) ($variant['payload_json'] ?? '{}'), true);
+        if (!is_array($payload)) {
+            return $out;
+        }
+        if (isset($payload['attrs']) && is_array($payload['attrs'])) {
+            foreach ($payload['attrs'] as $k => $v) {
+                if (is_string($k) && $k !== '' && is_scalar($v)) {
+                    $out['attrs'][$k] = (string) $v;
+                }
+            }
+        } else {
+            foreach ($payload as $k => $v) {
+                if (!is_string($k) || $k === '' || in_array($k, ['text', 'html'], true)) {
+                    continue;
+                }
+                if (is_scalar($v) && (string) $v !== '') {
+                    $out['attrs'][$k] = (string) $v;
+                }
+            }
+        }
+        if (isset($payload['text']) && is_scalar($payload['text'])) {
+            $out['text'] = trim((string) $payload['text']);
+        }
+        if (isset($payload['html']) && is_scalar($payload['html'])) {
+            $out['html'] = trim((string) $payload['html']);
+        }
+        return $out;
+    }
+
     /** 上下文指纹：同一请求内上下文稳定，缓存安全；不同上下文（含后台上下文模拟）必须分开算 */
     private static function ctxKey(array $ctx): string
     {

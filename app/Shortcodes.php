@@ -14,6 +14,13 @@ declare(strict_types=1);
  *   [[terms:category]]                    → 全部分类名列表
  *
  * 认不出的标签原样留着，不报错、不留半截 HTML。
+ *
+ * 分工（2026-12 起）：
+ *   模板骨架、模板标签的统一展开入口是 TemplateTags::renderBody()，
+ *   它先处理 field/site/token/list/media 和 variant=/when= 参数，
+ *   剩下它不认识的才委托本类单标签展开（slot/asset/route/term/terms）。
+ *   所以新增标签时：模板里用的写 TemplateTags，正文里用的写这里；
+ *   两边都要用的在 TemplateTags 里做分发，别在两边各写一份。
  */
 final class Shortcodes
 {

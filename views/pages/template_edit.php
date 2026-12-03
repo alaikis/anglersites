@@ -64,6 +64,27 @@ $previewBase = '/admin/s/' . rawurlencode($slug) . '/templates/preview';
     </div>
 
     <div class="card">
+      <div class="tpl-section">页面骨架（模板源）</div>
+      <p class="muted" style="font-size:12px;margin:0 0 8px;line-height:1.7">
+        在这里直接写 HTML，再用 <code>[[tag:ref]]</code> 把内容插进来。留空就用系统默认骨架。<br>
+        标签不认的会原样留在页面上，不会把页面搞崩；脚本、iframe、on* 事件一律被过滤掉。
+      </p>
+      <div class="tag-picker" id="tag-picker">
+        <button type="button" class="btn btn-sm" data-tag="[[field:title]]">标题</button>
+        <button type="button" class="btn btn-sm" data-tag="[[field:body]]">正文</button>
+        <button type="button" class="btn btn-sm" data-tag="[[field:excerpt limit=120]]">摘要</button>
+        <button type="button" class="btn btn-sm" data-tag="[[field:date]]">日期</button>
+        <button type="button" class="btn btn-sm" data-tag="[[list:posts limit=10]]">文章列表</button>
+        <button type="button" class="btn btn-sm" data-tag='[[media:cover img alt="首图"]]'>图片</button>
+        <button type="button" class="btn btn-sm" data-tag="[[term:category name]]">分类</button>
+        <button type="button" class="btn btn-sm" data-tag="[[site:name]]">站点名</button>
+        <button type="button" class="btn btn-sm" data-tag='[[field:title when="device=mobile"]]'>按条件显示</button>
+      </div>
+      <textarea class="input tpl-body" name="body" id="tpl-body" rows="16" spellcheck="false"
+                placeholder="&lt;article&gt;&#10;  &lt;h1&gt;[[field:title]]&lt;/h1&gt;&#10;  &lt;div class=&quot;prose&quot;&gt;[[field:body]]&lt;/div&gt;&#10;&lt;/article&gt;"><?= Str::h((string) ($tpl['body'] ?? '')) ?></textarea>
+    </div>
+
+    <div class="card">
       <div class="tpl-section">自定义 CSS（可选）</div>
       <p class="muted" style="font-size:12px;margin:0 0 8px;line-height:1.7">
         想改上面没覆盖的细节就写这里，会追加到主题样式末尾。外部链接、脚本、@import 会被过滤掉。
@@ -132,5 +153,22 @@ $previewBase = '/admin/s/' . rawurlencode($slug) . '/templates/preview';
       refresh();
     });
   });
+
+  // 标签 picker：点一下就把标签插到光标位置，省得手敲括号
+  var picker = document.getElementById('tag-picker');
+  var body = document.getElementById('tpl-body');
+  if (picker && body) {
+    picker.addEventListener('click', function (e) {
+      var btn = e.target && e.target.closest ? e.target.closest('[data-tag]') : null;
+      if (!btn) { return; }
+      var tag = btn.getAttribute('data-tag') || '';
+      var start = body.selectionStart || 0;
+      var end = body.selectionEnd || 0;
+      body.value = body.value.slice(0, start) + tag + body.value.slice(end);
+      body.focus();
+      body.selectionStart = body.selectionEnd = start + tag.length;
+      schedule();
+    });
+  }
 })();
 </script>
