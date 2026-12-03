@@ -2,18 +2,18 @@
 /** @var array $site */ /** @var array $sites */ /** @var array $user */
 /** @var string $active */ /** @var string $page */ /** @var array $pageData */ /** @var array $flash */
 $nav = [
-    ['key' => 'dashboard',   'label' => '仪表盘', 'href' => '/admin/s/' . $site['slug']],
-    ['key' => 'collections', 'label' => '内容模型', 'href' => '/admin/s/' . $site['slug'] . '/collections'],
-    ['key' => 'entries',     'label' => '内容条目', 'href' => '/admin/s/' . $site['slug'] . '/entries'],
-    ['key' => 'media',       'label' => '媒体库', 'href' => '/admin/s/' . $site['slug'] . '/media'],
-    ['key' => 'responses',   'label' => '动态响应', 'href' => '/admin/s/' . $site['slug'] . '/responses'],
-    ['key' => 'taxonomy',    'label' => '分类标签', 'href' => '/admin/s/' . $site['slug'] . '/taxonomy'],
-    ['key' => 'routes',      'label' => '短链路由', 'href' => '/admin/s/' . $site['slug'] . '/routes'],
-    ['key' => 'templates',   'label' => '模板外观', 'href' => '/admin/s/' . $site['slug'] . '/templates'],
-    ['key' => 'analytics',   'label' => '访问统计', 'href' => '/admin/s/' . $site['slug'] . '/analytics'],
-    ['key' => 'domains',     'label' => '域名', 'href' => '/admin/s/' . $site['slug'] . '/domains'],
-    ['key' => 'settings',    'label' => '设置与令牌', 'href' => '/admin/s/' . $site['slug'] . '/settings'],
-    ['key' => 'docs',        'label' => '使用文档', 'href' => '/admin/s/' . $site['slug'] . '/docs'],
+    ['key' => 'dashboard',   'label' => '仪表盘', 'glyph' => '盘', 'href' => '/admin/s/' . $site['slug']],
+    ['key' => 'collections', 'label' => '内容模型', 'glyph' => '型', 'href' => '/admin/s/' . $site['slug'] . '/collections'],
+    ['key' => 'entries',     'label' => '内容条目', 'glyph' => '条', 'href' => '/admin/s/' . $site['slug'] . '/entries'],
+    ['key' => 'media',       'label' => '媒体库', 'glyph' => '媒', 'href' => '/admin/s/' . $site['slug'] . '/media'],
+    ['key' => 'responses',   'label' => '动态响应', 'glyph' => '响', 'href' => '/admin/s/' . $site['slug'] . '/responses'],
+    ['key' => 'taxonomy',    'label' => '分类标签', 'glyph' => '类', 'href' => '/admin/s/' . $site['slug'] . '/taxonomy'],
+    ['key' => 'routes',      'label' => '短链路由', 'glyph' => '链', 'href' => '/admin/s/' . $site['slug'] . '/routes'],
+    ['key' => 'templates',   'label' => '模板外观', 'glyph' => '模', 'href' => '/admin/s/' . $site['slug'] . '/templates'],
+    ['key' => 'analytics',   'label' => '访问统计', 'glyph' => '统', 'href' => '/admin/s/' . $site['slug'] . '/analytics'],
+    ['key' => 'domains',     'label' => '域名', 'glyph' => '域', 'href' => '/admin/s/' . $site['slug'] . '/domains'],
+    ['key' => 'settings',    'label' => '设置与令牌', 'glyph' => '设', 'href' => '/admin/s/' . $site['slug'] . '/settings'],
+    ['key' => 'docs',        'label' => '使用文档', 'glyph' => '文', 'href' => '/admin/s/' . $site['slug'] . '/docs'],
 ];
 $host = Sites::primaryHost($site['id']);
 ?>
@@ -29,7 +29,8 @@ $host = Sites::primaryHost($site['id']);
 </head>
 <body>
 <header class="topbar">
-  <div class="row" style="gap:var(--s4)">
+  <div class="row" style="gap:var(--s3)">
+    <button class="side-toggle" type="button" id="side-toggle" aria-label="收起或展开侧边栏" aria-controls="sidebar" aria-expanded="true" title="收起/展开侧边栏">≡</button>
     <div class="brand"><img src="/assets/brand/mark.svg" class="brand-logo" alt="渔夫建站" width="26" height="26"> 渔夫建站</div>
     <details class="site-switch">
       <summary>
@@ -62,16 +63,24 @@ $host = Sites::primaryHost($site['id']);
 </header>
 
 <div class="shell">
-  <aside class="sidebar">
+  <aside class="sidebar" id="sidebar">
     <div class="side-title">站点</div>
     <?php foreach ($nav as $n): ?>
-      <a class="nav-item <?= $active === $n['key'] ? 'active' : '' ?>" href="<?= Str::h($n['href']) ?>"><?= Str::h($n['label']) ?></a>
+      <a class="nav-item <?= $active === $n['key'] ? 'active' : '' ?>" href="<?= Str::h($n['href']) ?>" title="<?= Str::h($n['label']) ?>">
+        <span class="nav-glyph"><?= Str::h($n['glyph']) ?></span>
+        <span class="nav-text"><?= Str::h($n['label']) ?></span>
+      </a>
     <?php endforeach; ?>
-    <div style="flex:1"></div>
+    <div class="side-fill"></div>
     <div class="side-title">开发</div>
-    <a class="nav-item" href="/admin/s/<?= Str::h($site['slug']) ?>/settings#tokens">API 令牌</a>
-    <a class="nav-item" href="/mcp" target="_blank" rel="noopener">MCP 端点</a>
+    <a class="nav-item" href="/admin/s/<?= Str::h($site['slug']) ?>/settings#tokens" title="API 令牌">
+      <span class="nav-glyph">令</span><span class="nav-text">API 令牌</span>
+    </a>
+    <a class="nav-item" href="/mcp" target="_blank" rel="noopener" title="MCP 端点">
+      <span class="nav-glyph">M</span><span class="nav-text">MCP 端点</span>
+    </a>
   </aside>
+  <div class="side-backdrop" id="side-backdrop"></div>
 
   <main class="main">
     <?php if (!empty($flash['ok'])): ?><div class="alert alert-ok"><?= Str::h($flash['ok']) ?></div><?php endif; ?>

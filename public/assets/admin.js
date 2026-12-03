@@ -386,14 +386,56 @@ const AnglerSites = (() => {
     });
   }
 
+  function initSidebar() {
+    const btn = document.getElementById('side-toggle');
+    if (!btn) { return; }
+    const body = document.body;
+    const KEY = 'anglersites.sidebar';
+    const narrow = () => window.matchMedia('(max-width: 960px)').matches;
+    const sync = () => {
+      const hidden = narrow()
+        ? !body.classList.contains('side-open')
+        : body.classList.contains('side-collapsed');
+      btn.setAttribute('aria-expanded', hidden ? 'false' : 'true');
+    };
+    try {
+      if (window.localStorage.getItem(KEY) === 'collapsed') { body.classList.add('side-collapsed'); }
+    } catch (e) { /* 隐私模式下忽略 */ }
+    btn.addEventListener('click', () => {
+      if (narrow()) {
+        body.classList.toggle('side-open');
+      } else {
+        body.classList.toggle('side-collapsed');
+        try {
+          window.localStorage.setItem(KEY, body.classList.contains('side-collapsed') ? 'collapsed' : 'open');
+        } catch (e) { /* 忽略 */ }
+      }
+      sync();
+    });
+    const backdrop = document.getElementById('side-backdrop');
+    if (backdrop) { backdrop.addEventListener('click', () => { body.classList.remove('side-open'); sync(); }); }
+    document.addEventListener('keydown', (ev) => {
+      if (ev.key === 'Escape' && body.classList.contains('side-open')) {
+        body.classList.remove('side-open');
+        sync();
+      }
+    });
+    window.addEventListener('resize', () => {
+      if (!narrow()) { body.classList.remove('side-open'); }
+      sync();
+    });
+    sync();
+  }
+
   function initEditors(scope) {
     initBlockEditors(scope);
     initRichText(scope);
   }
 
   if (document.readyState === 'loading') {
-    document.addEventListener('DOMContentLoaded', () => initEditors(document));
+    document.addEventListener('DOMContentLoaded', () => { initSidebar(); initEditors(document); });
   } else {
+    initSidebar();
     initEditors(document);
   }
 
