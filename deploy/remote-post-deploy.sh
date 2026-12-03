@@ -46,52 +46,63 @@ if [ "$BAD" -ne 0 ]; then
   echo "[remote] 警告：存在语法错误，服务可能异常，请回滚备份"
 fi
 
-echo "[remote] == nginx 缺失路径补丁 =="
-# 线上顶层路径是白名单转发：/mcp /skills.md /docs 不进 PHP，直接吃 nginx 404。
-# 这里按 deploy/nginx-paths.conf 幂等补精确 location，改前备份、nginx -t 不通过自动回滚。
+echo "[remote] == nginx 顶层路径放行（extension 片段） =="
+# 根因（2026-12-03 实测）：vhost 兜底是 try_files $uri $uri/ /index.php，站点根没有 index.php，
+#   所以未命中 extension 白名单正则的 /mcp /skills.md /docs /sitemap.xml 会落到不存在的
+#   /index.php，由 nginx 直接吐 404，根本不进 PHP。
+# 修法：片段装进 extension/<DOMAIN>/ 目录（vhost 已 include 该目录），显式 fastcgi_pass 到应用入口。
+#   不再往 vhost 的 server{} 里插 location —— 旧按“第一个 ^} 行”插定位的写法会把补丁塞进
+#   `location ~ .*\.(js|css)?$ { ... }` 内部，既不生效又埋雷。
 SNIPPET="$ROOT/deploy/nginx-paths.conf"
 MARK="GENERATED-BY-ANGLERSITES"
 VHOST="/www/server/panel/vhost/nginx/${DOMAIN}.conf"
+EXTDIR="/www/server/panel/vhost/nginx/extension/${DOMAIN}"
+TARGET="$EXTDIR/anglersites-paths.conf"
+# PHP 版本必须跟 vhost 里 include 的 enable-php-XX.conf 对齐（该站是 85）。
+# 不能直接取 `ls /tmp/php-cgi-*.sock | head -1`：本机同时有 81 与 85 两个池，取到 81 会跑错版本。
+PHP_VER="$(grep -o 'enable-php-[0-9]\+\.conf' "$VHOST" 2>/dev/null | head -1 | grep -o '[0-9]\+')"
+PHP_VER="${PHP_VER:-85}"
+PHP_SOCK="/tmp/php-cgi-${PHP_VER}.sock"
+if [ ! -S "$PHP_SOCK" ]; then
+  echo "[remote] 警告：$PHP_SOCK 不存在，改用现有 socket"
+  PHP_SOCK="$(ls /tmp/php-cgi-*.sock 2>/dev/null | tail -1)"
+  PHP_SOCK="${PHP_SOCK:-/tmp/php-cgi-85.sock}"
+fi
+DOC_ROOT="$ROOT/public"
+
+# 1) 清理旧版脚本插进 vhost 的标记块（幂等；插错位置的残留会一直留在配置里）
+if [ -f "$VHOST" ] && grep -q "GENERATED-BY-ANGLERSITES BEGIN" "$VHOST" 2>/dev/null; then
+  cp -a "$VHOST" "$VHOST.bak.$(date +%Y%m%d%H%M%S)"
+  awk '
+    /GENERATED-BY-ANGLERSITES BEGIN/ { skip = 1; next }
+    skip && /GENERATED-BY-ANGLERSITES END/ { skip = 0; next }
+    !skip { print }
+  ' "$VHOST" > "$VHOST.marvis-tmp" && mv "$VHOST.marvis-tmp" "$VHOST"
+  echo "[remote] 已清理 vhost 中的旧补丁块"
+fi
+
+# 2) 安装 extension 片段（幂等覆盖），nginx -t 不通过则删片段回滚
 if [ ! -f "$SNIPPET" ]; then
   echo "[remote] 未找到 $SNIPPET，跳过"
-elif [ ! -f "$VHOST" ]; then
-  echo "[remote] 未找到 vhost $VHOST，跳过（若面板路径不同，请手工按 deploy/nginx-paths.conf 添加）"
-elif grep -q "$MARK" "$VHOST" 2>/dev/null; then
-  echo "[remote] 补丁已在 $VHOST，跳过"
+elif [ ! -d "/www/server/panel/vhost/nginx/extension" ]; then
+  echo "[remote] 本机无 extension 目录，跳过（请手工按 deploy/nginx-paths.conf 添加）"
 else
-  BK="$VHOST.bak.$(date +%Y%m%d%H%M%S)"
-  if cp -a "$VHOST" "$BK"; then
-    TMP=$(mktemp)
-    awk -v snippet="$SNIPPET" -v mark="$MARK" '
-      BEGIN { done = 0 }
-      {
-        if (!done && $0 ~ /^}/) {
-          print "    # " mark " BEGIN"
-          while ((getline line < snippet) > 0) print "    " line
-          close(snippet)
-          print "    # " mark " END"
-          done = 1
-        }
-        print
-      }' "$VHOST" > "$TMP"
-    if [ -s "$TMP" ] && cp "$TMP" "$VHOST"; then
-      if nginx -t >/dev/null 2>&1; then
-        if nginx -s reload >/dev/null 2>&1; then
-          echo "[remote] 补丁已生效并 reload（备份 $BK）"
-        else
-          echo "[remote] 补丁写入成功但 reload 失败，请手工检查后端进程"
-        fi
-      else
-        echo "[remote] nginx -t 未通过，已回滚 $BK"
-        nginx -t 2>&1 | tail -3
-        cp -a "$BK" "$VHOST"
-      fi
+  mkdir -p "$EXTDIR"
+  [ -f "$TARGET" ] && cp -a "$TARGET" "$TARGET.bak.$(date +%Y%m%d%H%M%S)"
+  sed -e "s#__PHP_SOCK__#$PHP_SOCK#g" -e "s#__DOC_ROOT__#$DOC_ROOT#g" "$SNIPPET" > "$TARGET"
+  chmod 600 "$TARGET"
+  echo "[remote] 片段已写入 $TARGET（php_sock=$PHP_SOCK）"
+  if nginx -t >/dev/null 2>&1; then
+    if nginx -s reload >/dev/null 2>&1; then
+      echo "[remote] nginx 已 reload"
     else
-      echo "[remote] 生成补丁失败，已跳过（备份 $BK）"
+      echo "[remote] 片段写入成功但 reload 失败，请手工检查 nginx 进程"
     fi
-    rm -f "$TMP"
   else
-    echo "[remote] 备份失败，放弃改配置"
+    echo "[remote] nginx -t 未通过，已删除片段并恢复配置"
+    nginx -t 2>&1 | tail -3
+    rm -f "$TARGET"
+    nginx -s reload >/dev/null 2>&1 || true
   fi
 fi
 
