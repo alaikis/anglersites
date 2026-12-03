@@ -97,7 +97,7 @@ final class Variants
     {
         $fallback = null;
         foreach ($rows as $r) {
-            $conds = self::conditions($r);
+            $conds = self::effectiveConditions($r);
             if ((int) ($r['is_fallback'] ?? 0) === 1) {
                 $fallback ??= $r;
                 continue;
@@ -191,6 +191,11 @@ final class Variants
         Conditions::assert($conds);
         $payload = self::decodeJson($in['payload_json'] ?? '{}', '内容');
 
+        $soulId = trim((string) ($in['soul_id'] ?? '')) ?: null;
+        if ($soulId !== null && Souls::get($siteId, $soulId) === null) {
+            throw new HttpError('灵魂不存在或不属于本站点', 404);
+        }
+
         $row = [
             'id' => Str::ulid(),
             'site_id' => $siteId,
@@ -198,6 +203,7 @@ final class Variants
             'collection_id' => $in['collection_id'] ?? null,
             'target' => $target,
             'target_ref' => $ref,
+            'soul_id' => $soulId,
             'name' => mb_substr($name, 0, 120),
             'priority' => max(-1000, min(1000, (int) ($in['priority'] ?? 100))),
             'status' => self::status((string) ($in['status'] ?? 'draft')),
@@ -242,6 +248,13 @@ final class Variants
         if (isset($in['is_fallback'])) {
             $row['is_fallback'] = (int) $in['is_fallback'] === 1 ? 1 : 0;
         }
+        if (array_key_exists('soul_id', $in)) {
+            $soulId = trim((string) $in['soul_id']) ?: null;
+            if ($soulId !== null && Souls::get($siteId, $soulId) === null) {
+                throw new HttpError('灵魂不存在或不属于本站点', 404);
+            }
+            $row['soul_id'] = $soulId;
+        }
         if ($row !== []) {
             Db::update('variants', $row, 'id = :id AND site_id = :sid', ['id' => $id, 'sid' => $siteId]);
             self::flush();
@@ -268,6 +281,22 @@ final class Variants
     {
         $c = json_decode((string) ($row['conditions_json'] ?? '{"all":[]}'), true);
         return is_array($c) ? $c : ['all' => []];
+    }
+
+    /**
+     * 真正的判定条件：挂在灵魂上且灵魂 active → 用灵魂的；否则用变体自己的。
+     * 灵魂暂停/删除一律回落，不做"条件为空就全员命中"的隐式放宽。
+     */
+    public static function effectiveConditions(array $row): array
+    {
+        $soulId = trim((string) ($row['soul_id'] ?? ''));
+        if ($soulId !== '' && class_exists('Souls', false)) {
+            $soul = Souls::conditionsOf((string) ($row['site_id'] ?? ''), $soulId);
+            if ($soul !== null) {
+                return $soul;
+            }
+        }
+        return self::conditions($row);
     }
 
     private static function json(array $v): string

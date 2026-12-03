@@ -274,7 +274,60 @@ final class Admin
             'list' => Entries::adminList($sid, $collection, $page, 20, $q),
             'q' => $q,
             'home_id' => Home::currentEntryId($sid),
+            // 分身（条目级变体）与灵魂（可复用条件组）——本页直接管理，不用再跳别的页面
+            'variants' => Variants::listOf($sid),
+            'souls' => Souls::listOf($sid),
+            'entry_titles' => self::entryTitles($sid),
+            // 影分身池（跨条目粘性分身）——此处只读展示，建改在动态响应页
+            'doppel_pools' => self::doppelPools($sid),
         ], $c, (string) $collection['name']));
+    }
+
+    /** 站点内所有条目的可读标题（分身列表里要显示"给哪条内容做分身"） */
+    /** 影分身池摘要：本站所有响应槽下的分身池（只读，建改在动态响应页） */
+    private static function doppelPools(string $siteId): array
+    {
+        $rows = Db::all(
+            "SELECT g.slot_id, g.group_key, g.name, g.policy, g.status,
+                    s.ref AS slot_ref, s.name AS slot_name,
+                    (SELECT COUNT(*) FROM responses r
+                      WHERE r.site_id = g.site_id AND r.slot_id = g.slot_id
+                        AND r.group_key = g.group_key AND r.deleted_at IS NULL) AS members
+               FROM response_groups g
+               JOIN response_slots s ON s.id = g.slot_id AND s.deleted_at IS NULL
+              WHERE g.site_id = ? AND g.deleted_at IS NULL
+              ORDER BY s.ref ASC, g.priority DESC, g.created_at ASC",
+            [$siteId]
+        );
+        $out = [];
+        foreach ($rows as $r) {
+            $out[] = [
+                'slot_id' => (string) $r['slot_id'],
+                'slot_ref' => (string) $r['slot_ref'],
+                'slot_name' => (string) $r['slot_name'],
+                'key' => (string) $r['group_key'],
+                'name' => (string) $r['name'],
+                'policy' => Doppelganger::policyOf($r),
+                'status' => (string) $r['status'],
+                'members' => (int) $r['members'],
+            ];
+        }
+        return $out;
+    }
+
+    private static function entryTitles(string $siteId): array
+    {
+        $out = [];
+        $rows = Db::all(
+            'SELECT id, slug, data_json FROM entries WHERE site_id = ? AND deleted_at IS NULL ORDER BY updated_at DESC',
+            [$siteId]
+        );
+        foreach ($rows as $row) {
+            $data = json_decode((string) ($row['data_json'] ?? '{}'), true) ?: [];
+            $title = trim((string) ($data['title'] ?? ''));
+            $out[(string) $row['id']] = $title !== '' ? $title : (string) $row['slug'];
+        }
+        return $out;
     }
 
     /* ---------------- 条目编辑（整页为主，抽屉降级为片段预览） ---------------- */
@@ -1249,6 +1302,148 @@ final class Admin
     {
         $slot = Db::one('SELECT ref FROM response_slots WHERE id = ? AND site_id = ?', [$slotId, $siteId]);
         return $slot === null ? '' : (string) $slot['ref'];
+    }
+
+    /* ---------------- 分身（条目级变体）与灵魂（条件组） ---------------- */
+
+    public static function variantCreate(array $args): void
+    {
+        $c = self::ctx((string) $args['site'], 'entries');
+        Auth::assertCsrf();
+        $sid = (string) $c['site']['id'];
+        $in = Req::body();
+        $entryId = trim((string) ($in['entry_id'] ?? ''));
+        try {
+            if ($entryId === '') {
+                throw new HttpError('请选择要给哪条内容做分身', 422);
+            }
+            $entry = Entries::get($sid, $entryId);
+            $payload = trim((string) ($in['payload_json'] ?? ''));
+            $conds = trim((string) ($in['conditions_json'] ?? ''));
+            Variants::create($sid, [
+                'entry_id' => $entryId,
+                'collection_id' => (string) $entry['collection_id'],
+                'target' => (string) ($in['target'] ?? 'entry'),
+                'target_ref' => trim((string) ($in['target_ref'] ?? '')),
+                'soul_id' => trim((string) ($in['soul_id'] ?? '')),
+                'name' => (string) ($in['name'] ?? ''),
+                'priority' => (int) ($in['priority'] ?? 100),
+                'is_fallback' => (int) ($in['is_fallback'] ?? 0) === 1 ? 1 : 0,
+                'status' => (string) ($in['status'] ?? 'active'),
+                'payload_json' => $payload !== '' ? $payload : '{}',
+                'conditions_json' => $conds !== '' ? $conds : '{"all":[]}',
+            ]);
+        } catch (HttpError | ConditionsException $e) {
+            self::goEntries((string) $c['site']['slug'], (string) (Req::query('collection') ?? ''), '', $e->getMessage());
+            return;
+        }
+        self::goEntries((string) $c['site']['slug'], (string) (Req::query('collection') ?? ''), '分身已创建', '');
+    }
+
+    public static function variantToggle(array $args): void
+    {
+        $c = self::ctx((string) $args['site'], 'entries');
+        Auth::assertCsrf();
+        $sid = (string) $c['site']['id'];
+        $row = Variants::get($sid, (string) $args['id']);
+        if ($row === null) {
+            self::goEntries((string) $c['site']['slug'], '', '', '分身不存在');
+            return;
+        }
+        $next = (string) $row['status'] === 'active' ? 'paused' : 'active';
+        try {
+            Variants::update($sid, (string) $row['id'], ['status' => $next]);
+        } catch (HttpError | ConditionsException $e) {
+            self::goEntries((string) $c['site']['slug'], '', '', $e->getMessage());
+            return;
+        }
+        self::goEntries((string) $c['site']['slug'], '', '分身状态已切换', '');
+    }
+
+    public static function variantDelete(array $args): void
+    {
+        $c = self::ctx((string) $args['site'], 'entries');
+        Auth::assertCsrf();
+        $sid = (string) $c['site']['id'];
+        $row = Variants::get($sid, (string) $args['id']);
+        if ($row === null) {
+            self::goEntries((string) $c['site']['slug'], '', '', '分身不存在');
+            return;
+        }
+        Variants::remove($sid, (string) $row['id']);
+        self::goEntries((string) $c['site']['slug'], '', '分身已删除', '');
+    }
+
+    public static function soulCreate(array $args): void
+    {
+        $c = self::ctx((string) $args['site'], 'entries');
+        Auth::assertCsrf();
+        $sid = (string) $c['site']['id'];
+        $in = Req::body();
+        try {
+            Souls::create($sid, [
+                'name' => (string) ($in['name'] ?? ''),
+                'conditions_json' => trim((string) ($in['conditions_json'] ?? '')) ?: '{"all":[]}',
+                'note' => (string) ($in['note'] ?? ''),
+                'status' => (string) ($in['status'] ?? 'active'),
+            ]);
+        } catch (HttpError | ConditionsException $e) {
+            self::goEntries((string) $c['site']['slug'], '', '', $e->getMessage());
+            return;
+        }
+        self::goEntries((string) $c['site']['slug'], '', '灵魂已创建', '');
+    }
+
+    public static function soulToggle(array $args): void
+    {
+        $c = self::ctx((string) $args['site'], 'entries');
+        Auth::assertCsrf();
+        $sid = (string) $c['site']['id'];
+        $row = Souls::get($sid, (string) $args['id']);
+        if ($row === null) {
+            self::goEntries((string) $c['site']['slug'], '', '', '灵魂不存在');
+            return;
+        }
+        try {
+            Souls::toggle($sid, (string) $row['id']);
+        } catch (HttpError | ConditionsException $e) {
+            self::goEntries((string) $c['site']['slug'], '', '', $e->getMessage());
+            return;
+        }
+        self::goEntries((string) $c['site']['slug'], '', '灵魂状态已切换', '');
+    }
+
+    public static function soulDelete(array $args): void
+    {
+        $c = self::ctx((string) $args['site'], 'entries');
+        Auth::assertCsrf();
+        $sid = (string) $c['site']['id'];
+        $row = Souls::get($sid, (string) $args['id']);
+        if ($row === null) {
+            self::goEntries((string) $c['site']['slug'], '', '', '灵魂不存在');
+            return;
+        }
+        Souls::remove($sid, (string) $row['id']);
+        self::goEntries((string) $c['site']['slug'], '', '灵魂已删除', '');
+    }
+
+    private static function goEntries(string $siteSlug, string $collection = '', string $ok = '', string $err = ''): void
+    {
+        $q = [];
+        if ($collection !== '') {
+            $q[] = 'collection=' . rawurlencode($collection);
+        }
+        if ($ok !== '') {
+            $q[] = 'ok=' . rawurlencode($ok);
+        }
+        if ($err !== '') {
+            $q[] = 'err=' . rawurlencode($err);
+        }
+        $url = '/admin/s/' . rawurlencode($siteSlug) . '/entries';
+        if ($q !== []) {
+            $url .= '?' . implode('&', $q);
+        }
+        Res::redirect($url);
     }
 
 }
