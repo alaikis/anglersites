@@ -1,3 +1,14 @@
+---
+AIGC:
+    Label: "1"
+    ContentProducer: 001191440300708461136T1XGW3
+    ProduceID: ccdb5f1afb85a6c9dc58ee10b06ac953_17f60b80eedb11f1a20652540072b1e8
+    ReservedCode1: rv/tkb4wRF0ZvMS1ILz0j5pRoLMhSpswHptwDlg+edtiVrhKmY+ZIou6pvEV+DAY5VGqC/EIEbo4cJIWFmrLSe2A0P9FWAN9Y6iUnUbjV50T4/wp481n6bVm5NqNz7KxgsqlQ3KStGou/JGaCXqrBfkVrA1epScfWbKO3IWw2zzfOZkRKbqQTDqfj4U=
+    ContentPropagator: 001191440300708461136T1XGW3
+    PropagateID: ccdb5f1afb85a6c9dc58ee10b06ac953_17f60b80eedb11f1a20652540072b1e8
+    ReservedCode2: rv/tkb4wRF0ZvMS1ILz0j5pRoLMhSpswHptwDlg+edtiVrhKmY+ZIou6pvEV+DAY5VGqC/EIEbo4cJIWFmrLSe2A0P9FWAN9Y6iUnUbjV50T4/wp481n6bVm5NqNz7KxgsqlQ3KStGou/JGaCXqrBfkVrA1epScfWbKO3IWw2zzfOZkRKbqQTDqfj4U=
+---
+
 # 2026-12-03 多页表单无 CSS 样式：逐页分析与修复
 
 ## 一、症状
@@ -53,22 +64,28 @@ R1 与 R2 在响应式上重叠：出问题的 14 个控件**同时**带 `class=
 2. 渲染核对：用 `temp/form-css-harness.html` 复刻五类真实写法（`.input`、无 type、`type=text` 对照、checkbox/file/color/range、表格内联表单），引用修复后的 `app.css` 截图比对，五区块控件外观一致，无浏览器默认外观残留；
 3. PHP 语法自检：`views/**` 全部文件语法错误 0（CSS 改动不涉及 PHP，仍做回归）。
 
-## 六、上线状态
+## 六、上线状态（已发布并复验）
 
-- 已 push 到 `origin/main`（`6f8d6d6`）。
-- 线上 `https://sites.elstella.net/assets/app.css` 回源实测 22622 字节（= 修复前的仓库版本，含 `side-toggle`，不含 `input:not([type])`），说明**线上仍是修复前版本**；带缓存参数的探测本来就应 MISS，需发布后复验。
-- Jenkins job `sites_elstella_net` 自动发布仍处断链状态，本次需走 `scripts/deploy-demo.ps1` 直连发布（`$env:DEMO_SSH_PASS`）。
+- 已 push 到 `origin/main`（`3b5f55f`）。
+- Jenkins job `sites_elstella_net` 自动发布仍断链，本次走 `scripts/deploy-demo.ps1` 直连发布，时间 `2026-12-03 13:49:17`。
+- 远端备份：`/www/backup/sites-elstella-20261203_134917.tgz`（404K）。
+- 迁移：全部 skip（无新迁移），库内 33 表齐备；权限修正 OK；PHP 语法错误 0；`nginx -t` 通过。
+- 探活（远端 Host 头 / 源站）：`/healthz` `/mcp` `/skills.md` `/docs` `/` `/login` `/register` `/assets/app.css` 全 200。
 
-### 发布后复验清单
+### 复验数据
 
-```
-# 1. 回源确认新规则已上线（应包含 input:not([type]) 与 .input）
-curl -s "https://sites.elstella.net/assets/app.css?probe=$RANDOM" | grep -c "input:not(\[type\])"
+| 项目 | 修复前 | 发布后 |
+| --- | --- | --- |
+| `/assets/app.css` 字节 | 22622 | **23426** |
+| 文件 md5 | — | `d7a7fe142bd81b4d27b4169fd9f1b2da`（与本地逐字节一致） |
+| `.input` / `input:not([type])` | 均无 | 均存在 |
+| 登录页引用 | `app.css?v=1796261940` | `app.css?v=1796275266` |
 
-# 2. 确认页面引用的 v 值已变化（filemtime 版本串）
-curl -s https://sites.elstella.net/login | grep -o 'app.css?v=[0-9]*'
+`v` 值变化由 `Str::asset()` 的 `filemtime` 生成，因此 Cloudflare 与浏览器不再命中旧缓存对象。
 
-# 3. 登录后台逐页目视：responses / taxonomy / routes
-```
+### 已知遗留：部署脚本假失败
 
-回滚：`cp /www/wwwroot/sites.elstella.net/app/public/assets/app.css` 的发布前备份即可，静态文件无状态。
+`scripts/deploy-demo.ps1` 第 135 行以远端脚本退出码判断成败，而远端 heredoc 里的 `exit: 0` 会触发 `numeric argument required`，导致发布已成功后脚本仍抛异常退出（RC=1）。属误报，不影响发布结果，但会让自动化流程误判失败，建议改为以探活结果为准。
+
+回滚：把 `/www/backup/sites-elstella-20261203_134917.tgz` 中的 `public/assets/app.css` 还原即可，静态文件无状态。
+*（内容由AI生成，仅供参考）*
