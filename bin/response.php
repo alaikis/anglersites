@@ -315,14 +315,17 @@ switch ($action) {
         if ($onlyHuman) {
             out('口径：只看真人流量（--human=1）');
         }
+        out('列：时间 / 决策 / 状态 / 地区 / 判定档位 / 风险分 / 路径 · 原因');
         foreach ($rows as $r) {
+            $band = (string) ($r['risk_band'] ?? '');
             out(sprintf(
-                '%s %-10s %-3d %-2s %-13s %s %s',
+                '%s %-10s %-3d %-2s %-13s %-6s %s %s',
                 (string) $r['created_at'],
                 (string) $r['decision'],
                 (int) $r['status'],
                 (string) $r['country'],
                 (string) ($r['bot_kind'] ?? '') === '' ? 'unknown' : (string) $r['bot_kind'],
+                (int) ($r['risk_score'] ?? 0) . '/' . ($band === '' ? '-' : $band),
                 (string) ($r['path'] ?? ''),
                 (string) ($r['bot_reason'] ?? '') === '' ? '' : '· ' . (string) $r['bot_reason']
             ));
@@ -363,6 +366,94 @@ switch ($action) {
         out('档位：' . $r['kind'] . '（可信度 ' . $r['score'] . '/100）');
         out('自证：' . ($r['verified'] ? '已通过反向 DNS 校验' : '未通过校验，仅凭 UA 自报'));
         out('用途提醒：该结果只用于统计剔除与排查，不能作为内容分流条件。');
+        break;
+
+    case 'risk:stats':
+        $site = rp_site($opts);
+        $s = ResponsePool::riskStats((string) $site['id'], (int) ($opts['days'] ?? 7));
+        out('站点：' . (string) $site['name'] . '（近 ' . $s['days'] . ' 天）');
+        out('已评分 ' . $s['total'] . ' 条 · 平均 ' . $s['avg'] . ' 分 · 最高 ' . $s['max'] . ' 分');
+        if ($s['total'] === 0) {
+            out('（暂无流水）');
+            break;
+        }
+        out('');
+        out('按风险档：');
+        foreach (['high', 'medium', 'low', 'unknown'] as $b) {
+            $n = (int) ($s['bands'][$b] ?? 0);
+            if ($n === 0) {
+                continue;
+            }
+            out(sprintf('  %-8s %-6d %s', $b, $n, Risk::label($b)));
+        }
+        if ($s['top_parts'] !== []) {
+            out('');
+            out('高风险事件的加分来源（前 8）：');
+            foreach (array_slice($s['top_parts'], 0, 8, true) as $k => $v) {
+                out(sprintf('  %-34s +%d', (string) $k, (int) $v));
+            }
+        }
+        out('');
+        out('用途提醒：风险分只用于统计剔除与排查，不作为内容分流条件。');
+        break;
+
+    case 'risk:high':
+        $site = rp_site($opts);
+        $rows = ResponsePool::highRiskEvents((string) $site['id'], (int) ($opts['limit'] ?? 30), (int) ($opts['min'] ?? Risk::BAND_HIGH));
+        if ($rows === []) {
+            out('（没有达到阈值的流水）');
+            break;
+        }
+        foreach ($rows as $r) {
+            out(sprintf(
+                '%s %-3d %-6s %-13s %s %s',
+                (string) $r['created_at'],
+                (int) ($r['risk_score'] ?? 0),
+                (string) ($r['risk_band'] ?? ''),
+                (string) ($r['bot_kind'] ?? ''),
+                (string) ($r['path'] ?? ''),
+                (string) ($r['risk_parts'] ?? '')
+            ));
+        }
+        out('');
+        out('用途提醒：高风险只用于排查，不能拿去做内容分流。');
+        break;
+
+    case 'risk:check':
+        // 现场给一条请求打分，看分项构成（不读历史、不落库）
+        $ua = (string) ($opts['ua'] ?? '');
+        if ($ua === '') {
+            fail('用法：php bin/response.php risk:check --ua="Mozilla/5.0 ..." [--ip=1.2.3.4] [--accept=text/html] [--lang=zh-CN] [--sec-fetch=1] [--ch-ua=1] [--rdns=0]');
+        }
+        $server = [
+            'HTTP_USER_AGENT' => $ua,
+            'REMOTE_ADDR' => (string) ($opts['ip'] ?? ''),
+        ];
+        if (isset($opts['accept'])) {
+            $server['HTTP_ACCEPT'] = (string) $opts['accept'];
+        }
+        if (isset($opts['lang'])) {
+            $server['HTTP_ACCEPT_LANGUAGE'] = (string) $opts['lang'];
+        }
+        if ((string) ($opts['sec-fetch'] ?? '') !== '') {
+            $server['HTTP_SEC_FETCH_MODE'] = (string) $opts['sec-fetch'];
+        }
+        if ((string) ($opts['ch-ua'] ?? '') !== '') {
+            $server['HTTP_SEC_CH_UA'] = (string) $opts['ch-ua'];
+        }
+        Bot::flush();
+        $bot = Bot::detect($ua, $server, (string) ($opts['ip'] ?? ''), (string) ($opts['rdns'] ?? '1') !== '0');
+        $risk = Risk::evaluate($bot, $server, '');
+        out('判定：' . Bot::explain($bot));
+        out('风险分：' . $risk['score'] . '/100（' . Risk::label($risk['band']) . '）');
+        if ($risk['parts'] !== []) {
+            out('分项：');
+            foreach ($risk['parts'] as $k => $v) {
+                out(sprintf('  %-34s +%d', (string) $k, (int) $v));
+            }
+        }
+        out('弱指纹：' . $risk['fp_weak']);
+        out('用途提醒：风险分只用于统计剔除与排查，不能作为内容分流条件。');
         break;
 
     case 'doppel:seed':
@@ -466,6 +557,9 @@ switch ($action) {
         out('  log --site=标识 [--limit=30] [--human=1]   最近流水；--human=1 只看真人');
         out('  bot:stats --site=标识 [--days=7]           在某个站点看流量构成（真人/机器/档位/抓取平台）');
         out('  bot:check --ua="..." [--ip=x.x.x.x] [--rdns=0]  给一个 UA 现场判定，排查用');
+        out('  risk:stats --site=标识 [--days=7]  看风险分档分布与高分来源');
+        out('  risk:high --site=标识 [--limit=30] [--min=65]  看高风险流水');
+        out('  risk:check --ua="..." [--ip=x.x.x.x]  现场给一条请求打分，排查用');
         out('注意：机器判定只用于统计剔除与流量排查，不作为内容分流条件。');
         break;
 }

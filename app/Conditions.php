@@ -36,7 +36,12 @@ final class Conditions
      * 理由：一旦条件能按 is_bot 分流，系统就具备"给爬虫看一套、给真人看另一套"的能力，
      * 那正是广告平台政策里最要命的 cloaking。判定结果可以用来看报表，不能用来决定内容。
      */
-    public const MACHINE_FIELDS = ['is_bot', 'bot_kind', 'bot_score', 'bot_reason', 'bot_platform', 'is_reviewer', 'is_auditor'];
+    public const MACHINE_FIELDS = [
+        'is_bot', 'bot_kind', 'bot_score', 'bot_reason', 'bot_platform',
+        // 风险分（009）：同样只读观测，分高只能被看见，不能换来另一套内容
+        'risk_score', 'risk_band', 'risk_parts', 'fp_weak',
+        'is_reviewer', 'is_auditor',
+    ];
 
     /**
      * 校验表达式结构，返回错误列表（空数组 = 合法）

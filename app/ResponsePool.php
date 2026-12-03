@@ -13,6 +13,8 @@
  */
 declare(strict_types=1);
 
+require_once __DIR__ . '/Risk.php';
+
 final class Asset
 {
     public const KINDS = ['apk', 'image', 'video', 'file'];
@@ -995,6 +997,8 @@ final class ResponsePool
         }
         try {
             $bot = Context::bot();
+            // 风险分只落流水，供统计剔除与排查；不进条件系统，不影响任何内容选择
+            $risk = Risk::evaluate($bot);
             $row = [
                 'id' => Str::ulid(),
                 'site_id' => (string) $site['id'],
@@ -1015,12 +1019,16 @@ final class ResponsePool
                 'bot_score' => (int) $bot['score'],
                 'bot_reason' => mb_substr(implode(',', (array) $bot['reasons']), 0, 255),
                 'bot_platform' => (string) ($bot['platform'] ?? ''),
+                'risk_score' => (int) $risk['score'],
+                'risk_band' => (string) $risk['band'],
+                'risk_parts' => mb_substr(self::json($risk['parts']), 0, 255),
+                'fp_weak' => (string) $risk['fp_weak'],
             ];
             try {
                 Db::insert('response_events', $row);
             } catch (Throwable $e) {
                 // 老库还没跑 008 迁移时降级：宁可丢观测列，也不能把事件本身丢了
-                foreach (['bot_kind', 'bot_score', 'bot_reason', 'bot_platform'] as $k) {
+                foreach (['bot_kind', 'bot_score', 'bot_reason', 'bot_platform', 'risk_score', 'risk_band', 'risk_parts', 'fp_weak'] as $k) {
                     unset($row[$k]);
                 }
                 Db::insert('response_events', $row);
@@ -1032,7 +1040,7 @@ final class ResponsePool
     }
 
     /** IP 只留摘要，不存明文；换密钥即失效 */
-    private static function ipHash(): string
+    public static function ipHash(): string
     {
         $ip = (string) ($_SERVER['REMOTE_ADDR'] ?? '');
         if ($ip === '') {
@@ -1122,6 +1130,82 @@ final class ResponsePool
             'kinds' => $kinds,
             'platforms' => $platforms,
         ];
+    }
+
+    /**
+     * 风险构成：最近 N 天的分档分布、平均分、高分是从哪些信号加上去的。
+     *
+     * 只服务两件事：统计剔除、流量排查。风险分不参与内容选择。
+     *
+     * @return array{site:string,days:int,total:int,avg:float,max:int,bands:array<string,int>,high:int,top_parts:array<string,int>}
+     */
+    public static function riskStats(string $siteId, int $days = 7): array
+    {
+        $days = max(1, min(90, $days));
+        $since = gmdate('Y-m-d', time() - ($days - 1) * 86400);
+
+        $bands = ['low' => 0, 'medium' => 0, 'high' => 0, 'unknown' => 0];
+        $rows = Db::all(
+            'SELECT risk_band, COUNT(*) AS n FROM response_events WHERE site_id = ? AND day >= ? GROUP BY risk_band',
+            [$siteId, $since]
+        );
+        $total = 0;
+        foreach ($rows as $r) {
+            $band = (string) ($r['risk_band'] ?? '');
+            // 009 迁移之前的老数据没有档位，单列"未评分"，不要偷偷算进低风险
+            if (!isset($bands[$band])) {
+                $band = 'unknown';
+            }
+            $n = (int) ($r['n'] ?? 0);
+            $bands[$band] += $n;
+            $total += $n;
+        }
+
+        $agg = Db::one(
+            'SELECT AVG(risk_score) AS avg_score, MAX(risk_score) AS max_score FROM response_events WHERE site_id = ? AND day >= ?',
+            [$siteId, $since]
+        ) ?? [];
+
+        // 高分事件的信号构成：看是哪几类信号在拉分，排查时优先看这些
+        $topParts = [];
+        $highRows = Db::all(
+            "SELECT risk_parts FROM response_events WHERE site_id = ? AND day >= ? AND risk_band = 'high' ORDER BY created_at DESC LIMIT 500",
+            [$siteId, $since]
+        );
+        foreach ($highRows as $r) {
+            $parts = json_decode((string) ($r['risk_parts'] ?? ''), true);
+            if (!is_array($parts)) {
+                continue;
+            }
+            foreach ($parts as $k => $v) {
+                $topParts[(string) $k] = ($topParts[(string) $k] ?? 0) + (int) $v;
+            }
+        }
+        arsort($topParts);
+
+        return [
+            'site' => $siteId,
+            'days' => $days,
+            'total' => $total,
+            'avg' => round((float) ($agg['avg_score'] ?? 0), 1),
+            'max' => (int) ($agg['max_score'] ?? 0),
+            'bands' => $bands,
+            'high' => $bands['high'],
+            'top_parts' => $topParts,
+        ];
+    }
+
+    /**
+     * 高风险流水：排查"谁在扫/在刷"时直接看这一条。
+     *
+     * @return array<int,array>
+     */
+    public static function highRiskEvents(string $siteId, int $limit = 30, int $minScore = Risk::BAND_HIGH): array
+    {
+        return Db::all(
+            'SELECT * FROM response_events WHERE site_id = ? AND risk_score >= ? ORDER BY created_at DESC LIMIT ?',
+            [$siteId, max(0, min(100, $minScore)), $limit]
+        );
     }
 
     // ------------------------------------------------------------ 审查友好：一致性自查与内部预览
