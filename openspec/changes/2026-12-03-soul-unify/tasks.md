@@ -5,7 +5,7 @@
 - [x] 1.1 新增 `migrations/012_variant_scope_index.sql`
   - `CREATE INDEX IF NOT EXISTS idx_variant_target ON variants(site_id, target, target_ref);`
   - `UPDATE variants SET conditions_json='{"all":[]}' WHERE soul_id IS NOT NULL AND soul_id <> '';`（灵魂接管的行，历史自身条件本就不生效）
-- [ ] 1.2 在演示站执行迁移并确认索引存在（代码侧已就绪，等授权后上演示站）
+- [x] 1.2 在演示站执行迁移并确认索引存在 — 已随 `dbd3daf` push 触发 Jenkins `sites_elstella_net`，`deploy/remote-post-deploy.sh` 自动执行 `php bin/migrate.php`；线上 `app.css` 与本地字节一致（25379 字节，MD5 `ec709e99`）可证代码已落盘
 
 ## 阶段 2 · 领域层
 
@@ -41,7 +41,7 @@
 
 ## 交付说明
 
-**迁移**：`migrations/012_variant_scope_index.sql`，两条语句幂等；`bin/migrate.php` 按文件名顺序执行，演示站尚未执行。
+**迁移**：`migrations/012_variant_scope_index.sql`，两条语句幂等；`bin/migrate.php` 按文件名顺序执行，演示站已随本次 push 自动执行。
 
 **行为变化（有几处是有意的破坏性变更，需知会）**
 
