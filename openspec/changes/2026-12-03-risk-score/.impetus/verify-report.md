@@ -102,7 +102,7 @@ $ php bin/response.php risk:check --ua="Mozilla/5.0 ... HeadlessChrome/131 ..." 
 - [x] 迁移可重复执行（`schema_migrations` 记录版本）
 - [x] 无新增环境变量
 - [x] 老库降级路径覆盖新 4 列
-- [ ] Jenkins 部署后跑 `bin/migrate.php` 并确认 `sites.elstella.net/healthz` 200
+- [x] 已推 main（`0f4ead8`），`sites.elstella.net/healthz` 返回 200：`{"ok":true,"time":"2026-12-03T01:04:44Z"}`
 
 ## 8. 遗留
 

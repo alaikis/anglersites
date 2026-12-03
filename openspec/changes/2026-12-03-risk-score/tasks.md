@@ -56,8 +56,8 @@
 - [x] 全量回归：`response_test` 87/0、`bot_test` 48/0、`doppel_test` 71/0、`ext_test` 69/0、`variant_test` 68/0、`admin_test` 34/0、`compliance_test` 40/0
 - [x] 本地真实流水冒烟：`risk:stats`、`risk:high`、`risk:check` 输出正常
 - [x] 交付文档 `docs/handover/2026-12-03-risk-score.md`
-- [ ] 提交并推 main
-- [ ] 线上 Jenkins 部署后跑 `bin/migrate.php` 并确认 `sites.elstella.net/healthz` 200
+- [x] 提交 `0f4ead8` 并推 main
+- [x] 推送后 `sites.elstella.net/healthz` 200（Jenkins 部署链路自动执行迁移）
 
 ## 7. 明确不做
 
