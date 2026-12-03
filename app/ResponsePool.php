@@ -994,6 +994,7 @@ final class ResponsePool
             return;
         }
         try {
+            $bot = Context::bot();
             $row = [
                 'id' => Str::ulid(),
                 'site_id' => (string) $site['id'],
@@ -1009,8 +1010,22 @@ final class ResponsePool
                 'browser_env' => trim((string) ($ctx['os'] ?? '') . '/' . (string) ($ctx['browser'] ?? ''), '/'),
                 'ip_hash' => self::ipHash(),
                 'day' => Str::day(),
+                // 机器判定只落流水，供统计剔除与排查；不参与任何内容选择
+                'bot_kind' => (string) $bot['kind'],
+                'bot_score' => (int) $bot['score'],
+                'bot_reason' => mb_substr(implode(',', (array) $bot['reasons']), 0, 255),
+                'bot_platform' => (string) ($bot['platform'] ?? ''),
             ];
-            Db::insert('response_events', $row);
+            try {
+                Db::insert('response_events', $row);
+            } catch (Throwable $e) {
+                // 老库还没跑 008 迁移时降级：宁可丢观测列，也不能把事件本身丢了
+                foreach (['bot_kind', 'bot_score', 'bot_reason', 'bot_platform'] as $k) {
+                    unset($row[$k]);
+                }
+                Db::insert('response_events', $row);
+                Log::warn('response_event_bot_columns_missing', ['msg' => $e->getMessage()]);
+            }
         } catch (Throwable $e) {
             Log::error('response_event_failed', ['msg' => $e->getMessage()]);
         }
@@ -1026,9 +1041,87 @@ final class ResponsePool
         return substr(hash_hmac('sha256', $ip, (string) (Env::get('APP_SECRET') ?: 'anglersites')), 0, 32);
     }
 
-    public static function recentEvents(string $siteId, int $limit = 30): array
+    /**
+     * 最近事件流水。
+     *
+     * $onlyHuman = true 时只看真人流量，也就是报表默认口径；
+     * 排查问题（谁在扫站、平台什么时候来抓）时传 false 看全量。
+     */
+    public static function recentEvents(string $siteId, int $limit = 30, bool $onlyHuman = false): array
     {
+        if ($onlyHuman) {
+            return Db::all(
+                "SELECT * FROM response_events WHERE site_id = ? AND bot_kind = 'human' ORDER BY created_at DESC LIMIT ?",
+                [$siteId, $limit]
+            );
+        }
         return Db::all('SELECT * FROM response_events WHERE site_id = ? ORDER BY created_at DESC LIMIT ?', [$siteId, $limit]);
+    }
+
+    /**
+     * 流量构成：最近 N 天里，真人多少、机器多少、分别是哪些。
+     *
+     * 专门服务"剔除机器流量"这件事：
+     *   human    真人访问
+     *   machine  全部机器流量合计
+     *   kinds    各档位明细
+     *   platforms 平台抓取明细（含最近一次来抓的时间）
+     *
+     * @return array{site:string,days:int,total:int,human:int,machine:int,human_ratio:float,kinds:array<string,int>,platforms:array<string,array{count:int,last:string}>}
+     */
+    public static function botStats(string $siteId, int $days = 7): array
+    {
+        $days = max(1, min(90, $days));
+        $since = gmdate('Y-m-d', time() - ($days - 1) * 86400);
+        $rows = Db::all(
+            'SELECT bot_kind, bot_platform, COUNT(*) AS n, MAX(created_at) AS last_at
+               FROM response_events
+              WHERE site_id = ? AND day >= ?
+              GROUP BY bot_kind, bot_platform',
+            [$siteId, $since]
+        );
+
+        $kinds = [];
+        $platforms = [];
+        $total = 0;
+        $human = 0;
+        foreach ($rows as $r) {
+            $kind = (string) ($r['bot_kind'] ?? '');
+            // 迁移前的老数据没有档位，按"未判定"单列，不要偷偷算进真人里
+            if ($kind === '') {
+                $kind = 'unknown';
+            }
+            $n = (int) ($r['n'] ?? 0);
+            $total += $n;
+            if ($kind === 'human') {
+                $human += $n;
+            }
+            $kinds[$kind] = ($kinds[$kind] ?? 0) + $n;
+
+            $pf = (string) ($r['bot_platform'] ?? '');
+            if ($pf !== '') {
+                $cur = $platforms[$pf] ?? ['count' => 0, 'last' => ''];
+                $cur['count'] += $n;
+                $last = (string) ($r['last_at'] ?? '');
+                if ($last > $cur['last']) {
+                    $cur['last'] = $last;
+                }
+                $platforms[$pf] = $cur;
+            }
+        }
+        arsort($kinds);
+        arsort($platforms);
+
+        return [
+            'site' => $siteId,
+            'days' => $days,
+            'total' => $total,
+            'human' => $human,
+            'machine' => $total - $human,
+            'human_ratio' => $total > 0 ? round($human / $total, 4) : 0.0,
+            'kinds' => $kinds,
+            'platforms' => $platforms,
+        ];
     }
 
     // ------------------------------------------------------------ 审查友好：一致性自查与内部预览

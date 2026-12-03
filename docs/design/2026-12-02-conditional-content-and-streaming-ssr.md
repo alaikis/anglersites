@@ -116,9 +116,9 @@ CREATE INDEX idx_variants_site_entry ON variants(site_id, entry_id, status);
 
 - `op` 白名单：`eq / ne / in / notIn / contains / startsWith / exists / between / inCidr`
 - **字段白名单**（不在白名单一律拒绝保存，防止后台被当成表达式注入面）：  
-  `device, os, os_version, browser, language, country, region, city, referrer_host, utm_source, utm_medium, utm_campaign, query.*, time, day_of_week, bucket, is_new_visitor, entry_tag, is_bot`
+  `device, os, os_version, browser, language, country, region, city, referrer_host, utm_source, utm_medium, utm_campaign, query.*, time, day_of_week, bucket, is_new_visitor, entry_tag`
 - `region` / `city` 在 v2 中升为主要字段（GeoIP 精确到州/省，见 §5.2），不再只是国家级的补充
-- `is_bot` 为**布尔分类**（`human / search_bot / other_bot`），来源见 §5.5.1 的正向 DNS 验证；它可用于 SEO 与防护类变体，但**不提供"隐藏真实内容"的预设模板或命名**
+- **2026-12-03 修订**：`is_bot` 已从上述白名单移除。机器判定改为"只读观测"，写入 `response_events` 的 `bot_kind / bot_score / bot_reason / bot_platform`，用于统计剔除与流量排查；`Conditions::MACHINE_FIELDS` 显式拒绝这批字段作为条件，避免出现"给爬虫一套、给真人一套"的 cloaking 能力
 - **明确不提供**：`user_agent_raw`、`is_reviewer`、`is_auditor` 等指向"识别审核方"的字段（命名本身就是教唆，见 §5.1 能力 C 与 §5.5.2）
 
 ### 3.3 请求上下文采集 `Context`
@@ -129,7 +129,7 @@ CREATE INDEX idx_variants_site_entry ON variants(site_id, entry_id, status);
 Context::fromRequest(): array
   - country：Cloudflare CF-IPCountry（快，但只到国家级）
   - region / city：Geo::locate()（GeoLite2 City，本地 mmdb，见 §5.2.1）
-  - is_bot：UaClassifier（UA 粗筛 + 反向 DNS 正向验证，见 §5.5.1）
+  - is_bot：`Bot::detect()` 三层判定（UA 声明 → 反向 DNS / 官方网段自证 → 行为信号），输出档位 `human / verified_bot / search_bot / preview_bot / declared_bot / suspect_bot`；仅采集落库，不进条件字段白名单
   - UA 轻解析：device（mobile/tablet/desktop）、os、browser
   - Accept-Language 取首选 tag
   - query / referrer（只取 host）/ utm_*
@@ -421,7 +421,7 @@ if ($site->rating !== 'general' && config('app.deployment_mode') === 'saas_share
 
 **一句话结论**：UA 分流是防护与 SEO 工具，不是合规工具。真合规靠 5.2 的地理限制 + 5.3 的年龄门 + 5.4 的部署隔离，这三样才是能拿出来给平台/法务看的东西。
 
-所以产品的定位就清楚了：**给能力、不给预设**。字段白名单里有 `is_bot`（技术上它就是个条件），但后台不出现"审核模式""隐藏真实内容"这类命名与模板，文档只写 SEO 与防护用途。
+所以产品的定位就清楚了：**给能力、不给预设**。`is_bot` 现在连条件字段都不是了——它只落进 `response_events` 供统计剔除与流量排查，后台只显示"谁在抓、抓了多少"，不出现"审核模式""隐藏真实内容"这类命名与模板，也不提供按机器身份切换内容的路径。
 
 ### 5.6 审计与可证明性（低成本、高价值）
 

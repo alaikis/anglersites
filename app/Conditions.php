@@ -30,6 +30,15 @@ final class Conditions
     private const ROOTS = ['all'];
 
     /**
+     * 机器判定字段：只读观测，永久禁止作为条件。
+     *
+     * 这不是依赖"字段恰好不在白名单"，而是显式拒绝 + 明确报错。
+     * 理由：一旦条件能按 is_bot 分流，系统就具备"给爬虫看一套、给真人看另一套"的能力，
+     * 那正是广告平台政策里最要命的 cloaking。判定结果可以用来看报表，不能用来决定内容。
+     */
+    public const MACHINE_FIELDS = ['is_bot', 'bot_kind', 'bot_score', 'bot_reason', 'bot_platform', 'is_reviewer', 'is_auditor'];
+
+    /**
      * 校验表达式结构，返回错误列表（空数组 = 合法）
      * @return string[]
      */
@@ -55,6 +64,10 @@ final class Conditions
                 continue;
             }
             $field = (string) ($one['field'] ?? '');
+            if (in_array($field, self::MACHINE_FIELDS, true)) {
+                $errs[] = '第 ' . ($i + 1) . ' 条：字段 ' . $field . ' 属于机器判定，只能用于统计剔除与流量排查，不允许作为内容分流条件';
+                continue;
+            }
             if (!self::knownField($field)) {
                 $errs[] = '第 ' . ($i + 1) . ' 条：字段 ' . ($field === '' ? '(空)' : $field) . ' 不在白名单';
             }
@@ -83,6 +96,10 @@ final class Conditions
 
     public static function knownField(string $field): bool
     {
+        // 双保险：别的调用方绕过 validate 直接问，也拿不到机器判定字段
+        if (in_array($field, self::MACHINE_FIELDS, true)) {
+            return false;
+        }
         if (str_starts_with($field, 'query.')) {
             return preg_match('/^query\.[a-z0-9_]{1,32}$/i', $field) === 1;
         }

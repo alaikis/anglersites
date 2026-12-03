@@ -915,7 +915,9 @@ final class Admin
         $list = $current !== null ? ResponsePool::listOf($sid, (string) $current['id']) : [];
         $groups = $current !== null ? ResponsePool::groups((string) $current['id']) : [];
         $audit = $current !== null ? ResponsePool::audit($sid, (string) $current['id']) : null;
+        // 全量流水给排查用；看报表时上面那张构成卡片的"只看真人"才是准的
         $events = ResponsePool::recentEvents($sid, 20);
+        $bot = ResponsePool::botStats($sid, 7);
         Res::html(Views::admin('responses', [
             'site' => $c['site'],
             'slots' => $slots,
@@ -924,6 +926,7 @@ final class Admin
             'groups' => $groups,
             'audit' => $audit,
             'events' => $events,
+            'bot' => $bot,
         ], $c, '动态响应'));
     }
 

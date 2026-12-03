@@ -49,6 +49,8 @@ echo "-- 专项：response_test（响应池/资产/镜像/slug 路由）--"
 php tests/response_test.php "${BASE}" || FAIL=1
 echo "-- 专项：doppel_test（影分身粘性/策略/熔断/来源分池）--"
 php tests/doppel_test.php "${BASE}" || FAIL=1
+echo "-- 专项：bot_test（机器判定档位/条件隔离/统计口径）--"
+php tests/bot_test.php "${BASE}" || FAIL=1
 echo "-- 专项：admin_test（后台动态响应/分类标签/短链路由）--"
 php tests/admin_test.php "${BASE}" || FAIL=1
 echo "-- 基线：e2e --"

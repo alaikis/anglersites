@@ -1,3 +1,14 @@
+---
+AIGC:
+    Label: "1"
+    ContentProducer: 001191440300708461136T1XGW3
+    ProduceID: ccdb5f1afb85a6c9dc58ee10b06ac953_4ca39f04ee9a11f1961f525400f8a581
+    ReservedCode1: yOlv/o7O0uXdVpyCB/FpSJfJ3xZiE08aiUoEmslglNlLDI1aOhUVA6iXeKggjVqENt0/Wm6AgS5JkGDHNP+PyEvXhvL0gjg+zu8ovsa1BHpVHj9J6FME0FfEE9wc+cvgTw6a1TWHgEX33GtUwsnIf7EJoSyrAEY3SG43VeMciYSUKgWRiDGM54ZztRY=
+    ContentPropagator: 001191440300708461136T1XGW3
+    PropagateID: ccdb5f1afb85a6c9dc58ee10b06ac953_4ca39f04ee9a11f1961f525400f8a581
+    ReservedCode2: yOlv/o7O0uXdVpyCB/FpSJfJ3xZiE08aiUoEmslglNlLDI1aOhUVA6iXeKggjVqENt0/Wm6AgS5JkGDHNP+PyEvXhvL0gjg+zu8ovsa1BHpVHj9J6FME0FfEE9wc+cvgTw6a1TWHgEX33GtUwsnIf7EJoSyrAEY3SG43VeMciYSUKgWRiDGM54ZztRY=
+---
+
 # 验证报告：影分身（doppelganger）
 
 - 日期：2026-12-03
@@ -39,3 +50,4 @@
 ## 四、遗留说明
 
 - `response_test` 中媒体附件 / Range 两项在本地存储环境 SKIP，与本次改动无关。
+*（内容由AI生成，仅供参考）*

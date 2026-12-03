@@ -176,6 +176,8 @@ ok('未登录访问后台会跳登录', in_array($anon['status'], [302, 303], tr
 $rsp = http2('GET', $base . '/admin/s/' . $slug . '/responses', array_merge($host, ['Cookie: ' . $session]));
 ok('登录后动态响应页 200', $rsp['status'] === 200, 'status=' . $rsp['status'] . ' body=' . substr(preg_replace('/\s+/', ' ', strip_tags($rsp['body'])), 0, 200));
 ok('页面有槽表单', str_contains($rsp['body'], 'name="ref"') && str_contains($rsp['body'], '响应槽'));
+ok('页面有流量构成面板', str_contains($rsp['body'], '流量构成') && str_contains($rsp['body'], '真人占比'));
+ok('流量构成面板写明不参与分发', str_contains($rsp['body'], '只做统计剔除，不参与内容分发'));
 preg_match('/name="_csrf" value="([0-9a-f]{32,64})"/', $rsp['body'], $cm);
 $csrf = (string) ($cm[1] ?? '');
 ok('页面下发 CSRF 令牌', $csrf !== '');

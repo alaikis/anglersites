@@ -7,23 +7,30 @@
  *   device / os / os_version / browser / language
  *   country / region / city
  *   referrer_host / utm_source / utm_medium / utm_campaign / query.*
- *   time / day_of_week / bucket / is_new_visitor / entry_tag / is_bot
+ *   time / day_of_week / bucket / is_new_visitor / entry_tag
  *
  * 不提供：user_agent_raw、is_reviewer、is_auditor 之类的东西。
+ *
+ * 关于 is_bot：采集结果里仍带 is_bot（后台看板显示用），但它**不在 FIELDS 里**，
+ * 因此不能写进条件表达式、不能参与响应/分身分流。机器判定只服务统计与排查，
+ * 详见 app/Bot.php 顶部的用途边界说明。
  */
 declare(strict_types=1);
+
+// Bot 只被 Context 消费，这里随 Context 一起加载，避免每个入口都要单独 require。
+require_once __DIR__ . '/Bot.php';
 
 final class Context
 {
     /** @var ?array 单请求缓存 */
     private static ?array $cache = null;
 
-    /** 可当条件字段用的键（query.* 另算） */
+    /** 可当条件字段用的键（query.* 另算）；is_bot 等机器判定字段刻意不在其中 */
     public const FIELDS = [
         'device', 'os', 'os_version', 'browser', 'language',
         'country', 'region', 'city',
         'referrer_host', 'utm_source', 'utm_medium', 'utm_campaign',
-        'time', 'day_of_week', 'bucket', 'is_new_visitor', 'entry_tag', 'is_bot',
+        'time', 'day_of_week', 'bucket', 'is_new_visitor', 'entry_tag',
     ];
 
     /** @return array<string,mixed> */
@@ -147,19 +154,31 @@ final class Context
         return is_string($h) ? substr(strtolower($h), 0, 100) : '';
     }
 
-    /** is_bot 是个分类，不是开关：human / search_bot / other_bot */
+    /**
+     * is_bot 是个分类，不是开关：human / search_bot / other_bot
+     *
+     * 具体判定交给 Bot（多信号 + 反向 DNS 自证），这里只做粗粒度归并，保持老调用方兼容。
+     * 记住用途：这个值只用来分统计口径，不能当分流条件。
+     */
     public static function botClass(string $ua): string
     {
-        if ($ua === '') {
-            return 'other_bot';
+        $rdns = (string) (Env::get('BOT_RDNS') ?? '1') !== '0';
+        $r = Bot::detect($ua, $_SERVER, null, $rdns);
+        if ($r['kind'] === 'human') {
+            return 'human';
         }
-        if (preg_match('/Googlebot|bingbot|Baiduspider|YandexBot|DuckDuckBot|Slurp|crawler|spider/i', $ua)) {
-            return 'search_bot';
+        return in_array($r['kind'], ['search_bot', 'verified_bot'], true) ? 'search_bot' : 'other_bot';
+    }
+
+    /** 完整判定结果（后台/统计/排查用），不进条件字段 */
+    public static function bot(): array
+    {
+        static $memo = null;
+        if ($memo !== null) {
+            return $memo;
         }
-        if (preg_match('/bot\b|headless|curl|wget|python-requests|facebookexternalhit|Go-http-client/i', $ua)) {
-            return 'other_bot';
-        }
-        return 'human';
+        $rdns = (string) (Env::get('BOT_RDNS') ?? '1') !== '0';
+        return $memo = Bot::detect((string) ($_SERVER['HTTP_USER_AGENT'] ?? ''), $_SERVER, null, $rdns);
     }
 
     /** A/B 桶：cookie 优先，没有就按随机生成（Lax，一年） */

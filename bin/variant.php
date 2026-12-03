@@ -7,7 +7,7 @@
  *   list     列出变体        --site= [--entry=]
  *   on/off   启用 / 暂停      --site= --id=
  *   rm       逻辑删除        --site= --id=
- *   test     对给定上下文算一次命中（不上线）  --site= --entry= [--country=] [--region=] [--city=] [--device=] [--os=] [--browser=] [--language=] [--referrer=] [--utm-source=] [--utm-medium=] [--utm-campaign=] [--day=] [--hour=] [--bucket=] [--bot=] [--q.k=v ...]
+ *   test     对给定上下文算一次命中（不上线）  --site= --entry= [--country=] [--region=] [--city=] [--device=] [--os=] [--browser=] [--language=] [--referrer=] [--utm-source=] [--utm-medium=] [--utm-campaign=] [--day=] [--hour=] [--bucket=] [--q.k=v ...]
  *   check    校验一段条件表达式  --conditions='{"all":[...]}'
  *
  * 为什么要 CLI：条件命中必须能在命令行复现和断言，不能只靠点后台看效果。
@@ -110,7 +110,8 @@ function vb_ctx(array $opts): array
         'bucket' => strtoupper((string) ($opts['bucket'] ?? 'A')),
         'is_new_visitor' => (($opts['new'] ?? '0') === '1'),
         'entry_tag' => (string) ($opts['tag'] ?? ''),
-        'is_bot' => (string) ($opts['bot'] ?? 'human'),
+        // is_bot 不放进上下文：机器判定只做统计与排查，不参与变体选择。
+        // --bot 参数保留只为兼容老脚本，这里显式忽略并提示（见 vb_parse 后的告警）。
         'query' => [],
     ];
     foreach ($opts as $k => $v) {
@@ -225,8 +226,11 @@ switch ($action) {
         $ctx = vb_ctx($opts);
         [$v, $from] = Variants::forEntry((string) $site['id'], (string) $entry['id'], $ctx);
         out('上下文：');
-        foreach (['device', 'os', 'browser', 'language', 'country', 'region', 'city', 'referrer_host', 'utm_source', 'time', 'day_of_week', 'bucket', 'is_bot'] as $k) {
+        foreach (['device', 'os', 'browser', 'language', 'country', 'region', 'city', 'referrer_host', 'utm_source', 'time', 'day_of_week', 'bucket'] as $k) {
             out(sprintf('  %-14s %s', $k, (string) $ctx[$k]));
+        }
+        if (isset($opts['bot'])) {
+            out('  （提示）--bot 已不参与变体选择：机器判定只用于统计剔除，不能决定内容。');
         }
         if ($ctx['query'] !== []) {
             out('  query          ' . json_encode($ctx['query'], JSON_UNESCAPED_UNICODE));
@@ -262,7 +266,7 @@ switch ($action) {
         out('  list    --site= [--entry=]');
         out('  on/off  --site= --id=');
         out('  rm      --site= --id=');
-        out('  test    --site= --entry= [--country=] [--region=] [--city=] [--device=] [--os=] [--browser=] [--language=] [--referrer=] [--utm-source=] [--day=] [--hour=] [--bucket=] [--bot=] [--q.名字=值]');
+        out('  test    --site= --entry= [--country=] [--region=] [--city=] [--device=] [--os=] [--browser=] [--language=] [--referrer=] [--utm-source=] [--day=] [--hour=] [--bucket=] [--q.名字=值]');
         out('  check   --conditions={\'all\':[...]}');
         break;
 }

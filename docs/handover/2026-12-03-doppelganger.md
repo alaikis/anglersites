@@ -1,3 +1,14 @@
+---
+AIGC:
+    Label: "1"
+    ContentProducer: 001191440300708461136T1XGW3
+    ProduceID: ccdb5f1afb85a6c9dc58ee10b06ac953_4b690590ee9a11f1961f525400f8a581
+    ReservedCode1: ZMyXChvSvPWO80xIHcwkhA3PO/3eo23CBmzidOZL9P0w8FELUGBBvf/ChG7xW5nS58LP/bVRSsbm+5ciYMnlJNFDyCLp+g9x/qlojG8JR885pI34leTYTMFR/LX9r4SL90c0Nkd6CKjC/DsJ1oxmB4vrbzuV/qjbhSGyD8a/G1L0OkpyX6WTXh6EElw=
+    ContentPropagator: 001191440300708461136T1XGW3
+    PropagateID: ccdb5f1afb85a6c9dc58ee10b06ac953_4b690590ee9a11f1961f525400f8a581
+    ReservedCode2: ZMyXChvSvPWO80xIHcwkhA3PO/3eo23CBmzidOZL9P0w8FELUGBBvf/ChG7xW5nS58LP/bVRSsbm+5ciYMnlJNFDyCLp+g9x/qlojG8JR885pI34leTYTMFR/LX9r4SL90c0Nkd6CKjC/DsJ1oxmB4vrbzuV/qjbhSGyD8a/G1L0OkpyX6WTXh6EElw=
+---
+
 # 交付说明：影分身（分身池 / 粘性防飘 / 来源分身）
 
 - 日期：2026-12-03
@@ -110,3 +121,4 @@ php bin/response.php group:policy --site=xxx --slot=r-abc --group=google --polic
 - Safari ITP 可能把 `dfid` 砍到 7 天，过期后走降级链。
 - 隐私模式拿不到 cookie，必然重算；不为它引入深度指纹。
 - 替身只允许一层，不支持「替身再派生」。
+*（内容由AI生成，仅供参考）*

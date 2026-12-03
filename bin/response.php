@@ -17,7 +17,7 @@
  *   list         列出响应    --site= --slot=
  *   on/off       启用 / 暂停  --site= --id=
  *   rm           逻辑删除    --site= --id=
- *   test         算一次命中（不上线）  --site= --slot= [--device=] [--os=] [--browser=] [--country=] [--region=] [--language=] [--referrer=] [--bucket=] [--bot=] [--hour=] [--q.k=v ...]
+ *   test         算一次命中（不上线）  --site= --slot= [--device=] [--os=] [--browser=] [--country=] [--region=] [--language=] [--referrer=] [--bucket=] [--hour=] [--q.k=v ...]
  *   log          最近响应流水  --site= [--limit=30]
  *
  * 为什么要有 CLI：暗响应的命中与否必须能在命令行复现，不能只靠投放到线上去猜。
@@ -116,7 +116,7 @@ function rp_ctx(array $opts): array
         'bucket' => (string) ($opts['bucket'] ?? 'b-000'),
         'is_new_visitor' => (bool) ($opts['new'] ?? false),
         'entry_tag' => null,
-        'is_bot' => (string) ($opts['bot'] ?? 'none'),
+        // is_bot 不再进上下文：机器判定只做统计剔除与排查，不能作为分流条件
         'query' => [],
     ];
     foreach ($opts as $k => $v) {
@@ -306,14 +306,63 @@ switch ($action) {
 
     case 'log':
         $site = rp_site($opts);
-        $rows = ResponsePool::recentEvents((string) $site['id'], (int) ($opts['limit'] ?? 30));
+        $onlyHuman = (string) ($opts['human'] ?? '') === '1';
+        $rows = ResponsePool::recentEvents((string) $site['id'], (int) ($opts['limit'] ?? 30), $onlyHuman);
         if ($rows === []) {
             out('（暂无流水）');
             break;
         }
-        foreach ($rows as $r) {
-            out(sprintf('%s %-10s %-3d %s %s', (string) $r['created_at'], (string) $r['decision'], (int) $r['status'], (string) $r['country'], (string) $r['path']));
+        if ($onlyHuman) {
+            out('口径：只看真人流量（--human=1）');
         }
+        foreach ($rows as $r) {
+            out(sprintf(
+                '%s %-10s %-3d %-2s %-13s %s %s',
+                (string) $r['created_at'],
+                (string) $r['decision'],
+                (int) $r['status'],
+                (string) $r['country'],
+                (string) ($r['bot_kind'] ?? '') === '' ? 'unknown' : (string) $r['bot_kind'],
+                (string) ($r['path'] ?? ''),
+                (string) ($r['bot_reason'] ?? '') === '' ? '' : '· ' . (string) $r['bot_reason']
+            ));
+        }
+        break;
+
+    case 'bot:stats':
+        $site = rp_site($opts);
+        $s = ResponsePool::botStats((string) $site['id'], (int) ($opts['days'] ?? 7));
+        out('站点：' . (string) $site['name'] . '（近 ' . $s['days'] . ' 天）');
+        out('总访问 ' . $s['total'] . ' · 真人 ' . $s['human'] . ' · 机器 ' . $s['machine'] . ' · 真人占比 ' . round($s['human_ratio'] * 100, 1) . '%');
+        if ($s['kinds'] !== []) {
+            out('');
+            out('按档位：');
+            foreach ($s['kinds'] as $k => $n) {
+                out(sprintf('  %-14s %d', $k, $n));
+            }
+        }
+        if ($s['platforms'] !== []) {
+            out('');
+            out('按抓取方（最近一次）：');
+            foreach ($s['platforms'] as $p => $info) {
+                out(sprintf('  %-14s %-5d %s', $p, $info['count'], $info['last']));
+            }
+        }
+        break;
+
+    case 'bot:check':
+        // 排查单条请求：给 UA 和 IP，看判定结果与命中原因
+        $ua = (string) ($opts['ua'] ?? '');
+        $ip = (string) ($opts['ip'] ?? '');
+        if ($ua === '') {
+            fail('用法：php bin/response.php bot:check --ua="Mozilla/5.0 ..." [--ip=1.2.3.4]');
+        }
+        Bot::flush();
+        $r = Bot::detect($ua, [], $ip === '' ? null : $ip, (string) ($opts['rdns'] ?? '1') !== '0');
+        out('判定：' . Bot::explain($r));
+        out('档位：' . $r['kind'] . '（可信度 ' . $r['score'] . '/100）');
+        out('自证：' . ($r['verified'] ? '已通过反向 DNS 校验' : '未通过校验，仅凭 UA 自报'));
+        out('用途提醒：该结果只用于统计剔除与排查，不能作为内容分流条件。');
         break;
 
     case 'doppel:seed':
@@ -413,5 +462,10 @@ switch ($action) {
         out('用法：php bin/response.php <动作> [--参数=值]');
         out('动作：asset:add asset:list mirror:add mirror:list url target slot:add slot:list slot:seed add list on off rm test log');
         out('影分身：doppel:seed doppel:sticky group:policy');
+        out('流量观测：');
+        out('  log --site=标识 [--limit=30] [--human=1]   最近流水；--human=1 只看真人');
+        out('  bot:stats --site=标识 [--days=7]           在某个站点看流量构成（真人/机器/档位/抓取平台）');
+        out('  bot:check --ua="..." [--ip=x.x.x.x] [--rdns=0]  给一个 UA 现场判定，排查用');
+        out('注意：机器判定只用于统计剔除与流量排查，不作为内容分流条件。');
         break;
 }

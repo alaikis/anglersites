@@ -1,6 +1,6 @@
 <?php
 /** @var array $site */ /** @var array $slots */ /** @var ?array $current */
-/** @var array $list */ /** @var array $groups */ /** @var ?array $audit */ /** @var array $events */
+/** @var array $list */ /** @var array $groups */ /** @var ?array $audit */ /** @var array $events */ /** @var array $bot */
 $base = '/admin/s/' . $site['slug'];
 $types = ['download' => '下载', 'html' => 'HTML', 'image' => '图片', 'video' => '视频', 'redirect' => '跳转'];
 $assets = $assets ?? [];
@@ -17,6 +17,56 @@ $assets = $assets ?? [];
     <a class="btn" href="<?= Str::h($base) ?>/responses/docs">字段说明</a>
   </div>
 </div>
+
+      <div class="card" style="margin-bottom:var(--s4)">
+        <div style="padding:var(--s3) var(--s4);border-bottom:1px solid var(--c-border);display:flex;justify-content:space-between;align-items:center;gap:var(--s3)">
+          <b>流量构成（近 <?= (int) ($bot['days'] ?? 7) ?> 天）</b>
+          <span class="muted" style="font-size:12px">只做统计剔除，不参与内容分发</span>
+        </div>
+        <div class="card-pad">
+          <div style="display:flex;gap:var(--s5);flex-wrap:wrap;margin-bottom:var(--s3)">
+            <div><div class="muted" style="font-size:12px">总访问</div><div style="font-size:20px;font-weight:600"><?= (int) ($bot['total'] ?? 0) ?></div></div>
+            <div><div class="muted" style="font-size:12px">真人</div><div style="font-size:20px;font-weight:600"><?= (int) ($bot['human'] ?? 0) ?></div></div>
+            <div><div class="muted" style="font-size:12px">机器</div><div style="font-size:20px;font-weight:600"><?= (int) ($bot['machine'] ?? 0) ?></div></div>
+            <div><div class="muted" style="font-size:12px">真人占比</div><div style="font-size:20px;font-weight:600"><?= round(((float) ($bot['human_ratio'] ?? 0)) * 100, 1) ?>%</div></div>
+          </div>
+
+          <?php if (empty($bot['total'])): ?>
+            <div class="muted" style="font-size:12.5px">这段时间还没有响应流水，跑起量之后这里会自动出数。</div>
+          <?php else: ?>
+            <table style="margin-bottom:var(--s3)">
+              <thead><tr><th>档位</th><th style="width:90px">次数</th><th style="width:110px">占比</th></tr></thead>
+              <tbody>
+              <?php foreach (($bot['kinds'] ?? []) as $kind => $n): ?>
+                <?php $pct = (int) ($bot['total'] ?? 0) > 0 ? round((int) $n / (int) $bot['total'] * 100, 1) : 0; ?>
+                <tr>
+                  <td><?= Str::h(Bot::label((string) $kind)) ?></td>
+                  <td><?= (int) $n ?></td>
+                  <td class="muted"><?= $pct ?>%</td>
+                </tr>
+              <?php endforeach; ?>
+              </tbody>
+            </table>
+
+            <?php if (!empty($bot['platforms'])): ?>
+              <div class="muted" style="font-size:12px;margin-bottom:6px">按抓取方（谁在抓，最后一次来的时间）</div>
+              <table>
+                <thead><tr><th>平台</th><th style="width:90px">次数</th><th style="width:170px">最近一次</th></tr></thead>
+                <tbody>
+                <?php foreach ($bot['platforms'] as $pf => $info): ?>
+                  <tr>
+                    <td class="mono" style="font-size:12.5px"><?= Str::h((string) $pf) ?></td>
+                    <td><?= (int) ($info['count'] ?? 0) ?></td>
+                    <td class="muted"><?= Str::h((string) (($info['last'] ?? '') !== '' ? Views::time((string) $info['last']) : '-')) ?></td>
+                  </tr>
+                <?php endforeach; ?>
+                </tbody>
+              </table>
+            <?php endif; ?>
+          <?php endif; ?>
+        </div>
+      </div>
+
 
 <div class="grid-2" style="display:grid;grid-template-columns:300px 1fr;gap:var(--s4);align-items:start">
   <div class="card" style="padding:var(--s4)">
@@ -269,11 +319,19 @@ $assets = $assets ?? [];
           <div class="empty"><p>还没有访问记录。</p></div>
         <?php else: ?>
           <table>
-            <thead><tr><th style="width:160px">时间</th><th style="width:80px">槽</th><th style="width:90px">来源</th><th style="width:60px">状态</th><th style="width:90px">设备</th><th>地区</th></tr></thead>
+            <thead><tr><th style="width:160px">时间</th><th style="width:110px">流量</th><th style="width:80px">槽</th><th style="width:90px">来源</th><th style="width:60px">状态</th><th style="width:90px">设备</th><th>地区</th></tr></thead>
             <tbody>
             <?php foreach ($events as $e): ?>
               <tr>
                 <td class="muted"><?= Views::time((string) $e['created_at']) ?></td>
+                <td>
+                  <?php $bk = (string) ($e['bot_kind'] ?? ''); ?>
+                  <?php if ($bk === '' ): ?>
+                    <span class="muted">未判定</span>
+                  <?php else: ?>
+                    <span class="badge badge-muted" title="<?= Str::h((string) ($e['bot_reason'] ?? '')) ?>"><?= Str::h(Bot::label($bk)) ?></span>
+                  <?php endif; ?>
+                </td>
                 <td class="mono"><?= Str::h((string) ($e['slot_ref'] ?? '-')) ?></td>
                 <td><span class="badge badge-muted"><?= Str::h((string) $e['source']) ?></span></td>
                 <td><?= (int) $e['status'] ?></td>
