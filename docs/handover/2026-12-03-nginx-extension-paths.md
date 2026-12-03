@@ -1,3 +1,14 @@
+---
+AIGC:
+    Label: "1"
+    ContentProducer: 001191440300708461136T1XGW3
+    ProduceID: ccdb5f1afb85a6c9dc58ee10b06ac953_d9940d76eed811f1a20652540072b1e8
+    ReservedCode1: FcDJr0Siq9gFRKctkvT3ldBzdc+yO3iv++V7x4QjDMwxT77WtLs4D02DnGZ+mVqDP33kZrZrSrgbX/IrB61YalVKiSVOMX1J/wUx759CNItsJiht6vj5c/TtjGw4QnHGGS4Pa6qhJYkBdjeF0CPrH3UIAcrAeGEYYNVFGWINc+E6ciICz/D71a/XJxI=
+    ContentPropagator: 001191440300708461136T1XGW3
+    PropagateID: ccdb5f1afb85a6c9dc58ee10b06ac953_d9940d76eed811f1a20652540072b1e8
+    ReservedCode2: FcDJr0Siq9gFRKctkvT3ldBzdc+yO3iv++V7x4QjDMwxT77WtLs4D02DnGZ+mVqDP33kZrZrSrgbX/IrB61YalVKiSVOMX1J/wUx759CNItsJiht6vj5c/TtjGw4QnHGGS4Pa6qhJYkBdjeF0CPrH3UIAcrAeGEYYNVFGWINc+E6ciICz/D71a/XJxI=
+---
+
 # 2026-12-03 顶层路径 404 真因与 nginx 放行方案（extension 片段）
 
 ## 症状
@@ -77,3 +88,4 @@ rm -f /www/server/panel/vhost/nginx/extension/sites.elstella.net/anglersites-pat
 `app/Controllers/Admin.php` 已调用 `Souls::listOf()` 注入 `souls`，
 entries 页的「灵魂 · 分身条件组」「分身 · 条目级变体」「影分身池 · 跨条目粘性分身」三块入口都在代码里。
 `/admin/s/rakreel/entries` 匿名访问 303 属预期（需登录）。
+*（内容由AI生成，仅供参考）*

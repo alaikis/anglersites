@@ -1,3 +1,14 @@
+---
+AIGC:
+    Label: "1"
+    ContentProducer: 001191440300708461136T1XGW3
+    ProduceID: ccdb5f1afb85a6c9dc58ee10b06ac953_e856835aeeb511f1a20652540072b1e8
+    ReservedCode1: u6vP9taRC+iKxgtssJ3MVC0IibSYzPpIqNQr5nlQxXMzVGIvVUPK/4db7bjQZGwTEAwBqGbHqupeX9EFx+4Vuq1sO+J0/3CyLUMEZ4Mf/TtVBEK38YZFsVTlauz3v7yYSK1T6dX22Pij50pVpFLc2PkEAT/X66JzI8RhvxBYlJZNdwH6MNUoza90MtA=
+    ContentPropagator: 001191440300708461136T1XGW3
+    PropagateID: ccdb5f1afb85a6c9dc58ee10b06ac953_e856835aeeb511f1a20652540072b1e8
+    ReservedCode2: u6vP9taRC+iKxgtssJ3MVC0IibSYzPpIqNQr5nlQxXMzVGIvVUPK/4db7bjQZGwTEAwBqGbHqupeX9EFx+4Vuq1sO+J0/3CyLUMEZ4Mf/TtVBEK38YZFsVTlauz3v7yYSK1T6dX22Pij50pVpFLc2PkEAT/X66JzI8RhvxBYlJZNdwH6MNUoza90MtA=
+---
+
 # 设计：风险分（C 档）
 
 ## 1. 一句话
@@ -120,3 +131,4 @@ is_reviewer, is_auditor
 | 风险分参与分流 | 红线 |
 | 自动处置 | 分是观测，处置需人判断 |
 | 跨会话识别 | 合规上前提不够，且 `fp_weak` 达不到设备号精度 |
+*（内容由AI生成，仅供参考）*

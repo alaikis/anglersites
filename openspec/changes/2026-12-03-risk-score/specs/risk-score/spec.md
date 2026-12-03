@@ -1,3 +1,14 @@
+---
+AIGC:
+    Label: "1"
+    ContentProducer: 001191440300708461136T1XGW3
+    ProduceID: ccdb5f1afb85a6c9dc58ee10b06ac953_ea150102eeb511f1a20652540072b1e8
+    ReservedCode1: JJw4YCXcGjgE1++R0kcqX4heBWp0jnczINftps1taXRp9PsS3w4g5CzvdiVGc8bDHPn6DG1q/MCekSwSkWGd6BNKIlOjGcQZKK5d0kaGceyc838FhQFKLn4buxkvkUO4wRApb+DKLz2vLrUUx7KT5X+U4Nr4G5NM4/c+xD2QY4+vxzjqVCdeEkasmSI=
+    ContentPropagator: 001191440300708461136T1XGW3
+    PropagateID: ccdb5f1afb85a6c9dc58ee10b06ac953_ea150102eeb511f1a20652540072b1e8
+    ReservedCode2: JJw4YCXcGjgE1++R0kcqX4heBWp0jnczINftps1taXRp9PsS3w4g5CzvdiVGc8bDHPn6DG1q/MCekSwSkWGd6BNKIlOjGcQZKK5d0kaGceyc838FhQFKLn4buxkvkUO4wRApb+DKLz2vLrUUx7KT5X+U4Nr4G5NM4/c+xD2QY4+vxzjqVCdeEkasmSI=
+---
+
 # 规格：风险分观测（risk-score）
 
 ## ADDED Requirements
@@ -125,3 +136,4 @@
 
 - **WHEN** 执行 `risk:check --ua="..." --ip=x.x.x.x`
 - **THEN** 输出机器判定结果、风险分与档位、分项、弱指纹，且不落库
+*（内容由AI生成，仅供参考）*

@@ -1,3 +1,14 @@
+---
+AIGC:
+    Label: "1"
+    ContentProducer: 001191440300708461136T1XGW3
+    ProduceID: ccdb5f1afb85a6c9dc58ee10b06ac953_e653a218eeb511f1961f525400f8a581
+    ReservedCode1: XspIRFWc1yF6T1N7VRm1cJ+lAfo6YgyP63quk/WHSNnbvNenS6OzH5oXa38yfAxllh/wSylCY6DldRIdSWH1mozyms41V4FnGfCVYLsUe0NnnQifDLGNOIu6DnI41NXYwxwcK6kqzWAPqq4OrJa5pudYWpVG5iMww4Ya6IhY+9JnBD2yqONKwNUvUMw=
+    ContentPropagator: 001191440300708461136T1XGW3
+    PropagateID: ccdb5f1afb85a6c9dc58ee10b06ac953_e653a218eeb511f1961f525400f8a581
+    ReservedCode2: XspIRFWc1yF6T1N7VRm1cJ+lAfo6YgyP63quk/WHSNnbvNenS6OzH5oXa38yfAxllh/wSylCY6DldRIdSWH1mozyms41V4FnGfCVYLsUe0NnnQifDLGNOIu6DnI41NXYwxwcK6kqzWAPqq4OrJa5pudYWpVG5iMww4Ya6IhY+9JnBD2yqONKwNUvUMw=
+---
+
 # 风险分（C 档）：指纹签名 + Bot 判定 + 行为信号合成一个分
 
 日期：2026-12-03 ｜ 分支：`main` ｜ 变更目录：`openspec/changes/2026-12-03-risk-score/`
@@ -155,3 +166,4 @@ $ php bin/response.php risk:check --ua="... HeadlessChrome/131 ..." --rdns=0
 - 真要上 B 档：转化页 async 注入自托管 ThumbmarkJS，beacon 回传 `client_fp` 落表，再把 `client_fp` 作为第五层信号加进 `Risk`（仍然只进流水）；
 - 报表侧按 `risk_band` 出"干净流量"口径，和 `bot_kind='human'` 交叉看，两个口径差得多就说明有伪装爬虫在里面；
 - 想把"可疑突增"做成告警：读 `riskStats()['bands']` 环比即可，不用动分流。
+*（内容由AI生成，仅供参考）*

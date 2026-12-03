@@ -1,3 +1,14 @@
+---
+AIGC:
+    Label: "1"
+    ContentProducer: 001191440300708461136T1XGW3
+    ProduceID: ccdb5f1afb85a6c9dc58ee10b06ac953_4d847c95eefd11f1961f525400f8a581
+    ReservedCode1: e/OBPEm6zJ/Vus3tH9xZgYpyj99J4iGrK0Xjmar56gsy+R4eweRdumNg/Acw8761hzjNOHLVSYEOhjw+XAMhQLmWpLzmoHa+xzuL59VwK2p5wDVt1fokw6og2uERsfQku3ExZ7MnLY0iafd1EzcGMYMpvqwcZtFqSp4HpOu77hii7ZGEWytJX+egp2Q=
+    ContentPropagator: 001191440300708461136T1XGW3
+    PropagateID: ccdb5f1afb85a6c9dc58ee10b06ac953_4d847c95eefd11f1961f525400f8a581
+    ReservedCode2: e/OBPEm6zJ/Vus3tH9xZgYpyj99J4iGrK0Xjmar56gsy+R4eweRdumNg/Acw8761hzjNOHLVSYEOhjw+XAMhQLmWpLzmoHa+xzuL59VwK2p5wDVt1fokw6og2uERsfQku3ExZ7MnLY0iafd1EzcGMYMpvqwcZtFqSp4HpOu77hii7ZGEWytJX+egp2Q=
+---
+
 # 交付记录：后台 entries 拆分 + 分身表单化 + 统计零值修复（2026-12-03）
 
 ## 一、用户报障
@@ -53,3 +64,4 @@
 ## 五、遗留
 - 分身作用域扩展到 media / term / template 属大改动，按流程单独立项：`openspec/changes/2026-12-03-variant-scope/`（proposal / design / tasks 已就位，表单化部分已在本次交付）。
 - 本次未改 `docs/`、`openspec/changes/2026-12-03-risk-score/` 等既有未提交的文件，保持工作区干净。
+*（内容由AI生成，仅供参考）*

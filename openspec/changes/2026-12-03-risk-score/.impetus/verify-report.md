@@ -1,3 +1,14 @@
+---
+AIGC:
+    Label: "1"
+    ContentProducer: 001191440300708461136T1XGW3
+    ProduceID: ccdb5f1afb85a6c9dc58ee10b06ac953_eb0c4f51eeb511f1a20652540072b1e8
+    ReservedCode1: g6jg3BK+lS+PNv0iFcl8yOdoczJNO9ntfBnlhjn+6wyC7437M2KzgEIxN5PvPLUJdR2Ww5wIQp7WUyEfSFlkWnOAnICAgi3vYnnOtnROEgzYFjMTYk4JqFxhDHyF60e9/QdCNCl0dEJ6AYpOrLWAdgj5N1FSv3QxPl3lj7y1p4c8ZV7bz2NOqr9PeIU=
+    ContentPropagator: 001191440300708461136T1XGW3
+    PropagateID: ccdb5f1afb85a6c9dc58ee10b06ac953_eb0c4f51eeb511f1a20652540072b1e8
+    ReservedCode2: g6jg3BK+lS+PNv0iFcl8yOdoczJNO9ntfBnlhjn+6wyC7437M2KzgEIxN5PvPLUJdR2Ww5wIQp7WUyEfSFlkWnOAnICAgi3vYnnOtnROEgzYFjMTYk4JqFxhDHyF60e9/QdCNCl0dEJ6AYpOrLWAdgj5N1FSv3QxPl3lj7y1p4c8ZV7bz2NOqr9PeIU=
+---
+
 # 验证报告：风险分（C 档）
 
 日期：2026-12-03 ｜ 变更：`2026-12-03-risk-score`
@@ -109,3 +120,4 @@ $ php bin/response.php risk:check --ua="Mozilla/5.0 ... HeadlessChrome/131 ..." 
 - 浏览器端 JS 指纹（B 档）未做，`fp_weak` 替代不了；
 - 风险分不进入报表页面，仅有 CLI；
 - 未做告警；`riskStats()` 已可直接用于环比。
+*（内容由AI生成，仅供参考）*

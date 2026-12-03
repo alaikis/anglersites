@@ -1,3 +1,14 @@
+---
+AIGC:
+    Label: "1"
+    ContentProducer: 001191440300708461136T1XGW3
+    ProduceID: ccdb5f1afb85a6c9dc58ee10b06ac953_e933257aeeb511f1961f525400f8a581
+    ReservedCode1: IJz4TiUdl8ULOxWmh47HWKlHMaHf6PrVDNmoR9cA/2FLqMbRCm32zop9m1tUccWu2cBlRRrPdlt8VzQqoWfrwB3Q6cjzfyE5M0SWkmsFM79hApoJ/iixnxBj+/hCtg9gDe3trhY3CYkq3EGxL1ueNFIbr59eyiDtQGT7rC2xssN7yNdQWJ1PgQmmfus=
+    ContentPropagator: 001191440300708461136T1XGW3
+    PropagateID: ccdb5f1afb85a6c9dc58ee10b06ac953_e933257aeeb511f1961f525400f8a581
+    ReservedCode2: IJz4TiUdl8ULOxWmh47HWKlHMaHf6PrVDNmoR9cA/2FLqMbRCm32zop9m1tUccWu2cBlRRrPdlt8VzQqoWfrwB3Q6cjzfyE5M0SWkmsFM79hApoJ/iixnxBj+/hCtg9gDe3trhY3CYkq3EGxL1ueNFIbr59eyiDtQGT7rC2xssN7yNdQWJ1PgQmmfus=
+---
+
 # 任务：风险分（C 档）
 
 ## 1. 打分核心
@@ -64,3 +75,4 @@
 - [x] 不做浏览器端 JS 指纹（B 档）
 - [x] 风险分不进 `Conditions`、不参与内容分流
 - [x] 不做自动处置、不做跨会话识别、不识别审核员
+*（内容由AI生成，仅供参考）*

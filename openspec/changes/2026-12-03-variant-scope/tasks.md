@@ -1,3 +1,14 @@
+---
+AIGC:
+    Label: "1"
+    ContentProducer: 001191440300708461136T1XGW3
+    ProduceID: ccdb5f1afb85a6c9dc58ee10b06ac953_51164d35eefd11f1a20652540072b1e8
+    ReservedCode1: eia2xo3dvXcBa0hoLoJkTdIYuD8cE7e8B+0CMcj3+uza9yK1ZJzZUPoDp2FPmLIAbCLuk/gywoAhV/UGpWWahbRyPlgpcEvD6FwvKkipyUw4o2gP+NLkkOsP9lJMVH04p3u+x5xDxR99vXUFskupGl4A1QtjT/DqViXHkPGaxUwNb/f2JMXyBD2X+KY=
+    ContentPropagator: 001191440300708461136T1XGW3
+    PropagateID: ccdb5f1afb85a6c9dc58ee10b06ac953_51164d35eefd11f1a20652540072b1e8
+    ReservedCode2: eia2xo3dvXcBa0hoLoJkTdIYuD8cE7e8B+0CMcj3+uza9yK1ZJzZUPoDp2FPmLIAbCLuk/gywoAhV/UGpWWahbRyPlgpcEvD6FwvKkipyUw4o2gP+NLkkOsP9lJMVH04p3u+x5xDxR99vXUFskupGl4A1QtjT/DqViXHkPGaxUwNb/f2JMXyBD2X+KY=
+---
+
 # 任务：分身作用域扩展
 
 ## 已完成（随 2026-12-03 那次发布一并上线）
@@ -20,3 +31,4 @@
 - [ ] 10. `tests/variant_scope_test.php`：四类对象各自命中 / 兜底 / 优先级 / 跨站拒绝 / 白名单越界丢弃
 - [ ] 11. `tests/variant_test.php` + `entry_page_test.php` 回归不被影响
 - [ ] 12. 纳入 `scripts/verify.sh`，verify-report 回填
+*（内容由AI生成，仅供参考）*

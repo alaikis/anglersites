@@ -1,3 +1,14 @@
+---
+AIGC:
+    Label: "1"
+    ContentProducer: 001191440300708461136T1XGW3
+    ProduceID: ccdb5f1afb85a6c9dc58ee10b06ac953_4fe0a61eeefd11f1a20652540072b1e8
+    ReservedCode1: Rvh+jkYNVOH4OB1l51j40njxi+CfTawE24uiDspBgmuVk8e8ctIVh3EFMfy2gpFksOW/BWOzU2ynof/aG9UymzzEAcWEtwCoV4soPnI7ISdvAcO0XpfCHRMQgmD5m9yHK6hhWF1SaiTjSMTAQLaw51PvW9rg0KOwFbUYzPLzMai/vUKt/u1R+y6ZLXo=
+    ContentPropagator: 001191440300708461136T1XGW3
+    PropagateID: ccdb5f1afb85a6c9dc58ee10b06ac953_4fe0a61eeefd11f1a20652540072b1e8
+    ReservedCode2: Rvh+jkYNVOH4OB1l51j40njxi+CfTawE24uiDspBgmuVk8e8ctIVh3EFMfy2gpFksOW/BWOzU2ynof/aG9UymzzEAcWEtwCoV4soPnI7ISdvAcO0XpfCHRMQgmD5m9yHK6hhWF1SaiTjSMTAQLaw51PvW9rg0KOwFbUYzPLzMai/vUKt/u1R+y6ZLXo=
+---
+
 # 设计：分身作用域扩展
 
 ## 1. 对象模型
@@ -40,3 +51,4 @@ Variants::forTarget(siteId, target, targetRef, collectionId=null): array
 - `Variants::create` 增加 target 与 target_ref 归属校验：目标必须属于当前站点，否则 404。
 - 字段白名单外的 payload 键直接丢弃并记 `invalid_payload_key` 日志，不抛 500。
 - 空 payload 允许（只做条件分组占位），但在后台显示为「不改内容」。
+*（内容由AI生成，仅供参考）*

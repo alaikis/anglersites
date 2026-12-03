@@ -2,12 +2,14 @@
 AIGC:
     Label: "1"
     ContentProducer: 001191440300708461136T1XGW3
-    ProduceID: ccdb5f1afb85a6c9dc58ee10b06ac953_17f60b80eedb11f1a20652540072b1e8
-    ReservedCode1: rv/tkb4wRF0ZvMS1ILz0j5pRoLMhSpswHptwDlg+edtiVrhKmY+ZIou6pvEV+DAY5VGqC/EIEbo4cJIWFmrLSe2A0P9FWAN9Y6iUnUbjV50T4/wp481n6bVm5NqNz7KxgsqlQ3KStGou/JGaCXqrBfkVrA1epScfWbKO3IWw2zzfOZkRKbqQTDqfj4U=
+    ProduceID: ccdb5f1afb85a6c9dc58ee10b06ac953_930c99f7eedd11f1a20652540072b1e8
+    ReservedCode1: BfbEYtEQueUgeAoDgOds9idldRFSr7ZrYWHXwpT1HBVZHzmducHkXVqrl4yZuP8wk2AdSqv1ze+4mD/HpDF8ZU/sCNCweYwq297dOsw40iVWSDb1LL4mN7cuzZBdrTgMjNjkr4VqzytMUKy8c+ESOuQAP/Fht3fNgCYYWcozx1gxcw4UZUZsylnE3FI=
     ContentPropagator: 001191440300708461136T1XGW3
-    PropagateID: ccdb5f1afb85a6c9dc58ee10b06ac953_17f60b80eedb11f1a20652540072b1e8
-    ReservedCode2: rv/tkb4wRF0ZvMS1ILz0j5pRoLMhSpswHptwDlg+edtiVrhKmY+ZIou6pvEV+DAY5VGqC/EIEbo4cJIWFmrLSe2A0P9FWAN9Y6iUnUbjV50T4/wp481n6bVm5NqNz7KxgsqlQ3KStGou/JGaCXqrBfkVrA1epScfWbKO3IWw2zzfOZkRKbqQTDqfj4U=
+    PropagateID: ccdb5f1afb85a6c9dc58ee10b06ac953_930c99f7eedd11f1a20652540072b1e8
+    ReservedCode2: BfbEYtEQueUgeAoDgOds9idldRFSr7ZrYWHXwpT1HBVZHzmducHkXVqrl4yZuP8wk2AdSqv1ze+4mD/HpDF8ZU/sCNCweYwq297dOsw40iVWSDb1LL4mN7cuzZBdrTgMjNjkr4VqzytMUKy8c+ESOuQAP/Fht3fNgCYYWcozx1gxcw4UZUZsylnE3FI=
 ---
+
+
 
 # 2026-12-03 多页表单无 CSS 样式：逐页分析与修复
 
@@ -88,4 +90,5 @@ R1 与 R2 在响应式上重叠：出问题的 14 个控件**同时**带 `class=
 `scripts/deploy-demo.ps1` 第 135 行以远端脚本退出码判断成败，而远端 heredoc 里的 `exit: 0` 会触发 `numeric argument required`，导致发布已成功后脚本仍抛异常退出（RC=1）。属误报，不影响发布结果，但会让自动化流程误判失败，建议改为以探活结果为准。
 
 回滚：把 `/www/backup/sites-elstella-20261203_134917.tgz` 中的 `public/assets/app.css` 还原即可，静态文件无状态。
+*（内容由AI生成，仅供参考）*
 *（内容由AI生成，仅供参考）*

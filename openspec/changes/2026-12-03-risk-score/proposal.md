@@ -1,3 +1,14 @@
+---
+AIGC:
+    Label: "1"
+    ContentProducer: 001191440300708461136T1XGW3
+    ProduceID: ccdb5f1afb85a6c9dc58ee10b06ac953_e7839088eeb511f1961f525400f8a581
+    ReservedCode1: +/0YiQR1HuI9Js3WYNOnyDJgCSonTl/QOBsGWB4aBkqcmqjxc1Mqbg4iDNW533lUJKx7oP1nAmiW+zsxImRTdlTZzWzKuKRL9C1XeYT/How4E2EamCTQBruFJXCPKhlg9DEXxOpuGh5dCeiwpJK/0Niz7qxMBg3v7Nb5NyDciz1iKO2sdKouJ3fTaLs=
+    ContentPropagator: 001191440300708461136T1XGW3
+    PropagateID: ccdb5f1afb85a6c9dc58ee10b06ac953_e7839088eeb511f1961f525400f8a581
+    ReservedCode2: +/0YiQR1HuI9Js3WYNOnyDJgCSonTl/QOBsGWB4aBkqcmqjxc1Mqbg4iDNW533lUJKx7oP1nAmiW+zsxImRTdlTZzWzKuKRL9C1XeYT/How4E2EamCTQBruFJXCPKhlg9DEXxOpuGh5dCeiwpJK/0Niz7qxMBg3v7Nb5NyDciz1iKO2sdKouJ3fTaLs=
+---
+
 # 风险分观测（C 档）
 
 ## 背景
@@ -45,3 +56,4 @@
 | 分数被误当成"可疑就切内容"的开关 | 字段硬拒绝 + 代码注释 + CLI 输出末尾固定提醒 + 测试锁死隔离边界 |
 | 弱指纹被误认为真指纹 | 类注释、交付文档、`risk:check` 输出都写明是服务端弱指纹 |
 | 合规风险（终端设备信息） | IP 与指纹都只存 HMAC 摘要，密钥轮换失效；用途限定统计与排查；跨会话识别需事前同意 |
+*（内容由AI生成，仅供参考）*
