@@ -18,6 +18,18 @@ AIGC:
 - [x] 新建分身的替换内容按集合 fields 动态生成（`Variants::payloadFromFields`）
 - [x] 高级 `conditions_json` / `payload_json` 保留为覆盖项
 
+## 状态备注（2026-12-04 更新）
+
+media / term / template 三类的分身在设计上已被 `2026-12-03-template-tags` 吸收，不再按本文件的方案单独实施：
+
+- 原计划的 media 分身（第 4 项）→ 改为模板标签 `[[media:ref variant=名字]]` + 标签分身，只覆盖 alt/title 等属性；
+- 原计划的 term 分身（第 5 项）→ 改为 `[[term:category/xxx variant=名字]]` 与归档页自定义骨架，文案差异走分身；
+- 原计划的 template 分身（第 6 项）→ 改为模板骨架 + `variant=` 属性覆盖，不再单独维护 template 作用域；
+- 合并顺序（第 7 项）落定为 `entry → block → tag`，写在 `PublicSite::build()` 与 `app/TemplateTags.php` 注释里；
+- 索引（第 1 项）由 `012_variant_scope_index.sql`（soul-unify）与 `013_template_body.sql` 覆盖，`Variants::TARGETS` 现为 `entry/block/tag`。
+
+下面保留原始计划，仅作历史参考，勾选状态不再更新。
+
 ## 待实施
 - [ ] 1. `migrations/012_variant_scope_index.sql`：`(site_id, target, target_ref)` 索引
 - [ ] 2. `Variants::forTarget()` + target/ref 归属校验，target 白名单收敛为 entry/media/term/template
