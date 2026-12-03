@@ -105,10 +105,12 @@ $r->post('/admin/s/{site}/entries/{id}', [Admin::class, 'entryUpdate']);
 $r->post('/admin/s/{site}/entries/{id}/publish', [Admin::class, 'entryPublish']);
 $r->post('/admin/s/{site}/entries/{id}/unpublish', [Admin::class, 'entryUnpublish']);
 $r->post('/admin/s/{site}/entries/{id}/delete', [Admin::class, 'entryDelete']);
+$r->get('/admin/s/{site}/entries/{id}/variants', [Admin::class, 'entryVariants']);
 // 分身（条目级变体）+ 灵魂（可复用条件组）
 $r->post('/admin/s/{site}/variants', [Admin::class, 'variantCreate']);
 $r->post('/admin/s/{site}/variants/{id}/toggle', [Admin::class, 'variantToggle']);
 $r->post('/admin/s/{site}/variants/{id}/delete', [Admin::class, 'variantDelete']);
+$r->get('/admin/s/{site}/souls', [Admin::class, 'soulsPage']);
 $r->post('/admin/s/{site}/souls', [Admin::class, 'soulCreate']);
 $r->post('/admin/s/{site}/souls/{id}/toggle', [Admin::class, 'soulToggle']);
 $r->post('/admin/s/{site}/souls/{id}/delete', [Admin::class, 'soulDelete']);

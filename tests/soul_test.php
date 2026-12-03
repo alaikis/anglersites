@@ -194,18 +194,21 @@ $stamp = substr((string) time(), -6) . Str::rand(3);
 
 $host = ['Host: ' . $domain, 'Cookie: ' . $session];
 
-// ------------------------------------------------------------ 1. entries 页入口
+// ------------------------------------------------------------ 1. 入口页（列表 / 灵魂 / 分身为三个独立页）
 $page = http2('GET', $base . '/admin/s/' . $slug . '/entries', $host);
 ok('entries 页可访问', $page['status'] === 200, 'status=' . $page['status']);
-ok('entries 页有灵魂条件组区块', str_contains($page['body'], 'id="souls"'), 'missing #souls');
-ok('entries 页有分身区块', str_contains($page['body'], 'id="variants"'), 'missing #variants');
-ok('entries 页出现灵魂提交入口', str_contains($page['body'], '保存灵魂'), 'missing 保存灵魂');
-ok('entries 页出现「创建分身」入口', str_contains($page['body'], '创建分身'), 'missing 创建分身');
-ok('entries 页灵魂表单指向 /souls', str_contains($page['body'], '/admin/s/' . $slug . '/souls"'), 'missing souls action');
-ok('entries 页分身表单指向 /variants', str_contains($page['body'], '/admin/s/' . $slug . '/variants?collection='), 'missing variants action');
+ok('entries 页只做列表，不再堆分身表单', !str_contains($page['body'], 'id="variants"'), 'still has #variants');
+ok('entries 页出现「灵魂条件组」入口', str_contains($page['body'], '/admin/s/' . $slug . '/souls'), 'missing souls link');
+ok('entries 页出现「影分身池」入口', str_contains($page['body'], '/admin/s/' . $slug . '/responses'), 'missing responses link');
 
-if (!preg_match('/name="_csrf"\s+value="([^"]+)"/', $page['body'], $m)) {
-    fwrite(STDOUT, "FAIL  无法从 entries 页取到 CSRF 令牌，后续用例无法继续\n");
+$soulPage = http2('GET', $base . '/admin/s/' . $slug . '/souls', $host);
+ok('灵魂独立页可访问', $soulPage['status'] === 200, 'status=' . $soulPage['status']);
+ok('灵魂独立页有灵魂区块', str_contains($soulPage['body'], 'id="souls"'), 'missing #souls');
+ok('灵魂独立页出现灵魂提交入口', str_contains($soulPage['body'], '保存灵魂'), 'missing 保存灵魂');
+ok('灵魂表单指向 /souls', str_contains($soulPage['body'], '/admin/s/' . $slug . '/souls"'), 'missing souls action');
+
+if (!preg_match('/name="_csrf"\s+value="([^"]+)"/', $soulPage['body'], $m)) {
+    fwrite(STDOUT, "FAIL  无法从灵魂页取到 CSRF 令牌，后续用例无法继续\n");
     exit(1);
 }
 $csrf = $m[1];
@@ -307,15 +310,18 @@ Variants::flush();
 [$hit6, $state6] = Variants::forEntry($siteId, $entryId, ctxLang('de-de'));
 ok('灵魂删除后分身仍在且回落自身条件', $state6 === 'variant' && (string) ($hit6['name'] ?? '') === '分身子A', 'state=' . $state6);
 
-// ------------------------------------------------------------ 8. 分身页展示不炸
-$page2 = http2('GET', $base . '/admin/s/' . $slug . '/entries?entry=' . urlencode($entryId), $host);
-ok('带 entry 参数的 entries 页正常渲染', $page2['status'] === 200, 'status=' . $page2['status']);
-ok('页面列出了已建分身', str_contains($page2['body'], '分身子A'), 'missing variant name');
+// ------------------------------------------------------------ 8. 分身独立页展示不炸
+$page2 = http2('GET', $base . '/admin/s/' . $slug . '/entries/' . urlencode($entryId) . '/variants', $host);
+ok('条目分身独立页可访问', $page2['status'] === 200, 'status=' . $page2['status']);
+ok('独立页列出了已建分身', str_contains($page2['body'], '分身子A'), 'missing variant name');
+ok('独立页有新建分身表单', str_contains($page2['body'], 'id="variants"'), 'missing #variants');
+ok('独立页表单指向 /variants', str_contains($page2['body'], '/admin/s/' . $slug . '/variants?collection='), 'missing variants action');
+$listPage = http2('GET', $base . '/admin/s/' . $slug . '/entries', $host);
+ok('列表页的分身按钮指向独立页', str_contains($listPage['body'], '/entries/' . $entryId . '/variants'), 'missing variant link');
 
 // ------------------------------------------------------------ 9. 影分身池入口
 $poolsBefore = http2('GET', $base . '/admin/s/' . $slug . '/entries', $host);
-ok('entries 页有影分身池区块', str_contains($poolsBefore['body'], '影分身池 · 跨条目粘性分身'), 'missing pool card');
-ok('影分身池卡片带管理入口', str_contains($poolsBefore['body'], '/responses'), 'missing responses link');
+ok('entries 页有影分身池入口', str_contains($poolsBefore['body'], '/admin/s/' . $slug . '/responses'), 'missing responses link');
 
 $poolSlotId = Str::ulid();
 Db::insert('response_slots', [
@@ -327,8 +333,9 @@ Db::insert('response_groups', [
     'name' => '池子甲', 'priority' => 10, 'conditions_json' => '{"all":[]}', 'status' => 'active',
     'note' => '', 'created_at' => gmdate('c'), 'updated_at' => gmdate('c'), 'policy' => 'weighted',
 ]);
-$poolsAfter = http2('GET', $base . '/admin/s/' . $slug . '/entries', $host);
-ok('entries 页列出已建影分身池', str_contains($poolsAfter['body'], '池子甲'), 'missing pool name');
+$poolsAfter = http2('GET', $base . '/admin/s/' . $slug . '/responses', $host);
+ok('影分身池页可访问', $poolsAfter['status'] === 200, 'status=' . $poolsAfter['status']);
+ok('影分身池页列出已建池', str_contains($poolsAfter['body'], '池子甲'), 'missing pool name');
 ok('影分身池列出挑法', str_contains($poolsAfter['body'], 'weighted'), 'missing policy');
 
 // ------------------------------------------------------------ 汇总

@@ -577,18 +577,28 @@ final class Analytics
     {
         $from = self::fromDay($days);
         $row = Db::one(
-            'SELECT COALESCE(SUM(pv),0) AS pv, COALESCE(SUM(uv),0) AS uv FROM analytics_daily WHERE site_id = ? AND day >= ?',
+            'SELECT COALESCE(SUM(pv),0) AS pv FROM analytics_daily WHERE site_id = ? AND day >= ?',
             [$siteId, $from]
         );
-        return ['pv' => (int) ($row['pv'] ?? 0), 'uv' => (int) ($row['uv'] ?? 0), 'days' => $days, 'from' => $from];
+        // UV 走会话表按天去重：同一访客当天看十个页面仍然只算一个人
+        $uv = Db::one(
+            'SELECT COUNT(*) AS uv FROM analytics_sessions WHERE site_id = ? AND day >= ?',
+            [$siteId, $from]
+        );
+        return ['pv' => (int) ($row['pv'] ?? 0), 'uv' => (int) ($uv['uv'] ?? 0), 'days' => $days, 'from' => $from];
     }
 
     public static function daily(string $siteId, int $days = 30): array
     {
+        $from = self::fromDay($days);
         return Db::all(
-            'SELECT day, SUM(pv) AS pv, SUM(uv) AS uv FROM analytics_daily
-             WHERE site_id = ? AND day >= ? GROUP BY day ORDER BY day ASC',
-            [$siteId, self::fromDay($days)]
+            'SELECT d.day AS day, d.pv AS pv, COALESCE(s.uv, 0) AS uv FROM
+                (SELECT day, SUM(pv) AS pv FROM analytics_daily WHERE site_id = ? AND day >= ? GROUP BY day) d
+             LEFT JOIN
+                (SELECT day, COUNT(*) AS uv FROM analytics_sessions WHERE site_id = ? AND day >= ? GROUP BY day) s
+             ON s.day = d.day
+             ORDER BY d.day ASC',
+            [$siteId, $from, $siteId, $from]
         );
     }
 

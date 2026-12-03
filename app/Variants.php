@@ -299,6 +299,85 @@ final class Variants
         return self::conditions($row);
     }
 
+    /**
+     * 行式表单 → 条件表达式：普通用户填表，不用写 JSON。
+     *
+     * 每行 field / op / value，字段留空的行整行忽略。
+     * in / not_in / between 的值用逗号分隔；exists / is_true / is_false 不收值。
+     * 白名单与「机器判定字段不许进条件」的红线统一由 Conditions::assert 兜住。
+     */
+    public static function conditionsFromRows(array $rows): array
+    {
+        $all = [];
+        foreach ($rows as $row) {
+            if (!is_array($row)) {
+                continue;
+            }
+            $field = trim((string) ($row['field'] ?? ''));
+            if ($field === '') {
+                continue;
+            }
+            $op = trim((string) ($row['op'] ?? 'eq'));
+            if (!in_array($op, Conditions::OPS, true)) {
+                throw new ConditionsException('不支持的操作符：' . $op);
+            }
+            $one = ['field' => $field, 'op' => $op];
+            if (!in_array($op, ['exists', 'is_true', 'is_false'], true)) {
+                $raw = $row['value'] ?? '';
+                if (in_array($op, ['in', 'not_in', 'between'], true)) {
+                    $parts = is_array($raw) ? $raw : (preg_split('/[,，|]+/u', (string) $raw) ?: []);
+                    $vals = [];
+                    foreach ($parts as $piece) {
+                        $piece = trim((string) $piece);
+                        if ($piece !== '') {
+                            $vals[] = $piece;
+                        }
+                    }
+                    if ($op === 'between' && count($vals) !== 2) {
+                        throw new ConditionsException('between 需要两个值，用逗号分隔');
+                    }
+                    $one['value'] = $vals;
+                } else {
+                    $one['value'] = is_scalar($raw) ? (string) $raw : '';
+                }
+            }
+            $all[] = $one;
+        }
+        $conds = ['all' => $all];
+        Conditions::assert($conds);
+        return $conds;
+    }
+
+    /**
+     * 表单里填的分身内容 → payload。
+     *
+     * 只认集合里真实存在的字段；留空的字段不进 payload，等于「这一项仍用原文」。
+     * 类型按集合字段声明转换（number 转数字、boolean 转真假、json 解析）。
+     */
+    public static function payloadFromFields(array $input, array $fields): array
+    {
+        $out = [];
+        foreach ($fields as $f) {
+            $slug = (string) ($f['slug'] ?? '');
+            if ($slug === '' || !array_key_exists($slug, $input)) {
+                continue;
+            }
+            $v = $input[$slug];
+            $empty = is_string($v) ? trim($v) === '' : ($v === null || $v === []);
+            if ($empty) {
+                continue;
+            }
+            $type = (string) ($f['type'] ?? 'string');
+            $out[$slug] = match ($type) {
+                'number' => is_numeric($v) ? (str_contains((string) $v, '.') ? (float) $v : (int) $v) : $v,
+                'boolean' => in_array($v, ['1', 'true', 'on', 'yes', true], true),
+                'json' => is_string($v) ? (json_decode($v, true) ?? $v) : $v,
+                default => $v,
+            };
+        }
+        return $out;
+    }
+
     private static function json(array $v): string
     {
         return (string) json_encode($v, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);

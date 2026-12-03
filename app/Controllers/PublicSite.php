@@ -17,6 +17,8 @@ final class PublicSite
                 Res::securityHeaders();
                 Gate::respond($site, $d, $path);
             }
+            // 真实访客访问计一次；预览与后台不记，避免脏数据
+            self::track($site, $path);
         }
         // 分类归档页：/t/{taxonomy}/{slug}
         if (preg_match('#^/t/([a-z]+)/([^/]+)/?$#', $path, $tm)) {
@@ -189,6 +191,32 @@ final class PublicSite
         $in = Req::body();
         Analytics::collect($in, (string) $site['id']);
         Res::json([]);
+    }
+
+    /**
+     * 服务端埋点：真实请求直接记账，不依赖前端 JS 是否被拦。
+     *
+     * 只做统计，不参与任何内容判定（合规红线：机器判定不出现在分流条件里）。
+     * 后台预览、静态资源、健康检查一律不记。
+     */
+    private static function track(array $site, string $path): void
+    {
+        if ((string) (Env::get('ANALYTICS_TRACK') ?? '1') === '0') {
+            return;
+        }
+        if (preg_match('#^/(assets|healthz|favicon\.ico)#', $path) === 1) {
+            return;
+        }
+        try {
+            Analytics::collect([
+                'path' => $path,
+                'status' => 200,
+                'referrer' => (string) ($_SERVER['HTTP_REFERER'] ?? ''),
+                'utm_source' => (string) ($_GET['utm_source'] ?? ''),
+            ], (string) $site['id']);
+        } catch (Throwable $e) {
+            Log::error('analytics_track_failed', ['msg' => $e->getMessage()]);
+        }
     }
 
     /**

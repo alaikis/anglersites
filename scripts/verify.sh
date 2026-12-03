@@ -57,6 +57,8 @@ echo "-- 专项：soul_test（灵魂条件组/条目级分身后台）--"
 php tests/soul_test.php "${BASE}" || FAIL=1
 echo "-- 专项：admin_test（后台动态响应/分类标签/短链路由）--"
 php tests/admin_test.php "${BASE}" || FAIL=1
+echo "-- 专项：analytics_test（埋点/PV upsert/UV 去重/机器人隔离）--"
+php tests/analytics_test.php "${BASE}" || FAIL=1
 echo "-- 基线：e2e --"
 php tests/e2e.php "${BASE}" || FAIL=1
 
