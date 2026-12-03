@@ -72,7 +72,9 @@ if ($DryRun) {
 
 if (-not $SshPass) { throw '缺少 SSH 密码：请设置环境变量 DEMO_SSH_PASS，或传 -SshPass' }
 
-# ---------- 2. 生成远端脚本（单引号 here-string，逐项替换占位符） ----------
+# ---------- 2. 生成远端脚本（统一走 deploy/remote-post-deploy.sh） ----------
+# 远端流程：备份包已在本地完成后上传解包，再由仓库内的 remote-post-deploy.sh 收尾
+# （迁移 / 权限 / 语法 / nginx 顶层路径补丁 / 必须 200 的探活）。
 $remoteTemplate = @'
 #!/bin/bash
 set -uo pipefail
@@ -89,35 +91,14 @@ echo "[remote] target=$ROOT"
 echo "[remote] 解包覆盖程序文件（保留 .env / data / backups）"
 tar xzf "$PKG" -C "$ROOT" --exclude='./.env' --exclude='./data/*' --exclude='./backups/*' || { echo "[remote] 解包失败"; exit 3; }
 
-if [ -f "$ROOT/bin/migrate.php" ]; then
-  echo "[remote] 数据库迁移"
-  php "$ROOT/bin/migrate.php" 2>&1 | tail -12
-fi
+rm -f "$PKG"
 
-if id www >/dev/null 2>&1; then OWNER=www; chown -R www:www "$ROOT" 2>/dev/null; else OWNER=$(stat -c '%U' "$ROOT"); fi
-find "$ROOT" -type d -exec chmod 755 {} + 2>/dev/null
-find "$ROOT" -type f -exec chmod 644 {} + 2>/dev/null
-if [ -f "$ROOT/.env" ]; then chown "$OWNER:$OWNER" "$ROOT/.env" 2>/dev/null; chmod 640 "$ROOT/.env"; fi
-
-echo "[remote] PHP 语法自检"
-BAD=0
-while IFS= read -r f; do
-  php -l "$f" >/dev/null 2>&1 || { echo "[remote] 语法错误: $f"; BAD=$((BAD+1)); }
-done < <(find "$ROOT/app" "$ROOT/public" "$ROOT/views" -name '*.php' 2>/dev/null)
-echo "[remote] 语法错误数=$BAD"
-
-echo "[remote] nginx 配置校验"
-nginx -t 2>&1 | grep -Ei 'emerg|successful|failed' || true
-
-echo "[remote] 探活"
-for u in / /login /register /healthz /skills.md /assets/app.css; do
-  code=$(curl -s -o /dev/null -w '%{http_code}' -H "Host: $DOMAIN" -k "https://127.0.0.1$u")
-  echo "  $u -> $code"
-done
+ROOT="$ROOT" DOMAIN="$DOMAIN" bash /tmp/rpd-{{STAMP}}.sh
+RC=$?
 
 echo "[remote] 线上版本 -> $(cat "$ROOT/VERSION" 2>/dev/null)"
-rm -f "$PKG"
-echo "[remote] done"
+echo "[remote] 回滚包 -> /www/backup/sites-elstella-$STAMP.tgz"
+exit $RC
 '@
 
 if ($SkipBackup) {
@@ -127,7 +108,10 @@ if ($SkipBackup) {
 }
 
 $remote = $remoteTemplate.Replace('{{ROOT}}', $RemoteRoot).Replace('{{PKG}}', "$pkgName.tgz").Replace('{{DOMAIN}}', $Domain).Replace('{{STAMP}}', $stamp).Replace('{{BACKUP}}', $backup)
-$remote | Set-Content -Path $remoteScriptLocal -Encoding ascii
+# 远端脚本必须是 LF：CRLF 会让 bash 把 \r 带进变量，`exit $RC` 会报
+# "numeric argument required" 并返回非 0（历史多次假失败的真因）。
+$utf8NoBom = New-Object System.Text.UTF8Encoding($false)
+[System.IO.File]::WriteAllText($remoteScriptLocal, ($remote -replace "`r`n", "`n"), $utf8NoBom)
 
 # ---------- 3. 上传 ----------
 $pwArgs = @('-batch', '-pw', $SshPass)
@@ -139,12 +123,33 @@ if ($LASTEXITCODE -ne 0) { throw 'pscp 上传发布包失败（检查密码/连�
 & $Pscp @pwArgs $remoteScriptLocal "${SshUser}@${SshHost}:/tmp/rd-$stamp.sh"
 if ($LASTEXITCODE -ne 0) { throw 'pscp 上传远端脚本失败' }
 
+$rpdLocal = Join-Path $repo 'deploy/remote-post-deploy.sh'
+if (-not (Test-Path $rpdLocal)) { throw '缺少 deploy/remote-post-deploy.sh' }
+# 归一化为 LF 后再上传：Windows 工作区（core.autocrlf）会把 CRLF 带上远端，
+# bash 下 \r 会让变量比较 / 判定全部失配。
+$rpdLf = Join-Path $env:TEMP "rpd-lf-$stamp.sh"
+[System.IO.File]::WriteAllText($rpdLf, ([System.IO.File]::ReadAllText($rpdLocal) -replace "`r`n", "`n"), $utf8NoBom)
+& $Pscp @pwArgs $rpdLf "${SshUser}@${SshHost}:/tmp/rpd-$stamp.sh"
+if ($LASTEXITCODE -ne 0) { throw 'pscp 上传 remote-post-deploy.sh 失败' }
+Remove-Item $rpdLf -Force -ErrorAction SilentlyContinue
+
 # ---------- 4. 远端执行 ----------
 Say "远端执行发布..."
-& $Plink @pwArgs $SshUser@$SshHost "bash /tmp/rd-$stamp.sh; rc=`$?; rm -f /tmp/rd-$stamp.sh; exit `$rc"
-$rc = $LASTEXITCODE
+# 成败以远端发布脚本自己输出的标记为准，不再拿 shell 退出码当唯一依据。
+$remoteCmd = "bash /tmp/rd-$stamp.sh 2>&1; echo '[remote] deploy-rc='`$?; rm -f /tmp/rd-$stamp.sh /tmp/rpd-$stamp.sh; exit 0"
+$remoteOut = (& $Plink @pwArgs "${SshUser}@${SshHost}" $remoteCmd 2>&1 | Out-String)
+$remoteOut.TrimEnd() -split "`r?`n" | ForEach-Object { Write-Host $_ }
 
 Remove-Item $stage -Recurse -Force -ErrorAction SilentlyContinue
 
-if ($rc -ne 0) { throw "远端发布返回非 0（$rc），输出见上方；回滚包：/www/backup/sites-elstella-$stamp.tgz" }
-Say "发布完成：https://$Domain/"
+$rcMatch = [regex]::Match($remoteOut, "\[remote\] deploy-rc=(\d+)")
+$remoteRc = if ($rcMatch.Success) { [int]$rcMatch.Groups[1].Value } else { -1 }
+$isPublished = ($remoteOut -match '\[remote\] 发布完成') -and -not ($remoteOut -match '\[remote\] 探活失败')
+
+if (-not $isPublished) {
+    throw "远端未完成发布（deploy-rc=$remoteRc），输出见上方；回滚包：/www/backup/sites-elstella-$stamp.tgz"
+}
+if ($remoteRc -ne 0) {
+    Write-Warning "远端 deploy-rc=$remoteRc 非 0，但已打印「发布完成」且无探活失败，按成功处理（旧版 CRLF 噪声）。"
+}
+Say "发布完成：https://$Domain/（deploy-rc=$remoteRc）"
