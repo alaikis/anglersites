@@ -314,8 +314,30 @@ tr:hover td{background:#fcfcfd}
   scrollbar-width:thin;
 }
 .side-fill{flex:1}
-.nav-glyph{display:none;font-size:13px;line-height:1;font-weight:600}
+/* 导航图标：24×24 sprite，stroke 走 currentColor，active 态自动跟随主题色 */
+.nav-icon{
+  width:16px;height:16px;flex:0 0 auto;
+  stroke:currentColor;fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;
+  opacity:.78;transition:opacity .15s;
+}
+.nav-item:hover .nav-icon,.nav-item.active .nav-icon{opacity:1}
 .nav-text{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+
+/* 分组菜单：标题可点击收起，收起状态记在 localStorage */
+.nav-group{margin-top:8px}
+.nav-group-head{
+  display:flex;align-items:center;gap:6px;width:100%;
+  appearance:none;border:0;background:transparent;cursor:pointer;
+  padding:6px 11px 4px;font:inherit;font-size:11px;font-weight:700;
+  letter-spacing:.06em;color:#9aa2a8;text-align:left;border-radius:var(--r-sm);
+}
+.nav-group-head:hover{color:var(--c-muted);background:#f7f8f8}
+.nav-group-label{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.nav-group-chev{font-size:9px;line-height:1;opacity:.75;transition:transform .15s}
+.nav-group.collapsed .nav-group-chev{transform:rotate(-90deg)}
+.nav-group.collapsed .nav-group-body{display:none}
+.nav-group.has-active .nav-group-label{color:var(--c-primary)}
+.nav-group-body{display:flex;flex-direction:column;gap:1px}
 .side-toggle{
   appearance:none;border:1px solid transparent;background:transparent;cursor:pointer;
   width:30px;height:30px;border-radius:var(--r-sm);color:#4b5563;font-size:16px;line-height:1;
@@ -330,10 +352,16 @@ body.side-collapsed .sidebar{
   padding-left:6px;padding-right:6px;
 }
 body.side-collapsed .sidebar .side-title,
-body.side-collapsed .sidebar .nav-text{display:none}
-body.side-collapsed .sidebar .nav-item{justify-content:center;padding:8px 0;gap:0}
-body.side-collapsed .sidebar .nav-glyph{display:block}
+body.side-collapsed .sidebar .nav-text,
+body.side-collapsed .sidebar .nav-group-head{display:none}
+body.side-collapsed .sidebar .nav-item{justify-content:center;padding:9px 0;gap:0}
+body.side-collapsed .sidebar .nav-icon{width:18px;height:18px;opacity:.85}
+body.side-collapsed .sidebar .nav-item.active .nav-icon{opacity:1}
 body.side-collapsed .sidebar .side-fill{flex:0}
+body.side-collapsed .sidebar .nav-group{margin-top:0}
+body.side-collapsed .sidebar .nav-group+.nav-group{border-top:1px solid var(--c-border);margin-top:7px;padding-top:7px}
+/* 收起态下分组无标题可点，强制展开，避免图标整段消失 */
+body.side-collapsed .sidebar .nav-group .nav-group-body{display:flex}
 
 /* 窄屏：侧边栏改为抽屉 */
 .side-backdrop{display:none}
@@ -356,7 +384,12 @@ body.side-collapsed .sidebar .side-fill{flex:0}
   body.side-collapsed .sidebar .side-title{display:block}
   body.side-collapsed .sidebar .nav-text{display:inline}
   body.side-collapsed .sidebar .nav-item{justify-content:flex-start;padding:8px 11px;gap:var(--s2)}
-  body.side-collapsed .sidebar .nav-glyph{display:none}
+  /* 抽屉态恢复分组标题与分隔，收起态样式不适用于窄屏 */
+  body.side-collapsed .sidebar .nav-group-head{display:flex}
+  body.side-collapsed .sidebar .nav-group{margin-top:8px}
+  body.side-collapsed .sidebar .nav-group+.nav-group{border-top:0;margin-top:8px;padding-top:0}
+  .nav-group.collapsed .nav-group-body,
+  body.side-collapsed .sidebar .nav-group.collapsed .nav-group-body{display:none}
 }
 @media (max-width:640px){
   .topbar{padding:0 var(--s3)}

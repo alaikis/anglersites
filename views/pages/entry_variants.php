@@ -149,7 +149,7 @@ $payloadText = function (array $v): string {
       </label>
       <label style="flex:0 0 220px">
         <div class="muted" style="font-size:12px">引用灵魂（可不选，直接填下面的条件）</div>
-        <select name="soul_id" style="width:100%">
+        <select name="soul_id" id="soul-pick" style="width:100%">
           <option value="">不引用</option>
           <?php foreach ($souls as $s): ?>
             <option value="<?= Str::h((string) $s['id']) ?>"><?= Str::h((string) $s['name']) ?></option>
@@ -179,6 +179,8 @@ $payloadText = function (array $v): string {
 
     <h3 style="margin:var(--s4) 0 var(--s2)">对谁生效</h3>
     <div class="sub">多行之间是「同时满足」；同一行多个值用逗号隔开。字段留空就当作不限。</div>
+    <div id="cond-block">
+    <div id="cond-note" class="sub" hidden style="color:#b45309;margin:var(--s2) 0"></div>
     <div id="cond-rows">
       <?php for ($i = 0; $i < 2; $i++): ?>
         <div class="row cond-row" style="gap:var(--s2);flex-wrap:wrap;margin-top:var(--s2)">
@@ -199,6 +201,7 @@ $payloadText = function (array $v): string {
       <?php endfor; ?>
     </div>
     <button class="btn btn-sm" type="button" id="cond-add" style="margin-top:var(--s2)">再添一行条件</button>
+    </div>
 
     <h3 style="margin:var(--s4) 0 var(--s2)">要换的内容</h3>
     <div class="sub">只填需要改的字段，留空的那项继续显示原文。</div>
@@ -278,5 +281,31 @@ $payloadText = function (array $v): string {
     box.appendChild(row);
     next++;
   });
+})();
+
+// 条件源唯一：选了灵魂，条件就由灵魂统一提供，这块表单整体锁掉。
+// 锁掉同时意味着不提交（disabled 的控件不进表单），落库只会是空条件，不会出现两套条件并存。
+(function () {
+  var pick = document.getElementById('soul-pick');
+  var block = document.getElementById('cond-block');
+  var note = document.getElementById('cond-note');
+  var advanced = document.querySelector('textarea[name="conditions_json"]');
+  if (!pick || !block) { return; }
+  function sync() {
+    var on = pick.value !== '';
+    var els = block.querySelectorAll('select, input, button');
+    for (var i = 0; i < els.length; i++) { els[i].disabled = on; }
+    block.style.opacity = on ? '0.5' : '1';
+    if (advanced) { advanced.disabled = on; advanced.style.opacity = on ? '0.5' : '1'; }
+    if (note) {
+      note.hidden = !on;
+      if (on) {
+        var opt = pick.options[pick.selectedIndex];
+        note.textContent = '条件由灵魂「' + (opt ? opt.textContent.trim() : '') + '」统一提供，这里不用填；要改条件请到灵魂池改灵魂。';
+      }
+    }
+  }
+  pick.addEventListener('change', sync);
+  sync();
 })();
 </script>

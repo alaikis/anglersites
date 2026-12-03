@@ -91,13 +91,13 @@ foreach ($variants as $v) {
               <form method="post" action="<?= Str::h($base) ?>/souls/<?= Str::h($sid) ?>/toggle">
                 <input type="hidden" name="_csrf" value="<?= Str::h(Auth::csrf()) ?>">
                 <input type="hidden" name="back" value="<?= Str::h($back) ?>">
-                <button class="btn btn-sm" type="submit"><?= $active ? '暂停' : '启用' ?></button>
+                <button class="btn btn-sm" type="submit"<?= ($active && $cnt > 0) ? ' title="暂停后引用它的 ' . $cnt . ' 个分身会立刻下线，不再换内容"' : '' ?>><?= $active ? '暂停' : '启用' ?></button>
               </form>
               <form method="post" action="<?= Str::h($base) ?>/souls/<?= Str::h($sid) ?>/delete"
-                    onsubmit="return confirm('删除这个灵魂？引用它的分身会退回用自己填的条件。')">
+                    onsubmit="return confirm('删除这个灵魂？引用它的分身会立刻下线（不再换内容），也不会退回用它们自己填的条件。')">
                 <input type="hidden" name="_csrf" value="<?= Str::h(Auth::csrf()) ?>">
                 <input type="hidden" name="back" value="<?= Str::h($back) ?>">
-                <button class="btn btn-sm" type="submit">删除</button>
+                <button class="btn btn-sm" type="submit"<?= $cnt > 0 ? ' disabled title="还有 ' . $cnt . ' 个分身引用着，先解绑再删"' : '' ?>>删除</button>
               </form>
             </div>
           </td>

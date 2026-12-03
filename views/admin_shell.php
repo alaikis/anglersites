@@ -1,20 +1,13 @@
 <?php
 /** @var array $site */ /** @var array $sites */ /** @var array $user */
 /** @var string $active */ /** @var string $page */ /** @var array $pageData */ /** @var array $flash */
-$nav = [
-    ['key' => 'dashboard',   'label' => '仪表盘', 'glyph' => '盘', 'href' => '/admin/s/' . $site['slug']],
-    ['key' => 'collections', 'label' => '内容模型', 'glyph' => '型', 'href' => '/admin/s/' . $site['slug'] . '/collections'],
-    ['key' => 'entries',     'label' => '内容条目', 'glyph' => '条', 'href' => '/admin/s/' . $site['slug'] . '/entries'],
-    ['key' => 'media',       'label' => '媒体库', 'glyph' => '媒', 'href' => '/admin/s/' . $site['slug'] . '/media'],
-    ['key' => 'responses',   'label' => '动态响应', 'glyph' => '响', 'href' => '/admin/s/' . $site['slug'] . '/responses'],
-    ['key' => 'taxonomy',    'label' => '分类标签', 'glyph' => '类', 'href' => '/admin/s/' . $site['slug'] . '/taxonomy'],
-    ['key' => 'routes',      'label' => '短链路由', 'glyph' => '链', 'href' => '/admin/s/' . $site['slug'] . '/routes'],
-    ['key' => 'templates',   'label' => '模板外观', 'glyph' => '模', 'href' => '/admin/s/' . $site['slug'] . '/templates'],
-    ['key' => 'analytics',   'label' => '访问统计', 'glyph' => '统', 'href' => '/admin/s/' . $site['slug'] . '/analytics'],
-    ['key' => 'domains',     'label' => '域名', 'glyph' => '域', 'href' => '/admin/s/' . $site['slug'] . '/domains'],
-    ['key' => 'settings',    'label' => '设置与令牌', 'glyph' => '设', 'href' => '/admin/s/' . $site['slug'] . '/settings'],
-    ['key' => 'docs',        'label' => '使用文档', 'glyph' => '文', 'href' => '/admin/s/' . $site['slug'] . '/docs'],
-];
+/**
+ * 侧边栏导航：置顶概览 + 4 个业务分组，数据统一放在 views/_nav.php。
+ * 每项 icon 对应 views/_icons.php 中的 symbol id（i-<icon>）。
+ * 分组规则：内容 = 数据生产；运营 = 运行时表现；外观 = 呈现层；系统 = 配置与开发接入。
+ */
+require __DIR__ . '/_nav.php';
+
 $host = Sites::primaryHost($site['id']);
 ?>
 <!doctype html>
@@ -28,6 +21,7 @@ $host = Sites::primaryHost($site['id']);
 <link rel="stylesheet" href="<?= Str::asset('/assets/app.css') ?>">
 </head>
 <body>
+<?php require __DIR__ . '/_icons.php'; ?>
 <header class="topbar">
   <div class="row" style="gap:var(--s3)">
     <button class="side-toggle" type="button" id="side-toggle" aria-label="收起或展开侧边栏" aria-controls="sidebar" aria-expanded="true" title="收起/展开侧边栏">≡</button>
@@ -63,23 +57,7 @@ $host = Sites::primaryHost($site['id']);
 </header>
 
 <div class="shell">
-  <aside class="sidebar" id="sidebar">
-    <div class="side-title">站点</div>
-    <?php foreach ($nav as $n): ?>
-      <a class="nav-item <?= $active === $n['key'] ? 'active' : '' ?>" href="<?= Str::h($n['href']) ?>" title="<?= Str::h($n['label']) ?>">
-        <span class="nav-glyph"><?= Str::h($n['glyph']) ?></span>
-        <span class="nav-text"><?= Str::h($n['label']) ?></span>
-      </a>
-    <?php endforeach; ?>
-    <div class="side-fill"></div>
-    <div class="side-title">开发</div>
-    <a class="nav-item" href="/admin/s/<?= Str::h($site['slug']) ?>/settings#tokens" title="API 令牌">
-      <span class="nav-glyph">令</span><span class="nav-text">API 令牌</span>
-    </a>
-    <a class="nav-item" href="/mcp" target="_blank" rel="noopener" title="MCP 端点">
-      <span class="nav-glyph">M</span><span class="nav-text">MCP 端点</span>
-    </a>
-  </aside>
+<?php require __DIR__ . '/_sidebar.php'; ?>
   <div class="side-backdrop" id="side-backdrop"></div>
 
   <main class="main">

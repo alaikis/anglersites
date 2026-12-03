@@ -386,6 +386,30 @@ const AnglerSites = (() => {
     });
   }
 
+  /** 侧边栏分组折叠：状态按分组 key 存在 localStorage，当前页所在分组强制展开 */
+  function initNavGroups() {
+    const groups = document.querySelectorAll('.sidebar .nav-group');
+    if (!groups.length) { return; }
+    const PREFIX = 'anglersites.nav.';
+    groups.forEach((group) => {
+      const key = group.getAttribute('data-group') || '';
+      const head = group.querySelector('.nav-group-head');
+      const hasActive = !!group.querySelector('.nav-item.active');
+      let collapsed = false;
+      try { collapsed = window.localStorage.getItem(PREFIX + key) === 'collapsed'; } catch (e) { /* 隐私模式忽略 */ }
+      if (hasActive) { collapsed = false; } // 不在当前页藏掉自己的入口
+      group.classList.toggle('collapsed', collapsed);
+      if (head) {
+        head.setAttribute('aria-expanded', collapsed ? 'false' : 'true');
+        head.addEventListener('click', () => {
+          const next = group.classList.toggle('collapsed');
+          head.setAttribute('aria-expanded', next ? 'false' : 'true');
+          try { window.localStorage.setItem(PREFIX + key, next ? 'collapsed' : 'open'); } catch (e) { /* 忽略 */ }
+        });
+      }
+    });
+  }
+
   function initSidebar() {
     const btn = document.getElementById('side-toggle');
     if (!btn) { return; }
@@ -433,9 +457,10 @@ const AnglerSites = (() => {
   }
 
   if (document.readyState === 'loading') {
-    document.addEventListener('DOMContentLoaded', () => { initSidebar(); initEditors(document); });
+    document.addEventListener('DOMContentLoaded', () => { initSidebar(); initNavGroups(); initEditors(document); });
   } else {
     initSidebar();
+    initNavGroups();
     initEditors(document);
   }
 

@@ -109,6 +109,14 @@ final class Souls
 
     public static function remove(string $siteId, string $id): void
     {
+        $used = self::usageOf($siteId, $id);
+        if ($used !== []) {
+            throw new HttpError(
+                '这个灵魂还被 ' . count($used) . ' 个分身引用，先把它们改成别处灵魂或不引用，再删。'
+                . '（引用方：' . implode('、', array_slice(array_map(static fn (array $v): string => (string) ($v['name'] ?? ''), $used), 0, 3)) . '）',
+                422
+            );
+        }
         Db::update(
             'variant_souls',
             ['deleted_at' => Str::now(), 'status' => 'paused'],
@@ -119,7 +127,25 @@ final class Souls
         Variants::flush();
     }
 
-    /** 灵魂条件（暂停/不存在返回 null，交给调用方回落） */
+    /**
+     * 谁在用这个灵魂：返回未删除、引用它的分身。
+     * 后台拿它显示"被 N 个分身使用"，删除前拿它做护栏。
+     *
+     * @return array<int,array>
+     */
+    public static function usageOf(string $siteId, string $soulId): array
+    {
+        if ($soulId === '') {
+            return [];
+        }
+        return Db::all(
+            'SELECT id, name, target, target_ref, status FROM variants'
+            . ' WHERE site_id = ? AND soul_id = ? AND deleted_at IS NULL'
+            . ' ORDER BY created_at ASC',
+            [$siteId, $soulId]
+        );
+    }
+
     public static function conditionsOf(string $siteId, string $soulId): ?array
     {
         if ($soulId === '') {

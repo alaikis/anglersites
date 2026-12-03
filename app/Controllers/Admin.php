@@ -1338,7 +1338,7 @@ final class Admin
     /** 灵魂（可复用条件组）独立页 */
     public static function soulsPage(array $args): void
     {
-        $c = self::ctx((string) $args['site'], 'entries');
+        $c = self::ctx((string) $args['site'], 'souls');
         $sid = (string) $c['site']['id'];
         Res::html(Views::admin('souls', [
             'site' => $c['site'],

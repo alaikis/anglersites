@@ -276,7 +276,7 @@ $res = http2('POST', $base . '/admin/s/' . $slug . '/souls/' . $soulId . '/toggl
 ok('暂停灵魂返回跳转', in_array($res['status'], [302, 303], true), 'status=' . $res['status']);
 Variants::flush();
 [$hit3, $state3] = Variants::forEntry($siteId, $entryId, ctxLang('de-de'));
-ok('灵魂暂停后回落分身自身条件', $state3 === 'variant' && (string) ($hit3['name'] ?? '') === '分身子A', 'state=' . $state3);
+ok('灵魂暂停后分身整体不生效（不再回落成全员命中）', $state3 === 'none', 'state=' . $state3);
 Variants::flush();
 [, $state4] = Variants::forEntry($siteId, $entryId, ctxLang('es-es'));
 ok('灵魂暂停后西语不再命中', $state4 === 'none', 'state=' . $state4);
@@ -302,13 +302,22 @@ try {
 ok('不存在的灵魂不能被引用', $cross, 'no throw');
 ok('跨站/非法灵魂没留下脏分身', count(Variants::listOf($siteId)) === 1, 'count=' . count(Variants::listOf($siteId)));
 
-// ------------------------------------------------------------ 7. 删灵魂 → 分身留存且回落
-$res = http2('POST', $base . '/admin/s/' . $slug . '/souls/' . $soulId . '/delete', $host, http_build_query(['_csrf' => $csrf]));
-ok('删除灵魂返回跳转', in_array($res['status'], [302, 303], true), 'status=' . $res['status']);
+// ------------------------------------------------------------ 7. 删灵魂 → 在用不允许删
+$resDel = http2('POST', $base . '/admin/s/' . $slug . '/souls/' . $soulId . '/delete', $host, http_build_query(['_csrf' => $csrf]));
+ok('在用灵魂删除被拒 422', $resDel['status'] === 422, 'status=' . $resDel['status']);
+ok('在用灵魂还在列表里', count(Souls::listOf($siteId)) === 1, 'count=' . count(Souls::listOf($siteId)));
+Variants::flush();
+[$hit6, $state6] = Variants::forEntry($siteId, $entryId, ctxLang('es-es'));
+ok('灵魂没删掉，分身照旧生效', $state6 === 'variant' && (string) ($hit6['name'] ?? '') === '分身子A', 'state=' . $state6);
+// 解绑之后灵魂才允许删
+Variants::update($siteId, (string) $hit6['id'], ['soul_id' => '']);
+Variants::flush();
+$resDel2 = http2('POST', $base . '/admin/s/' . $slug . '/souls/' . $soulId . '/delete', $host, http_build_query(['_csrf' => $csrf]));
+ok('解绑后灵魂可删', in_array($resDel2['status'], [302, 303], true), 'status=' . $resDel2['status']);
 ok('删除后灵魂列表为空', count(Souls::listOf($siteId)) === 0, 'count=' . count(Souls::listOf($siteId)));
 Variants::flush();
-[$hit6, $state6] = Variants::forEntry($siteId, $entryId, ctxLang('de-de'));
-ok('灵魂删除后分身仍在且回落自身条件', $state6 === 'variant' && (string) ($hit6['name'] ?? '') === '分身子A', 'state=' . $state6);
+[, $state7] = Variants::forEntry($siteId, $entryId, ctxLang('de-de'));
+ok('灵魂删了、分身已解绑，回到自身条件（空条件=全员）', $state7 === 'variant', 'state=' . $state7);
 
 // ------------------------------------------------------------ 8. 分身独立页展示不炸
 $page2 = http2('GET', $base . '/admin/s/' . $slug . '/entries/' . urlencode($entryId) . '/variants', $host);
@@ -337,6 +346,52 @@ $poolsAfter = http2('GET', $base . '/admin/s/' . $slug . '/responses', $host);
 ok('影分身池页可访问', $poolsAfter['status'] === 200, 'status=' . $poolsAfter['status']);
 ok('影分身池页列出已建池', str_contains($poolsAfter['body'], '池子甲'), 'missing pool name');
 ok('影分身池列出挑法', str_contains($poolsAfter['body'], 'weighted'), 'missing policy');
+
+// ------------------------------------------------------------ 10. 条件源唯一 / tag 挂载
+$tagV = Variants::create($siteId, [
+    'target' => 'tag',
+    'target_ref' => 'media.cover.alt',
+    'name' => '封面 alt 分身',
+    'status' => 'active',
+    'payload_json' => '{"alt":"x"}',
+]);
+ok('可以建 tag 类型分身', (string) ($tagV['target'] ?? '') === 'tag', 'target=' . (string) ($tagV['target'] ?? ''));
+
+$tagNoRef = false;
+try {
+    Variants::create($siteId, ['target' => 'tag', 'name' => '没写 ref 的 tag 分身']);
+} catch (Throwable $e) {
+    $tagNoRef = true;
+}
+ok('tag 分身必须给 target_ref', $tagNoRef, 'no throw');
+
+// 有灵魂时，传进来的条件被丢弃，落库只能是空条件
+$soulB = Souls::create($siteId, ['name' => '灵魂B', 'conditions_json' => '{"all":[{"field":"language","op":"in","value":["fr-fr"]}]}']);
+$bound = Variants::create($siteId, [
+    'entry_id' => $entryId,
+    'target' => 'entry',
+    'name' => '带条件但引用了灵魂',
+    'soul_id' => (string) $soulB['id'],
+    'status' => 'active',
+    'conditions_json' => '{"all":[{"field":"language","op":"in","value":["it-it"]}]}',
+    'payload_json' => '{"title":"灵魂接管"}',
+]);
+ok('引用了灵魂就丢弃分身自身条件', (string) $bound['conditions_json'] === '{"all":[]}', 'conds=' . (string) $bound['conditions_json']);
+
+[$condsB, $srcB] = Variants::conditionsFor($bound);
+ok('条件来源是灵魂', $srcB === 'soul', 'src=' . $srcB);
+ok('拿到的就是灵魂那套条件', $condsB === ['all' => [['field' => 'language', 'op' => 'in', 'value' => ['fr-fr']]]], 'conds=' . json_encode($condsB, JSON_UNESCAPED_UNICODE));
+ok('灵魂条件对 fr 命中', Conditions::matches($condsB, ctxLang('fr-fr')), 'not match');
+ok('分身自己填的 it 条件不再生效', !Conditions::matches($condsB, ctxLang('it-it')), 'still matches');
+
+$usage = Souls::usageOf($siteId, (string) $soulB['id']);
+ok('usageOf 能列出引用它的分身', count($usage) === 1, 'count=' . count($usage));
+
+// 灵魂暂停 → 这个分身整体下线（不回落）
+Souls::toggle($siteId, (string) $soulB['id']);
+Variants::flush();
+[, $srcAfter] = Variants::conditionsFor($bound);
+ok('灵魂暂停后该分身不参与解析', $srcAfter === 'soul_unavailable', 'src=' . $srcAfter);
 
 // ------------------------------------------------------------ 汇总
 fwrite(STDOUT, "\n通过 {$pass}，失败 {$fail}\n");

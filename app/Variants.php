@@ -14,7 +14,7 @@ declare(strict_types=1);
 
 final class Variants
 {
-    public const TARGETS = ['entry', 'block', 'field'];
+    public const TARGETS = ['entry', 'block', 'tag', 'field'];
     public const STATUSES = ['draft', 'active', 'paused'];
 
     /** @var array<string,array{0:?array,1:string}> */
@@ -97,7 +97,12 @@ final class Variants
     {
         $fallback = null;
         foreach ($rows as $r) {
-            $conds = self::effectiveConditions($r);
+            [$conds] = self::conditionsFor($r);
+            if ($conds === null) {
+                // 灵魂暂停/删除/跨站：抓不到条件，这个分身整体不参与解析。
+                // 不能回落成空条件——空条件在 Conditions::matches() 里是"全员命中"，回落等于把内容换给所有人。
+                continue;
+            }
             if ((int) ($r['is_fallback'] ?? 0) === 1) {
                 $fallback ??= $r;
                 continue;
@@ -196,6 +201,11 @@ final class Variants
             throw new HttpError('灵魂不存在或不属于本站点', 404);
         }
 
+        // 引用了灵魂：条件是灵魂的事，这里传什么条件都不留
+        if ($soulId !== null) {
+            $conds = self::soulTakesOver($siteId, $soulId, $conds);
+        }
+
         $row = [
             'id' => Str::ulid(),
             'site_id' => $siteId,
@@ -255,6 +265,12 @@ final class Variants
             }
             $row['soul_id'] = $soulId;
         }
+        // 最终生效的灵魂：本次改了就用新的，没改就沿用库里那份
+        $finalSoul = array_key_exists('soul_id', $row) ? $row['soul_id'] : ($cur['soul_id'] ?? null);
+        if (trim((string) ($finalSoul ?? '')) !== '' && isset($row['conditions_json'])) {
+            $row['conditions_json'] = self::json(self::soulTakesOver($siteId, (string) $finalSoul, self::decodeJson($row['conditions_json'], '')));
+        }
+
         if ($row !== []) {
             Db::update('variants', $row, 'id = :id AND site_id = :sid', ['id' => $id, 'sid' => $siteId]);
             self::flush();
@@ -297,6 +313,48 @@ final class Variants
             }
         }
         return self::conditions($row);
+    }
+
+    /**
+     * 分身此刻的条件来源（三态，唯一入口）。
+     *
+     * @return array{0:?array,1:string} [条件表达式|null, soul|self|soul_unavailable]
+     *   null 表示"这个分身不该参与解析"：灵魂暂停/删除/不属于本站点时，分身整体下线，
+     *   而不是退回它自己填的那套条件。理由同 resolve()：空条件是全员命中，回落只会放开。
+     */
+    public static function conditionsFor(array $row): array
+    {
+        $soulId = trim((string) ($row['soul_id'] ?? ''));
+        if ($soulId === '') {
+            return [self::conditions($row), 'self'];
+        }
+        if (!class_exists('Souls', false)) {
+            return [null, 'soul_unavailable'];
+        }
+        $soul = Souls::conditionsOf((string) ($row['site_id'] ?? ''), $soulId);
+        if ($soul === null) {
+            return [null, 'soul_unavailable'];
+        }
+        return [$soul, 'soul'];
+    }
+
+    /**
+     * 写入侧收敛：分身一旦引用灵魂，条件就归灵魂管。
+     * 落库统一清成空表达式，填了也不保留——库里躺着"看着有、其实不生效"的条件，比没有更糟。
+     */
+    private static function soulTakesOver(string $siteId, string $soulId, array $conds): array
+    {
+        if ($conds !== [] && $conds !== ['all' => []]) {
+            try {
+                Log::warn('variant.conditions_ignored_by_soul', [
+                    'site_id' => $siteId,
+                    'soul_id' => $soulId,
+                ]);
+            } catch (Throwable $e) {
+                // 日志写不了不能连累保存，这种"填了被忽略"的事实落地比审计记录更要紧
+            }
+        }
+        return ['all' => []];
     }
 
     /**

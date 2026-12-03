@@ -1,0 +1,60 @@
+<?php
+/**
+ * 后台侧边栏导航数据（唯一事实来源）
+ * 被 views/admin_shell.php 引入；图标 id 对应 views/_icons.php 中的 <symbol id="i-<icon>">。
+ *
+ * 分组原则：
+ *   内容 = 数据生产（模型 → 条目 → 分类 → 素材）
+ *   运营 = 运行时表现（响应、灵魂、路由、统计）
+ *   外观 = 呈现层（模板、域名）
+ *   系统 = 配置与开发接入在
+ * 置顶的 $navTop 不参与分组，作为首页入口单列。
+ *
+ * @var array $site
+ */
+$base = '/admin/s/' . $site['slug'];
+
+$navTop = [
+    ['key' => 'dashboard', 'label' => '仪表盘', 'icon' => 'grid', 'href' => $base],
+];
+
+$navGroups = [
+    [
+        'key' => 'content',
+        'label' => '内容',
+        'items' => [
+            ['key' => 'collections', 'label' => '内容模型', 'icon' => 'layers', 'href' => $base . '/collections'],
+            ['key' => 'entries',     'label' => '内容条目', 'icon' => 'file',   'href' => $base . '/entries'],
+            ['key' => 'taxonomy',    'label' => '分类标签', 'icon' => 'tag',    'href' => $base . '/taxonomy'],
+            ['key' => 'media',       'label' => '媒体库',   'icon' => 'image',  'href' => $base . '/media'],
+        ],
+    ],
+    [
+        'key' => 'ops',
+        'label' => '运营',
+        'items' => [
+            ['key' => 'responses', 'label' => '动态响应', 'icon' => 'chat',   'href' => $base . '/responses'],
+            ['key' => 'souls',     'label' => '灵魂池',   'icon' => 'users',  'href' => $base . '/souls'],
+            ['key' => 'routes',    'label' => '短链路由', 'icon' => 'branch', 'href' => $base . '/routes'],
+            ['key' => 'analytics', 'label' => '访问统计', 'icon' => 'chart',  'href' => $base . '/analytics'],
+        ],
+    ],
+    [
+        'key' => 'look',
+        'label' => '外观',
+        'items' => [
+            ['key' => 'templates', 'label' => '模板外观', 'icon' => 'palette', 'href' => $base . '/templates'],
+            ['key' => 'domains',   'label' => '域名',     'icon' => 'globe',   'href' => $base . '/domains'],
+        ],
+    ],
+    [
+        'key' => 'system',
+        'label' => '系统',
+        'items' => [
+            ['key' => 'settings', 'label' => '设置与令牌', 'icon' => 'settings', 'href' => $base . '/settings'],
+            ['key' => 'tokens',   'label' => 'API 令牌',   'icon' => 'key',      'href' => $base . '/settings#tokens'],
+            ['key' => 'docs',     'label' => '使用文档',   'icon' => 'book',     'href' => $base . '/docs'],
+            ['key' => 'mcp',      'label' => 'MCP 端点',   'icon' => 'terminal', 'href' => '/mcp', 'external' => true],
+        ],
+    ],
+];
