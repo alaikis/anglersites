@@ -13,7 +13,7 @@ AIGC:
 
 ## 阶段 1：数据层
 
-- [x] 1.1 `migrations/012_template_body.sql`：`templates` 增 `body MEDIUMTEXT NULL`、`format VARCHAR(16) DEFAULT 'html'`；`variants` 增索引 `idx_variant_target (site_id, target, target_ref)`
+- [x] 1.1 `migrations/013_template_body.sql`（12 号已被 soul-unify 占用）：`templates` 增 `body MEDIUMTEXT NULL`、`format VARCHAR(16) DEFAULT 'html'`；`variants` 增索引 `idx_variant_target (site_id, target, target_ref)`
   - 注：索引部分已由 `2026-12-03-soul-unify` 的 `migrations/012_variant_scope_index.sql` 建好，本变更只需加 `templates.body/format`
 - [x] 1.2 `Templates::decorate()` 解析 `body` / `format`，`create()` / `update()` 支持写入 body（长度上限 200KB）
 - [x] 1.3 `Templates::active()` 内置默认补 `body => ''`，保证回落分支判断稳定
@@ -63,4 +63,13 @@ AIGC:
 - [x] 7.1 `views/pages/docs.php` 增「模板标签速查表」
 - [x] 7.2 更新 `app/Shortcodes.php` 类注释，指向 `TemplateTags`
 - [x] 7.3 归档时把 `2026-12-03-variant-scope` 的 media/term/template 分身页计划标记为被本设计吸收
+## 交付记录（2026-12-04）
+
+- 提交：`05f4bd1`（功能：17 文件 +1549 行）、`fdb6e29`（文档与勾选），已推 `origin/main`，Jenkins `sites_elstella_net` 自动发布完成。
+- 线上核验：`/`、`/healthz`、`/mcp`、`/skills.md`、`/docs`、`/sitemap.xml`、`/login` 均 200；`/assets/app.css` 与本地完全一致（25667 字节，MD5 `15213c8d615394010f7c1ae5a12b6538`），已含 `.tpl-body` / `.tag-picker`，`cf-cache-status: MISS` 可证代码已落盘。
+- 迁移：远端脚本自动执行 `php bin/migrate.php`，`013_template_body.sql` 已随发布跑过；`templates.body/format` 生效的直接证据是模板编辑页能保存骨架（离线直查 `schema_migrations` 需服务器凭据）。
+- 回归：template_tags 54、ext 69、e2e 156、admin 34、soul 49、variant 全绿、entry_page 49、doppel 71、analytics 21、compliance 40、response 87、risk 61、bot 48，全部 0 失败。
+- 补做项：分身 `attrs` 增加白名单 `PAYLOAD_ATTRS`，越界键丢弃并记 `invalid_payload_key` 日志，落实 3.2。
+- 待人工确认（需登录后台）：模板编辑页骨架 textarea 与右侧预览是否按预期刷新；标签分身页新建后前台 `variant=` 是否立刻命中；暂停分身是否回到原输出。
+
 *（内容由AI生成，仅供参考）*
