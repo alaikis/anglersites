@@ -67,8 +67,9 @@ $targets = ['slot' => '响应槽', 'asset' => '媒体资产', 'entry' => '内容
     </div>
     <input class="input mono" name="target_ref" required
            placeholder="目标：槽标识 / 资产标识 / 集合:条目 或条目 ID / https 地址 / HTML 片段">
-    <textarea class="input mono" name="conditions" rows="2"
-      placeholder='条件 JSON，可空。例 {"all":[{"field":"country","op":"in","value":["US","CA"]}]}'></textarea>
+    <div class="muted" style="font-size:12px">什么访客走这条路由（一行一条，留空 = 任何人访问该短链都走）</div>
+    <textarea class="input mono" name="conditions_text" rows="2"
+      placeholder="country 在 US, CA&#10;device = mobile"></textarea>
     <div><button class="btn btn-primary btn-sm" type="submit">保存路由</button></div>
   </form>
   <p class="muted" style="font-size:12.5px;margin:var(--s3) 0 0">

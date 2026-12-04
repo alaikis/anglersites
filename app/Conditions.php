@@ -99,6 +99,167 @@ final class Conditions
         }
     }
 
+    /**
+     * 操作符别名：让普通人用大白话写条件，不用记 eq / in 这些词。
+     * @return array<string,string>
+     */
+    private static function opAliases(): array
+    {
+        return [
+            '=' => 'eq', '==' => 'eq', '等于' => 'eq', '是' => 'eq',
+            '!=' => 'neq', '<>' => 'neq', '不等于' => 'neq', '不是' => 'neq',
+            'in' => 'in', '在' => 'in', '属于' => 'in',
+            'not_in' => 'not_in', 'not in' => 'not_in', '不在' => 'not_in', '不属于' => 'not_in',
+            'contains' => 'contains', '包含' => 'contains',
+            'starts_with' => 'starts_with', '开头是' => 'starts_with', '前缀' => 'starts_with',
+            'ends_with' => 'ends_with', '结尾是' => 'ends_with', '后缀' => 'ends_with',
+            'between' => 'between', '介于' => 'between',
+            '>' => 'gt', '大于' => 'gt',
+            '>=' => 'gte', '不小于' => 'gte',
+            '<' => 'lt', '小于' => 'lt',
+            '<=' => 'lte', '不大于' => 'lte',
+            'exists' => 'exists', '存在' => 'exists', '非空' => 'exists',
+            'is_true' => 'is_true', '为真' => 'is_true',
+            'is_false' => 'is_false', '为假' => 'is_false',
+        ];
+    }
+
+    /**
+     * 「一行一条」文本协议 → 条件数组。
+     *
+     * 写法（每行一条，空行与 # 开头的行忽略）：
+     *   os = android
+     *   country in US, CA
+     *   device != desktop
+     *   utm_source 包含 google
+     *   is_new_visitor 为真
+     *
+     * 校验仍然全部走 validate()，机器判定字段一样会被拒绝。
+     * @throws ConditionsException
+     */
+    public static function fromText(string $text): array
+    {
+        $aliases = self::opAliases();
+        $lines = preg_split('/\r\n|\r|\n/', $text) ?: [];
+        $out = [];
+        foreach ($lines as $idx => $raw) {
+            $line = trim((string) $raw);
+            $no = $idx + 1;
+            if ($line === '' || str_starts_with($line, '#')) {
+                continue;
+            }
+            // 字段名允许 query.xxx，取第一段
+            if (!preg_match('/^([A-Za-z0-9_.\-]{1,40})\s*([\s\S]*)$/', $line, $m)) {
+                throw new ConditionsException('第 ' . $no . ' 行：看不懂「' . $line . '」，格式是「字段 操作符 值」');
+            }
+            $field = $m[1];
+            $rest = trim($m[2]);
+
+            // 从长到短匹配操作符，避免 ">" 抢走 ">="
+            $op = '';
+            $value = '';
+            $cands = array_keys($aliases);
+            usort($cands, static fn($a, $b) => strlen((string) $b) <=> strlen((string) $a));
+            foreach ($cands as $alias) {
+                $alias = (string) $alias;
+                if ($rest === $alias) {
+                    $op = $alias;
+                    $value = '';
+                    break;
+                }
+                if (str_starts_with($rest, $alias)) {
+                    $tail = substr($rest, strlen($alias));
+                    // 英文单词型操作符后面必须跟空白，避免 "inside" 被吃成 in
+                    if (preg_match('/^[a-z_]+$/', $alias) && $tail !== '' && !preg_match('/^\s/', $tail)) {
+                        continue;
+                    }
+                    $op = $alias;
+                    $value = trim($tail);
+                    break;
+                }
+            }
+
+            if ($op === '') {
+                // 没写操作符：有逗号当「其中之一」，否则当「等于」
+                $value = $rest;
+                $op = str_contains($value, ',') || str_contains($value, '，') ? 'in' : 'eq';
+            }
+
+            $opCode = $aliases[$op];
+            $one = ['field' => $field, 'op' => $opCode];
+
+            if (in_array($opCode, ['exists', 'is_true', 'is_false'], true)) {
+                $out[] = $one;
+                continue;
+            }
+            if ($value === '') {
+                throw new ConditionsException('第 ' . $no . ' 行：写了「' . $op . '」，但没写值');
+            }
+            $parts = array_values(array_filter(array_map('trim', preg_split('/[,，]/', $value) ?: []), static fn($x) => $x !== ''));
+            if (in_array($opCode, ['in', 'not_in', 'between'], true)) {
+                if ($opCode === 'between' && count($parts) !== 2) {
+                    throw new ConditionsException('第 ' . $no . ' 行：介于 需要两个值，写成 1, 100');
+                }
+                $one['value'] = $parts;
+            } else {
+                $one['value'] = count($parts) > 1 ? implode(',', $parts) : ($parts[0] ?? '');
+            }
+            $out[] = $one;
+        }
+
+        $conds = ['all' => $out];
+        self::assert($conds);
+        return $conds;
+    }
+
+    /** 条件数组 → 「一行一条」文本（回填表单用） */
+    public static function toText(array $conds): string
+    {
+        $alias = [
+            'eq' => '=', 'neq' => '!=', 'in' => '在', 'not_in' => '不在',
+            'contains' => '包含', 'starts_with' => '开头是', 'ends_with' => '结尾是',
+            'between' => '介于', 'gt' => '>', 'gte' => '>=', 'lt' => '<', 'lte' => '<=',
+            'exists' => '存在', 'is_true' => '为真', 'is_false' => '为假',
+        ];
+        $rows = [];
+        foreach (($conds['all'] ?? []) as $one) {
+            if (!is_array($one)) {
+                continue;
+            }
+            $op = (string) ($one['op'] ?? 'eq');
+            $word = $alias[$op] ?? $op;
+            if (in_array($op, ['exists', 'is_true', 'is_false'], true)) {
+                $rows[] = (string) ($one['field'] ?? '') . ' ' . $word;
+                continue;
+            }
+            $v = $one['value'] ?? '';
+            $vs = is_array($v) ? implode(', ', array_map(static fn($x) => (string) $x, $v)) : (string) $v;
+            $rows[] = (string) ($one['field'] ?? '') . ' ' . $word . ' ' . $vs;
+        }
+        return implode("\n", $rows);
+    }
+
+    /**
+     * 表单统一入口：优先「一行一条」文本，其次兼容老的 conditions JSON。
+     * @throws ConditionsException
+     */
+    public static function fromRequest(array $in): array
+    {
+        $text = trim((string) ($in['conditions_text'] ?? ''));
+        if ($text !== '') {
+            return self::fromText($text);
+        }
+        $raw = trim((string) ($in['conditions'] ?? ''));
+        if ($raw === '') {
+            return ['all' => []];
+        }
+        $decoded = json_decode($raw, true);
+        if (!is_array($decoded)) {
+            throw new ConditionsException('条件格式不对：一行一条，或直接留空');
+        }
+        return $decoded;
+    }
+
     public static function knownField(string $field): bool
     {
         // 双保险：别的调用方绕过 validate 直接问，也拿不到机器判定字段

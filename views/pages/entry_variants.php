@@ -1,4 +1,4 @@
-<?php
+﻿<?php
 /** @var array $site @var array $collection @var array $entry @var array $variants @var array $souls @var string $back */
 $base = '/admin/s/' . $site['slug'];
 $eid = (string) $entry['id'];
@@ -241,17 +241,17 @@ $payloadText = function (array $v): string {
     </div>
 
     <details style="margin-top:var(--s4)">
-      <summary class="muted" style="cursor:pointer;font-size:13px">高级：直接写 JSON（填了会整套覆盖上面的表单）</summary>
+      <summary class="muted" style="cursor:pointer;font-size:13px">高级：用文字批量写（填了会整套覆盖上面的表单）</summary>
       <div class="row" style="gap:var(--s2);flex-wrap:wrap;margin-top:var(--s2)">
         <label style="flex:1 1 380px">
-          <div class="muted" style="font-size:12px">条件 JSON</div>
-          <textarea class="input mono" name="conditions_json" rows="2"
-                    placeholder='{"all":[{"field":"country","op":"in","value":["ES","MX"]}]}' style="width:100%"></textarea>
+          <div class="muted" style="font-size:12px">条件：一行一条</div>
+          <textarea class="input mono" name="conditions_text" rows="3"
+                    placeholder="country 在 ES, MX&#10;device = mobile" style="width:100%"></textarea>
         </label>
         <label style="flex:1 1 380px">
-          <div class="muted" style="font-size:12px">内容 JSON</div>
-          <textarea class="input mono" name="payload_json" rows="2"
-                    placeholder='{"title":"…","body":"…"}' style="width:100%"></textarea>
+          <div class="muted" style="font-size:12px">内容：一行一条，写成「字段=值」</div>
+          <textarea class="input mono" name="payload_text" rows="3"
+                    placeholder="title=限时五折&#10;body=本周下单，周末前发走" style="width:100%"></textarea>
         </label>
       </div>
     </details>
@@ -289,7 +289,7 @@ $payloadText = function (array $v): string {
   var pick = document.getElementById('soul-pick');
   var block = document.getElementById('cond-block');
   var note = document.getElementById('cond-note');
-  var advanced = document.querySelector('textarea[name="conditions_json"]');
+  var advanced = document.querySelector('textarea[name="conditions_text"]');
   if (!pick || !block) { return; }
   function sync() {
     var on = pick.value !== '';

@@ -16,6 +16,7 @@ $base = '/admin/s/' . $site['slug'];
 
 $navTop = [
     ['key' => 'dashboard', 'label' => '仪表盘', 'icon' => 'grid', 'href' => $base],
+    ['key' => 'setup', 'label' => '开通向导', 'icon' => 'check', 'href' => $base . '/setup'],
 ];
 
 $navGroups = [
@@ -23,6 +24,7 @@ $navGroups = [
         'key' => 'content',
         'label' => '内容',
         'items' => [
+            ['key' => 'ai',          'label' => 'AI 助手',   'icon' => 'sparkles', 'href' => $base . '/ai'],
             ['key' => 'collections', 'label' => '内容模型', 'icon' => 'layers', 'href' => $base . '/collections'],
             ['key' => 'entries',     'label' => '内容条目', 'icon' => 'file',   'href' => $base . '/entries'],
             ['key' => 'taxonomy',    'label' => '分类标签', 'icon' => 'tag',    'href' => $base . '/taxonomy'],

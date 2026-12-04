@@ -63,6 +63,22 @@ $host = Sites::primaryHost($site['id']);
   <main class="main">
     <?php if (!empty($flash['ok'])): ?><div class="alert alert-ok"><?= Str::h($flash['ok']) ?></div><?php endif; ?>
     <?php if (!empty($flash['err'])): ?><div class="alert alert-error"><?= Str::h($flash['err']) ?></div><?php endif; ?>
+    <?php
+    // 每页一句「这页能做什么 / 下一步点什么」，数据在 views/_hints.php
+    $hint = require __DIR__ . '/_hints.php';
+    ?>
+    <?php if (!empty($hint['what'])): ?>
+      <div class="page-hint">
+        <span class="page-hint-what"><?= Str::h($hint['what']) ?></span>
+        <?php if (!empty($hint['next'])): ?>
+          <span class="page-hint-next">
+            <?php foreach ($hint['next'] as $i => $nx): ?>
+              <?= $i > 0 ? ' · ' : '' ?><a href="<?= Str::h($base . (string) $nx['path']) ?>"><?= Str::h((string) $nx['label']) ?> →</a>
+            <?php endforeach; ?>
+          </span>
+        <?php endif; ?>
+      </div>
+    <?php endif; ?>
     <?= Views::render($page, $pageData) ?>
   </main>
 </div>

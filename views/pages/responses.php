@@ -4,6 +4,37 @@
 $base = '/admin/s/' . $site['slug'];
 $types = ['download' => '下载', 'html' => 'HTML', 'image' => '图片', 'video' => '视频', 'redirect' => '跳转'];
 $assets = $assets ?? [];
+
+/** 条件存的是 DSL，列表里翻成一句人话 */
+$condText = static function ($raw): string {
+    $conds = is_array($raw) ? $raw : json_decode((string) $raw, true);
+    if (!is_array($conds) || empty($conds['all'])) {
+        return '所有访客都命中';
+    }
+    try {
+        return \App\Conditions::toText($conds);
+    } catch (\Throwable $e) {
+        return '已有 ' . count((array) $conds['all']) . ' 条条件';
+    }
+};
+
+/** 内容存的是 JSON，列表里只说“给的是什么” */
+$payloadText = static function ($raw): string {
+    $p = is_array($raw) ? $raw : json_decode((string) $raw, true);
+    if (!is_array($p) || $p === []) {
+        return '未填内容';
+    }
+    if (isset($p['html'])) {
+        return '自定义 HTML（' . mb_strlen((string) $p['html']) . ' 字）';
+    }
+    if (isset($p['url'])) {
+        return '跳转到 ' . mb_substr((string) $p['url'], 0, 48);
+    }
+    if (isset($p['asset'])) {
+        return '资源 ' . mb_substr((string) $p['asset'], 0, 48);
+    }
+    return '已配置 ' . count($p) . ' 个字段';
+};
 ?>
 <div class="page-head">
   <div>
@@ -141,7 +172,7 @@ $assets = $assets ?? [];
               <tr>
                 <td>
                   <div><?= Str::h((string) $r['name']) ?></div>
-                  <div class="muted mono" style="font-size:11px"><?= Str::h(mb_substr((string) $r['payload_json'], 0, 64)) ?></div>
+                  <div class="muted mono" style="font-size:11px"><?= Str::h($payloadText($r['payload_json'] ?? '')) ?></div>
                 </td>
                 <td><?= Str::h($types[(string) $r['type']] ?? (string) $r['type']) ?></td>
                 <td class="mono"><?= Str::h((string) ($r['group_key'] ?: '-')) ?></td>
@@ -194,10 +225,17 @@ $assets = $assets ?? [];
           <label class="row" style="gap:6px;font-size:13px">
             <input type="checkbox" name="is_fallback" value="1"> 兜底池（不满足任何条件时使用）
           </label>
-          <textarea class="input mono" name="payload" rows="3"
-            placeholder='内容 JSON，按类型填：download {"asset":"apk-main"}；html {"html":"<p>hi</p>"}；image {"asset":"cover"} 或 {"url":"https://..."}；redirect {"url":"https://..."}'></textarea>
-          <textarea class="input mono" name="conditions" rows="2"
-            placeholder='条件 JSON，可空。例 {"all":[{"field":"os","op":"eq","value":"android"}]}；按来源 {"all":[{"field":"utm_source","op":"eq","value":"google"}]}'></textarea>
+          <div class="muted" style="font-size:12px">访客拿到什么</div>
+          <input class="input" name="payload_html" data-type="html" placeholder="HTML 内容，如 <p>欢迎</p>">
+          <input class="input mono" name="payload_asset" data-type="asset" placeholder="资产标识，如 apk-main（媒体库里传过的文件）">
+          <input class="input mono" name="payload_url" data-type="url" placeholder="外部地址，https:// 开头">
+          <div class="muted" style="font-size:12px">对谁生效（一行一条，留空 = 所有人都拿）</div>
+          <textarea class="input mono" name="conditions_text" rows="3"
+            placeholder="os = android&#10;country 在 US, CA&#10;utm_source 包含 google&#10;（多行是「同时满足」，一行里多个值用逗号隔开）"></textarea>
+          <details style="margin-top:2px">
+            <summary class="muted" style="font-size:12px;cursor:pointer">高级：直接写内容 JSON</summary>
+            <textarea class="input mono" name="payload" rows="2" placeholder='留空即可。需要压 headers/status 时才写，如 {"asset":"apk-main","status":302}'></textarea>
+          </details>
           <div><button class="btn btn-primary btn-sm" type="submit">保存响应</button></div>
         </form>
       </div>
@@ -219,7 +257,7 @@ $assets = $assets ?? [];
                 <td><?= (int) $g['priority'] ?></td>
                 <td class="mono" style="font-size:11.5px"><?= Str::h(Doppelganger::policyOf($g)) ?></td>
                 <td><span class="badge badge-muted"><?= Str::h((string) $g['status']) ?></span></td>
-                <td class="mono muted" style="font-size:11px"><?= Str::h(mb_substr((string) $g['conditions_json'], 0, 80)) ?></td>
+                <td class="mono muted" style="font-size:11px"><?= Str::h($condText($g['conditions_json'] ?? '')) ?></td>
                 <td>
                   <div class="row" style="gap:var(--s2)">
                     <form method="post" action="<?= Str::h($base) ?>/responses/slots/<?= Str::h((string) $current['ref']) ?>/groups/<?= Str::h((string) $k) ?>/toggle" style="margin:0">
@@ -251,7 +289,8 @@ $assets = $assets ?? [];
               <option value="random">random 纯随机（不粘）</option>
             </select>
           </div>
-          <textarea class="input mono" name="conditions" rows="2" placeholder='池条件 JSON，例 {"all":[{"field":"os","op":"eq","value":"android"}]}；按来源分池可用 {"all":[{"field":"utm_source","op":"eq","value":"google"}]} 或 {"all":[{"field":"referrer_host","op":"in","value":["google.com","www.google.com"]}]}'></textarea>
+          <div class="muted" style="font-size:12px">这池子接什么样的访客（一行一条，留空 = 兜底）</div>
+          <textarea class="input mono" name="conditions_text" rows="2" placeholder="os = android&#10;utm_source 包含 google&#10;referrer_host 在 google.com, www.google.com"></textarea>
           <div><button class="btn btn-sm" type="submit">保存分身池</button></div>
         </form>
       </div>
@@ -346,3 +385,27 @@ $assets = $assets ?? [];
     <?php endif; ?>
   </div>
 </div>
+
+<script>
+(function () {
+  var form = document.querySelector('form[action$="/responses"]');
+  if (!form) { return; }
+  var sel = form.querySelector('select[name="type"]');
+  if (!sel) { return; }
+  var html = form.querySelector('[name="payload_html"]');
+  var asset = form.querySelector('[name="payload_asset"]');
+  var url = form.querySelector('[name="payload_url"]');
+  function sync() {
+    var t = sel.value;
+    if (html) { html.parentNode.hidden = t !== 'html'; html.parentNode.style.display = t === 'html' ? '' : 'none'; }
+    var needAsset = (t === 'download' || t === 'image' || t === 'video');
+    var needUrl = (t === 'redirect' || t === 'image');
+    if (asset) { asset.style.display = needAsset ? '' : 'none'; }
+    if (url) { url.style.display = needUrl ? '' : 'none'; }
+    if (asset) { asset.placeholder = t === 'download' ? '资产标识，如 apk-main（媒体库里传过的文件）' : (t === 'video' ? '资产标识，如 demo.mp4' : '资产标识，如 cover'); }
+    if (url) { url.placeholder = t === 'redirect' ? '跳转地址，https:// 开头' : '或填外部图片地址，https:// 开头'; }
+  }
+  sel.addEventListener('change', sync);
+  sync();
+})();
+</script>

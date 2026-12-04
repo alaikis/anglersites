@@ -148,9 +148,9 @@ foreach ($variants as $v) {
     <button class="btn btn-sm" type="button" id="cond-add" style="margin-top:var(--s2)">再添一行条件</button>
 
     <details style="margin-top:var(--s3)">
-      <summary class="muted" style="cursor:pointer;font-size:13px">高级：直接写条件 JSON（填了会覆盖上面的表单）</summary>
-      <textarea class="input mono" name="conditions_json" rows="2" style="width:100%;margin-top:var(--s2)"
-                placeholder='{"all":[{"field":"language","op":"starts_with","value":"es"}]}'></textarea>
+      <summary class="muted" style="cursor:pointer;font-size:13px">高级：用文字写条件（填了会覆盖上面的表单）</summary>
+      <textarea class="input mono" name="conditions_text" rows="3" style="width:100%;margin-top:var(--s2)"
+                placeholder="language 开头是 es&#10;country 在 ES, MX&#10;device != desktop"></textarea>
     </details>
 
     <div class="row" style="margin-top:var(--s4)">

@@ -8,6 +8,8 @@ declare(strict_types=1);
 
 final class Admin
 {
+    use AiAdminTrait;
+
     /* ---------------- 通用上下文 ---------------- */
 
     private static function ctx(string $siteSlug, string $active = ''): array
@@ -59,6 +61,77 @@ final class Admin
 
     /* ---------------- 仪表盘 ---------------- */
 
+    /**
+     * 四步开通进度：建站 → 选皮肤 → 建第一条内容 → 绑域名
+     *
+     * 新人流失主要在「建完站不知道下一步」，所以把进度算成显式四步，
+     * 仪表盘和开通向导页共用这一份口径，避免两边判断不一致。
+     */
+    public static function setupState(array $site): array
+    {
+        $sid = (string) $site['id'];
+        $base = '/admin/s/' . $site['slug'];
+        $entries = (int) Db::val('SELECT COUNT(*) FROM entries WHERE site_id = ? AND deleted_at IS NULL', [$sid]);
+        $collections = (int) Db::val('SELECT COUNT(*) FROM collections WHERE site_id = ?', [$sid]);
+        $host = Sites::primaryHost($sid);
+        $domains = Domains::listOf($sid);
+        $tpl = Templates::active($sid);
+
+        $steps = [
+            [
+                'key' => 'site',
+                'title' => '有站点',
+                'done' => true,
+                'desc' => '站点已建好，系统地址：' . Sites::url($sid),
+                'cta' => ['label' => '看站点', 'path' => ''],
+            ],
+            [
+                'key' => 'skin',
+                'title' => '选皮肤',
+                'done' => empty($tpl['builtin']),
+                'desc' => empty($tpl['builtin'])
+                    ? '当前用「' . (string) $tpl['name'] . '」，随时可换。'
+                    : '现在跑的是内置默认外观。挑一个皮肤，前台立刻像样。',
+                'cta' => ['label' => '去选皮肤', 'path' => '/templates'],
+            ],
+            [
+                'key' => 'entry',
+                'title' => '建第一条内容',
+                'done' => $entries > 0,
+                'desc' => $entries > 0
+                    ? '已经有 ' . $entries . ' 条内容了。'
+                    : ($collections > 0
+                        ? '内容模型已就绪，直接写第一条，前台就有一个真页面。'
+                        : '先定一类页面（内容模型），再写第一条。'),
+                'cta' => $collections > 0
+                    ? ['label' => '写一条内容', 'path' => '/entries/new']
+                    : ['label' => '先建内容模型', 'path' => '/collections'],
+            ],
+            [
+                'key' => 'domain',
+                'title' => '绑域名',
+                'done' => $domains !== [],
+                'desc' => $domains !== []
+                    ? '已绑 ' . count($domains) . ' 个域名' . ($host ? '，对外地址 ' . $host : '') . '。'
+                    : '不绑也能用系统地址，但绑了才是自己的门面。',
+                'cta' => ['label' => '去绑域名', 'path' => '/domains'],
+            ],
+        ];
+        $doneCount = 0;
+        foreach ($steps as $s) {
+            if ($s['done']) {
+                $doneCount++;
+            }
+        }
+        return ['steps' => $steps, 'done' => $doneCount, 'total' => count($steps), 'base' => $base];
+    }
+
+    public static function setup(array $args): void
+    {
+        $c = self::ctx((string) $args['site'], 'setup');
+        Res::html(Views::admin('setup', ['state' => self::setupState($c['site'])], $c, '开通向导'));
+    }
+
     public static function dashboard(array $args): void
     {
         $c = self::ctx((string) $args['site'], 'dashboard');
@@ -83,6 +156,7 @@ final class Admin
 
         Res::html(Views::admin('dashboard', [
             'site' => $site,
+            'setup' => self::setupState($site),
             'stats' => $stats,
             'recent' => $recent,
             'usage' => Media::usageOf($sid),
@@ -516,6 +590,9 @@ final class Admin
             'usage' => Media::usageOf($sid),
             'list' => Media::listOf($sid, max(1, (int) (Req::query('page') ?? 1)), 24),
             'mode' => (string) Env::get('MEDIA_MODE', 'local'),
+            'aiEnabled' => Ai::enabled($sid),
+            'aiReady' => Ai::ready($sid, 'fixer'),
+            'aiMaterials' => Ai::materials($sid, 50),
         ], $c, '媒体库'));
     }
 
@@ -854,6 +931,9 @@ final class Admin
             'tpl' => $tpl,
             'slots' => Templates::SLOTS,
             'isNew' => false,
+            'aiEnabled' => Ai::enabled($sid),
+            'aiReady' => Ai::ready($sid, 'styler'),
+            'aiSkinRuns' => AiRuns::pendingByTarget($sid, 'tpl:' . (string) $tpl['id']),
         ], $c, '编辑模板'));
     }
 
@@ -1191,6 +1271,59 @@ final class Admin
         self::goResponses((string) $c['site']['slug'], (string) $args['ref'], '防飘设置已保存', '');
     }
 
+    /**
+     * 响应内容：默认用表单字段拼 payload，不逼用户写 JSON。
+     * 高级文本框（payload）一旦填了就整套覆盖，留给运维。
+     */
+    private static function payloadFromForm(array $in): string
+    {
+        $adv = trim((string) ($in['payload'] ?? ''));
+        if ($adv !== '') {
+            return $adv;
+        }
+        $type = strtolower(trim((string) ($in['type'] ?? 'html')));
+        $asset = trim((string) ($in['payload_asset'] ?? ''));
+        $url = trim((string) ($in['payload_url'] ?? ''));
+        $html = (string) ($in['payload_html'] ?? '');
+        $p = [];
+        if ($type === 'html') {
+            $p['html'] = $html;
+        } else {
+            if ($asset !== '') {
+                $p['asset'] = $asset;
+            }
+            if ($url !== '') {
+                $p['url'] = $url;
+            }
+        }
+        return json_encode($p, JSON_UNESCAPED_UNICODE) ?: '{}';
+    }
+
+    /**
+     * 把「一行一条」的文本解析成数组：字段=值，空行与 # 开头的行忽略。
+     * 用于替换原先要求用户直接写 JSON 的输入框。
+     */
+    private static function payloadTextToArray(string $text): array
+    {
+        $out = [];
+        foreach (preg_split('/\R/u', $text) ?: [] as $line) {
+            $line = trim($line);
+            if ($line === '' || str_starts_with($line, '#')) {
+                continue;
+            }
+            if (!str_contains($line, '=')) {
+                continue;
+            }
+            [$k, $v] = explode('=', $line, 2);
+            $k = trim($k);
+            if ($k === '') {
+                continue;
+            }
+            $out[$k] = trim($v);
+        }
+        return $out;
+    }
+
     public static function responseCreate(array $args): void
     {
         $c = self::ctx((string) $args['site'], 'responses');
@@ -1198,9 +1331,9 @@ final class Admin
         $sid = (string) $c['site']['id'];
         $in = Req::body();
         $slotRef = (string) ($in['slot'] ?? '');
-        $payload = trim((string) ($in['payload'] ?? ''));
-        $conds = trim((string) ($in['conditions'] ?? ''));
+        $payload = self::payloadFromForm($in);
         try {
+            $conds = Conditions::fromRequest($in);
             ResponsePool::create($sid, [
                 'slot' => $slotRef,
                 'type' => (string) ($in['type'] ?? 'html'),
@@ -1212,9 +1345,9 @@ final class Admin
                 'is_fallback' => (int) ($in['is_fallback'] ?? 0) === 1 ? 1 : 0,
                 'status' => (string) ($in['status'] ?? 'active'),
                 'payload_json' => $payload !== '' ? $payload : '{}',
-                'conditions_json' => $conds !== '' ? $conds : '{"all":[]}',
+                'conditions_json' => json_encode($conds, JSON_UNESCAPED_UNICODE),
             ]);
-        } catch (HttpError $e) {
+        } catch (HttpError | ConditionsException $e) {
             self::goResponses((string) $c['site']['slug'], $slotRef, '', $e->getMessage());
             return;
         }
@@ -1266,15 +1399,15 @@ final class Admin
             return;
         }
         $in = Req::body();
-        $conds = trim((string) ($in['conditions'] ?? ''));
         try {
+            $conds = Conditions::fromRequest($in);
             ResponsePool::groupSave($sid, (string) $slot['id'], (string) ($in['key'] ?? ''), [
                 'name' => (string) ($in['name'] ?? ''),
                 'priority' => (int) ($in['priority'] ?? 100),
-                'conditions_json' => $conds !== '' ? $conds : '{"all":[]}',
+                'conditions_json' => json_encode($conds, JSON_UNESCAPED_UNICODE),
                 'policy' => (string) ($in['policy'] ?? 'weighted'),
             ]);
-        } catch (HttpError $e) {
+        } catch (HttpError | ConditionsException $e) {
             self::goResponses((string) $c['site']['slug'], (string) $slot['ref'], '', $e->getMessage());
             return;
         }
@@ -1389,16 +1522,16 @@ final class Admin
         $c = self::ctx((string) $args['site'], 'routes');
         Auth::assertCsrf();
         $in = Req::body();
-        $conds = trim((string) ($in['conditions'] ?? ''));
         try {
+            $conds = Conditions::fromRequest($in);
             Routes::create((string) $c['site']['id'], [
                 'slug' => (string) ($in['slug'] ?? ''),
                 'target_type' => (string) ($in['target_type'] ?? 'slot'),
                 'target_ref' => (string) ($in['target_ref'] ?? ''),
                 'priority' => (int) ($in['priority'] ?? 100),
-                'conditions' => $conds !== '' ? $conds : null,
+                'conditions' => ($conds['all'] ?? []) === [] ? null : json_encode($conds, JSON_UNESCAPED_UNICODE),
             ]);
-        } catch (HttpError $e) {
+        } catch (HttpError | ConditionsException $e) {
             self::go((string) $c['site']['slug'], '/routes', '', $e->getMessage());
             return;
         }
@@ -1517,11 +1650,19 @@ final class Admin
                 $fields = (array) ((Collections::get($sid, $collectionId)['fields']) ?? []);
                 $payload = Variants::payloadFromFields((array) $in['payload'], $fields);
             }
+            $rawText = trim((string) ($in['payload_text'] ?? ''));
+            if ($rawText !== '') {
+                $over = self::payloadTextToArray($rawText);
+                if ($over === []) {
+                    throw new HttpError('高级内容请写成「字段=值」，一行一条', 422);
+                }
+                $payload = array_merge($payload, $over);
+            }
             $rawPayload = trim((string) ($in['payload_json'] ?? ''));
             if ($rawPayload !== '') {
                 $decoded = json_decode($rawPayload, true);
                 if (!is_array($decoded)) {
-                    throw new HttpError('高级内容 JSON 要是一个对象', 422);
+                    throw new HttpError('高级内容格式不对', 422);
                 }
                 $payload = $decoded;
             }
@@ -1531,13 +1672,17 @@ final class Admin
             if (is_array($in['cond'] ?? null)) {
                 $conds = Variants::conditionsFromRows((array) $in['cond']);
             }
-            $rawConds = trim((string) ($in['conditions_json'] ?? ''));
-            if ($rawConds !== '') {
-                $decoded = json_decode($rawConds, true);
-                if (!is_array($decoded)) {
-                    throw new HttpError('高级条件 JSON 格式不对', 422);
+            if (trim((string) ($in['conditions_text'] ?? '')) !== '') {
+                $conds = Conditions::fromRequest($in);
+            } else {
+                $rawConds = trim((string) ($in['conditions_json'] ?? ''));
+                if ($rawConds !== '') {
+                    $decoded = json_decode($rawConds, true);
+                    if (!is_array($decoded)) {
+                        throw new HttpError('高级条件格式不对', 422);
+                    }
+                    $conds = $decoded;
                 }
-                $conds = $decoded;
             }
 
             Variants::create($sid, [
@@ -1607,13 +1752,17 @@ final class Admin
             if (is_array($in['cond'] ?? null)) {
                 $conds = Variants::conditionsFromRows((array) $in['cond']);
             }
-            $rawConds = trim((string) ($in['conditions_json'] ?? ''));
-            if ($rawConds !== '') {
-                $decoded = json_decode($rawConds, true);
-                if (!is_array($decoded)) {
-                    throw new HttpError('高级条件 JSON 格式不对', 422);
+            if (trim((string) ($in['conditions_text'] ?? '')) !== '') {
+                $conds = Conditions::fromRequest($in);
+            } else {
+                $rawConds = trim((string) ($in['conditions_json'] ?? ''));
+                if ($rawConds !== '') {
+                    $decoded = json_decode($rawConds, true);
+                    if (!is_array($decoded)) {
+                        throw new HttpError('高级条件格式不对', 422);
+                    }
+                    $conds = $decoded;
                 }
-                $conds = $decoded;
             }
             Souls::create($sid, [
                 'name' => (string) ($in['name'] ?? ''),
@@ -1682,4 +1831,224 @@ final class Admin
         Res::redirect($url);
     }
 
+
+    /* ============================================================
+     * 块编辑器（古登堡式）+ 组件分身
+     * ============================================================ */
+
+    /** 页面编辑器：块列表 + 组件库 + 该条目的组件分身 */
+    public static function entryBlocks(array $args): void
+    {
+        $c = self::ctx((string) $args['site'], 'entries');
+        $sid = (string) $c['site']['id'];
+        $entry = Entries::get($sid, (string) $args['id']);
+        if ($entry === null) {
+            self::goEntries((string) $c['site']['slug'], '', '', '内容不存在');
+            return;
+        }
+        $collection = Collections::get($sid, (string) $entry['collection_id']);
+        $blocks = Blocks::documentOf($entry);
+
+        $options = [];
+        foreach ($blocks as $i => $b) {
+            $def = Blocks::def((string) ($b['type'] ?? ''));
+            $label = '第 ' . ($i + 1) . ' 块 · ' . ($def['label'] ?? (string) ($b['type'] ?? ''));
+            $sum = Blocks::summary($b);
+            if ($sum !== '') {
+                $label .= ' · ' . $sum;
+            }
+            $options[] = ['id' => (string) ($b['id'] ?? ''), 'label' => $label];
+        }
+
+        $variants = [];
+        foreach (Variants::listOf($sid) as $v) {
+            if ((string) ($v['target'] ?? '') === 'block' && (string) ($v['entry_id'] ?? '') === (string) $entry['id']) {
+                $variants[] = $v;
+            }
+        }
+
+        // 条件字段：访客维度拿运行时上下文，内容维度拿组件里可能出现的字段名
+        $sampleFields = [];
+        foreach (array_keys(Context::collect()) as $k) {
+            $sampleFields[(string) $k] = true;
+        }
+        foreach (['country', 'device', 'path', 'referer', 'lang', 'utm_source', 'utm_campaign', 'is_mobile', 'hour'] as $k) {
+            $sampleFields[$k] = true;
+        }
+        unset($sampleFields['is_bot'], $sampleFields['bot_score'], $sampleFields['risk_score']);
+
+        Res::html(Views::admin('entry_blocks', [
+            'site' => $c['site'],
+            'entry' => $entry,
+            'collection' => $collection ?? ['slug' => '', 'name' => ''],
+            'blocks' => $blocks,
+            'groups' => Blocks::grouped(),
+            'blockOptions' => array_values(array_filter($options, static fn($o): bool => $o['id'] !== '')),
+            'variants' => $variants,
+            'opLabels' => self::opLabels(),
+            'sampleFields' => $sampleFields,
+            'aiEnabled' => Ai::enabled($sid),
+            'aiReady' => Ai::ready($sid, 'writer'),
+            'aiPending' => AiRuns::pending($sid, (string) $entry['id']),
+            'aiMaterials' => Ai::materials($sid),
+            'aiRunsCount' => AiRuns::countByStatus($sid),
+        ], $c, '页面编辑'));
+    }
+
+    /** 保存整页块结构（按表单顺序） */
+    public static function entryBlocksSave(array $args): void
+    {
+        $c = self::ctx((string) $args['site'], 'entries');
+        Auth::assertCsrf();
+        $sid = (string) $c['site']['id'];
+        $in = Req::body();
+        $entry = Entries::get($sid, (string) $args['id']);
+        if ($entry === null) {
+            self::goEntries((string) $c['site']['slug'], '', '', '内容不存在');
+            return;
+        }
+        $back = '/entries/' . rawurlencode((string) $entry['id']) . '/blocks';
+        $raw = is_array($in['blocks'] ?? null) ? (array) $in['blocks'] : [];
+        try {
+            $blocks = Blocks::normalizeDocument($raw);
+        } catch (HttpError $e) {
+            self::go((string) $c['site']['slug'], $back, '', $e->getMessage());
+            return;
+        }
+        $rev = Blocks::saveDocument($sid, $entry, $blocks);
+        if ($rev === false) {
+            self::go((string) $c['site']['slug'], $back, '', '这条内容刚被别人改过，刷新页面再保存');
+            return;
+        }
+        self::go((string) $c['site']['slug'], $back, '页面已保存，共 ' . count($blocks) . ' 块');
+    }
+
+    /** 新建组件分身：target=block，target_ref=块 id */
+    public static function blockVariantSave(array $args): void
+    {
+        $c = self::ctx((string) $args['site'], 'entries');
+        Auth::assertCsrf();
+        $sid = (string) $c['site']['id'];
+        $in = Req::body();
+        $back = self::safeBack($in, '/entries');
+        try {
+            $entryId = trim((string) ($in['entry_id'] ?? ''));
+            $entry = $entryId !== '' ? Entries::get($sid, $entryId) : null;
+            if ($entry === null) {
+                throw new HttpError('先选一条内容', 422);
+            }
+            $back = '/entries/' . rawurlencode($entryId) . '/blocks';
+            $ref = trim((string) ($in['target_ref'] ?? ''));
+            if ($ref === '') {
+                throw new HttpError('选一个块，分身才有地方落', 422);
+            }
+            $block = null;
+            foreach (Blocks::documentOf($entry) as $b) {
+                if ((string) ($b['id'] ?? '') === $ref) {
+                    $block = $b;
+                    break;
+                }
+            }
+            if ($block === null) {
+                throw new HttpError('这个块已经不在页面里了，刷新再选', 422);
+            }
+
+            // 一行一个 k=v，只收该组件认识的字段
+            $draft = [];
+            foreach (preg_split('/\r?\n/', (string) ($in['payload_text'] ?? '')) as $line) {
+                $line = trim((string) $line);
+                if ($line === '' || !str_contains($line, '=')) {
+                    continue;
+                }
+                [$k, $v] = explode('=', $line, 2);
+                $k = trim($k);
+                if ($k !== '') {
+                    $draft[$k] = trim($v);
+                }
+            }
+            $payload = Blocks::cleanPayload($draft, (string) ($block['type'] ?? ''));
+            if ($payload === []) {
+                throw new HttpError('至少写一个要替换的字段，比如 title=限时五折', 422);
+            }
+
+            $conds = ['all' => []];
+            if (is_array($in['cond'] ?? null)) {
+                $conds = Variants::conditionsFromRows((array) $in['cond']);
+            }
+
+            Variants::create($sid, [
+                'entry_id' => $entryId,
+                'target' => 'block',
+                'target_ref' => $ref,
+                'name' => trim((string) ($in['name'] ?? '')),
+                'priority' => (int) ($in['priority'] ?? 100),
+                'status' => (string) ($in['status'] ?? 'active'),
+                'is_fallback' => !empty($in['is_fallback']) ? 1 : 0,
+                'conditions_json' => json_encode($conds, JSON_UNESCAPED_UNICODE),
+                'payload_json' => json_encode($payload, JSON_UNESCAPED_UNICODE),
+            ]);
+        } catch (HttpError | ConditionsException $e) {
+            self::go((string) $c['site']['slug'], $back, '', $e->getMessage());
+            return;
+        }
+        self::go((string) $c['site']['slug'], $back, '组件分身已创建');
+    }
+
+    public static function blockVariantToggle(array $args): void
+    {
+        $c = self::ctx((string) $args['site'], 'entries');
+        Auth::assertCsrf();
+        $sid = (string) $c['site']['id'];
+        $back = self::safeBack(Req::body(), '/entries');
+        $row = Variants::get($sid, (string) $args['id']);
+        if ($row === null || (string) ($row['target'] ?? '') !== 'block') {
+            self::go((string) $c['site']['slug'], $back, '', '组件分身不存在');
+            return;
+        }
+        $next = (string) $row['status'] === 'active' ? 'paused' : 'active';
+        try {
+            Variants::update($sid, (string) $row['id'], ['status' => $next]);
+        } catch (HttpError | ConditionsException $e) {
+            self::go((string) $c['site']['slug'], $back, '', $e->getMessage());
+            return;
+        }
+        self::go((string) $c['site']['slug'], $back, $next === 'active' ? '组件分身已启用' : '组件分身已暂停');
+    }
+
+    public static function blockVariantDelete(array $args): void
+    {
+        $c = self::ctx((string) $args['site'], 'entries');
+        Auth::assertCsrf();
+        $sid = (string) $c['site']['id'];
+        $back = self::safeBack(Req::body(), '/entries');
+        $row = Variants::get($sid, (string) $args['id']);
+        if ($row === null || (string) ($row['target'] ?? '') !== 'block') {
+            self::go((string) $c['site']['slug'], $back, '', '组件分身不存在');
+            return;
+        }
+        Variants::remove($sid, (string) $row['id']);
+        self::go((string) $c['site']['slug'], $back, '组件分身已删除');
+    }
+
+    /** 条件操作符的中文标签（写库仍用英文 op） */
+    private static function opLabels(): array
+    {
+        return [
+            'eq' => '等于',
+            'neq' => '不等于',
+            'in' => '属于其中之一',
+            'not_in' => '不属于',
+            'contains' => '包含',
+            'starts_with' => '开头是',
+            'ends_with' => '结尾是',
+            'between' => '在两个值之间',
+            'gt' => '大于',
+            'gte' => '不小于',
+            'lt' => '小于',
+            'lte' => '不大于',
+            'exists' => '存在',
+            'is_true' => '为真',
+            'is_false' => '为假',
+        ];
+    }
 }

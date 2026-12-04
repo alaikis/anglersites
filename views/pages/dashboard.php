@@ -1,6 +1,6 @@
 <?php
 /** @var array $site */ /** @var array $stats */ /** @var array $recent */
-/** @var array $usage */ /** @var array $domains */ /** @var array $topPaths */
+/** @var array $usage */ /** @var array $domains */ /** @var array $topPaths */ /** @var array $setup */
 ?>
 <div class="page-head">
   <div>
@@ -12,6 +12,19 @@
     <a class="btn btn-primary" href="/admin/s/<?= Str::h($site['slug']) ?>/media">上传媒体</a>
   </div>
 </div>
+
+<?php if (!empty($setup) && (int) $setup['done'] < (int) $setup['total']): ?>
+  <?php $nextStep = null; foreach ($setup['steps'] as $st) { if (!$st['done']) { $nextStep = $st; break; } } ?>
+  <div class="page-hint" style="margin-bottom:var(--s3)">
+    <span class="page-hint-what">开通进度 <b><?= (int) $setup['done'] ?>/<?= (int) $setup['total'] ?></b>：还差「<?= Str::h((string) ($nextStep['title'] ?? '')) ?>」就能对外用了。</span>
+    <span class="page-hint-next">
+      <?php if ($nextStep): ?>
+        <a href="<?= Str::h('/admin/s/' . $site['slug'] . (string) $nextStep['cta']['path']) ?>"><?= Str::h((string) $nextStep['cta']['label']) ?> →</a> ·
+      <?php endif; ?>
+      <a href="/admin/s/<?= Str::h($site['slug']) ?>/setup">看完整四步 →</a>
+    </span>
+  </div>
+<?php endif; ?>
 
 <div class="stat-grid" style="margin-bottom:var(--s5)">
   <div class="stat">

@@ -26,12 +26,15 @@ require $root . '/app/Doppelganger.php';
 require $root . '/app/ResponsePool.php';
 require $root . '/app/Taxonomy.php';
 require $root . '/app/Routes.php';
+require $root . '/app/Blocks.php';
+require $root . '/app/Ai.php';
 require $root . '/app/Shortcodes.php';
 require $root . '/app/Render.php';
 require $root . '/app/Templates.php';
 require $root . '/app/TemplateTags.php';
 require $root . '/app/Views.php';
 require $root . '/app/Update.php';
+require $root . '/app/Controllers/AiAdmin.php';
 require $root . '/app/Controllers/Admin.php';
 require $root . '/app/Controllers/Api.php';
 require $root . '/app/Controllers/AuthPages.php';
@@ -92,6 +95,7 @@ $r->post('/onboarding', [AuthPages::class, 'onboarding']);
 // 后台
 $r->get('/admin', [Admin::class, 'index']);
 $r->get('/admin/s/{site}', [Admin::class, 'dashboard']);
+$r->get('/admin/s/{site}/setup', [Admin::class, 'setup']);
 $r->get('/admin/s/{site}/collections', [Admin::class, 'collections']);
 $r->post('/admin/s/{site}/collections', [Admin::class, 'collectionCreate']);
 $r->get('/admin/s/{site}/collections/{id}', [Admin::class, 'collectionEdit']);
@@ -107,6 +111,31 @@ $r->post('/admin/s/{site}/entries/{id}/publish', [Admin::class, 'entryPublish'])
 $r->post('/admin/s/{site}/entries/{id}/unpublish', [Admin::class, 'entryUnpublish']);
 $r->post('/admin/s/{site}/entries/{id}/delete', [Admin::class, 'entryDelete']);
 $r->get('/admin/s/{site}/entries/{id}/variants', [Admin::class, 'entryVariants']);
+$r->get('/admin/s/{site}/entries/{id}/blocks', [Admin::class, 'entryBlocks']);
+$r->post('/admin/s/{site}/entries/{id}/blocks', [Admin::class, 'entryBlocksSave']);
+$r->post('/admin/s/{site}/blocks/variants/save', [Admin::class, 'blockVariantSave']);
+$r->post('/admin/s/{site}/blocks/variants/{id}/toggle', [Admin::class, 'blockVariantToggle']);
+$r->post('/admin/s/{site}/blocks/variants/{id}/delete', [Admin::class, 'blockVariantDelete']);
+
+// ---- AI 助手（P0/P1/P2）----
+$r->get('/admin/s/{site}/ai', [Admin::class, 'aiIndex']);
+$r->post('/admin/s/{site}/ai/toggle', [Admin::class, 'aiToggle']);
+$r->post('/admin/s/{site}/ai/providers/save', [Admin::class, 'aiProviderSave']);
+$r->post('/admin/s/{site}/ai/providers/{id}/delete', [Admin::class, 'aiProviderDelete']);
+$r->post('/admin/s/{site}/ai/agents/save', [Admin::class, 'aiAgentSave']);
+$r->post('/admin/s/{site}/ai/agents/{id}/delete', [Admin::class, 'aiAgentDelete']);
+$r->post('/admin/s/{site}/ai/test', [Admin::class, 'aiTest']);
+$r->get('/admin/s/{site}/ai/runs', [Admin::class, 'aiRuns']);
+$r->get('/admin/s/{site}/ai/export', [Admin::class, 'aiExport']);
+$r->post('/admin/s/{site}/ai/runs/{id}/discard', [Admin::class, 'aiRunDiscard']);
+// AI 接入到具体页面：初稿 / 单块改写 / 采纳 / 大纲 / 皮肤 / 素材解析
+$r->post('/admin/s/{site}/entries/{id}/blocks/ai', [Admin::class, 'entryBlocksAi']);
+$r->post('/admin/s/{site}/blocks/ai/rewrite', [Admin::class, 'blockAiRewrite']);
+$r->post('/admin/s/{site}/blocks/ai/apply', [Admin::class, 'blockAiApply']);
+$r->post('/admin/s/{site}/entries/{id}/outline', [Admin::class, 'entryOutline']);
+$r->post('/admin/s/{site}/templates/{id}/ai/style', [Admin::class, 'templateAiStyle']);
+$r->post('/admin/s/{site}/templates/{id}/ai/apply', [Admin::class, 'templateAiApply']);
+$r->post('/admin/s/{site}/media/{id}/ai/parse', [Admin::class, 'mediaAiParse']);
 // 分身（条目级变体）+ 灵魂（可复用条件组）
 $r->post('/admin/s/{site}/variants', [Admin::class, 'variantCreate']);
 $r->post('/admin/s/{site}/variants/{id}/toggle', [Admin::class, 'variantToggle']);
