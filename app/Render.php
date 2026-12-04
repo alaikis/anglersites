@@ -18,6 +18,20 @@ final class Render
      */
     public static function entryBody(array $entry, ?array $ctx = null): string
     {
+        // 块编辑器的文档优先：有 _blocks 就用组件渲染，没有就回落到原来的 body
+        $blocks = Blocks::documentOf($entry);
+        if ($blocks !== []) {
+            $ctx ??= Context::collect();
+            $html = Blocks::renderDocument(
+                $blocks,
+                $ctx,
+                (string) ($entry['site_id'] ?? ''),
+                (string) ($entry['id'] ?? '')
+            );
+            if (trim($html) !== '') {
+                return $html;
+            }
+        }
         $body = $entry['data']['body'] ?? '';
         if (!is_array($body)) {
             return self::portableToHtml($body);
@@ -175,7 +189,7 @@ final class Render
         $html = preg_replace('#\son[a-z]+\s*=\s*("[^"]*"|\'[^\']*\'|[^\s>]+)#i', '', $html) ?? '';
         $html = preg_replace('#(href|src)\s*=\s*("|\')\s*javascript:[^"\']*("|\')#i', '$1="#"', $html) ?? $html;
 
-        return (string) preg_replace_callback('#</?([a-zA-Z][a-zA-Z0-9]*)([^>]*)>#', function (array $m) use ($allow): string {
+        return (string) preg_replace_callback('#</?([a-zA-Z][a-zA-Z0-9]*)([^>]*)>#', function (array $m) use ($allow, $loose): string {
             $tag = strtolower($m[1]);
             if (!in_array($tag, $allow, true)) {
                 return '';

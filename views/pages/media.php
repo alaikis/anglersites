@@ -60,6 +60,20 @@ $mode = $mode ?? 'local';
               <button class="btn btn-sm" type="button"
                       onclick="navigator.clipboard.writeText(location.origin + '/media/<?= Str::h((string) $m['id']) ?>').then(()=>{this.textContent='已复制';setTimeout(()=>this.textContent='复制地址',1200)})">复制地址</button>
               <a class="btn btn-sm" href="/media/<?= Str::h((string) $m['id']) ?>" target="_blank" rel="noopener">预览</a>
+              <?php if ($aiReady['ok'] ?? false): ?>
+                <?php
+                  $mime = (string) $m['mime'];
+                  $parsable = str_starts_with($mime, 'image/')
+                    || in_array($mime, ['application/pdf', 'text/plain', 'text/markdown', 'text/csv', 'text/html'], true)
+                    || str_contains($mime, 'wordprocessingml');
+                ?>
+                <?php if ($parsable && $m['status'] === 'ready'): ?>
+                  <form method="post" action="<?= Str::h($base) ?>/media/<?= Str::h((string) $m['id']) ?>/ai/parse" style="margin:0">
+                    <input type="hidden" name="_csrf" value="<?= Str::h(Auth::csrf()) ?>">
+                    <button class="btn btn-sm btn-outline" type="submit">解析成素材卡</button>
+                  </form>
+                <?php endif; ?>
+              <?php endif; ?>
               <form method="post" action="<?= Str::h($base) ?>/media/<?= Str::h((string) $m['id']) ?>/trash" style="margin:0"
                     onsubmit="return confirm('移入回收站？7 天后清理，30 天后彻底删除。')">
                 <input type="hidden" name="_csrf" value="<?= Str::h(Auth::csrf()) ?>">
@@ -71,6 +85,30 @@ $mode = $mode ?? 'local';
       <?php endforeach; ?>
       </tbody>
     </table>
+  </div>
+<?php endif; ?>
+
+<?php if (($aiMaterials ?? []) !== []): ?>
+  <div class="card" style="margin-top:var(--s3)">
+    <div class="card-head">
+      <h3 style="margin:0">素材卡</h3>
+      <span class="muted">写稿时能让 AI 按这些资料来</span>
+    </div>
+    <div class="card-pad">
+      <table class="table">
+        <thead><tr><th>标题</th><th>类型</th><th>字数</th><th>摘要</th></tr></thead>
+        <tbody>
+          <?php foreach ($aiMaterials as $mt): ?>
+            <tr>
+              <td><?= Str::h((string) ($mt['title'] !== '' ? $mt['title'] : '（没标题）')) ?></td>
+              <td class="muted"><?= Str::h((string) $mt['kind']) ?></td>
+              <td><?= (int) ($mt['chars'] ?? 0) ?></td>
+              <td class="muted"><?= Str::h(mb_substr((string) ($mt['summary'] ?? ''), 0, 80)) ?></td>
+            </tr>
+          <?php endforeach; ?>
+        </tbody>
+      </table>
+    </div>
   </div>
 <?php endif; ?>
 

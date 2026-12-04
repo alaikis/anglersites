@@ -23,6 +23,7 @@ require $root . '/app/Souls.php';
 require $root . '/app/Variants.php';
 require $root . '/app/Shortcodes.php';
 require $root . '/app/Render.php';
+require $root . '/app/Blocks.php';
 require $root . '/app/Templates.php';
 require $root . '/app/TemplateTags.php';
 require $root . '/app/Views.php';

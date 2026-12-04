@@ -21,6 +21,7 @@ $sections = [
     ['id' => 'stats', 'label' => '8. 统计与审计'],
     ['id' => 'update', 'label' => '9. 版本升级与自动更新'],
     ['id' => 'tags', 'label' => '10. 模板标签'],
+    ['id' => 'blocks', 'label' => '11. 页面编辑（块）'],
 ];
 ?>
 <style>
@@ -617,6 +618,35 @@ S3_SECRET_KEY=你的SecretAccessKey</code></pre>
         <li><b>分身文字的覆盖对象是原输出</b>：原来没输出内容的标签，改用「整段 HTML」覆盖才有效果。</li>
         <li>骨架上限 200KB，超出部分截断保存。</li>
       </ul>
+    </section>
+
+    <section id="blocks">
+      <h2>11. 页面编辑（块编辑器）</h2>
+      <p>一条内容除了「字段」之外，还可以用搭积木的方式拼整页：进「内容 → 某条 → 页面编辑（块）」，左边点组件，中间填内容，顺序就是页面顺序。不建块的内容继续按原来的正文渲染，两者互不影响。</p>
+
+      <h3>11.1 内置组件</h3>
+      <table>
+        <tr><th style="width:26%">分组</th><th>组件</th></tr>
+        <?php foreach (Blocks::grouped() as $group => $items): ?>
+        <tr>
+          <td><?= Str::h((string) $group) ?></td>
+          <td><?= Str::h(implode('、', array_map(static fn (array $d): string => (string) $d['label'], $items))) ?></td>
+        </tr>
+        <?php endforeach; ?>
+      </table>
+
+      <h3>11.2 每个组件都能挂分身</h3>
+      <ul>
+        <li>每个块存下来时带一把钥匙（<code>blk_</code> 开头的编号），块编辑器下方的「组件分身」就用这把钥匙挂条件。</li>
+        <li>命中条件时，用分身里填的字段覆盖这个块；<b>也可以把 type 改成别的组件</b>，比如桌面端是横幅、手机端换成纯文字段落。</li>
+        <li>条件和条目分身共用一套字段与操作符；<b>机器判定字段（<code>is_bot</code>、<code>risk_score</code>）一律不能当条件</b>，填了会被丢弃。</li>
+        <li>暂停分身立刻回到原块，删除分身不影响原块本身。</li>
+      </ul>
+
+      <h3>11.3 边界</h3>
+      <div class="doc-note">
+        单条内容最多 300 个块、块数据总量上限 240KB；富文本与自定义 HTML 走和模板骨架同一套净化规则（去 <code>&lt;script&gt;</code>、事件属性、<code>javascript:</code>，图片只认 <code>/media/{id}</code> 与 https）。保存带版本号，两个人同时改同一条会提示刷新，不会互相覆盖。
+      </div>
     </section>
 
   </div>

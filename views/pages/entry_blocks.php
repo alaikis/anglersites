@@ -1,0 +1,402 @@
+﻿<?php
+/** @var array $site @var array $entry @var array $collection @var array $blocks @var array $groups
+ *  @var array $blockOptions @var array $variants @var array $opLabels
+ */
+$base = '/admin/s/' . $site['slug'];
+$entryId = (string) $entry['id'];
+$saveUrl = $base . '/entries/' . rawurlencode($entryId) . '/blocks';
+$editUrl = $base . '/entries/' . rawurlencode($entryId);
+$publicUrl = '/s/' . $site['slug'] . '/' . rawurlencode((string) $collection['slug']) . '/' . rawurlencode((string) $entry['slug']);
+$varByRef = [];
+foreach ($variants as $v) {
+    $varByRef[(string) ($v['target_ref'] ?? '')][] = $v;
+}
+?>
+
+<div class="card">
+  <div class="row" style="justify-content:space-between;align-items:flex-start;flex-wrap:wrap;gap:var(--s2)">
+    <div>
+      <h2 style="margin:0">页面编辑 · <?= Str::h((string) ($entry['data']['title'] ?? $entry['slug'])) ?></h2>
+      <p class="muted" style="margin:var(--s1) 0 0">
+        一块一块搭页面。加组件、填内容、排顺序；每个块下面那句「分身」就是它的分身钥匙，同一个位置换不同访客看不同内容。
+      </p>
+    </div>
+    <div class="row" style="gap:var(--s2)">
+      <a class="btn btn-outline btn-sm" href="<?= Str::h($editUrl) ?>">常规字段</a>
+      <a class="btn btn-outline btn-sm" href="<?= Str::h($publicUrl) ?>" target="_blank" rel="noopener">看前台</a>
+      <a class="btn btn-outline btn-sm" href="#block-variants">组件分身</a>
+    </div>
+  </div>
+</div>
+
+<?php
+$aiOk = (bool) ($aiReady['ok'] ?? false);
+$aiPanelBase = '/admin/s/' . $site['slug'];
+$aiEntryId = (string) $entry['id'];
+$aiPending = $aiPending ?? [];
+$aiMaterials = $aiMaterials ?? [];
+?>
+<section class="card ai-panel" id="ai-panel">
+  <div class="card-head">
+    <h3 style="margin:0">AI 助手</h3>
+    <span class="badge"><?= $aiOk ? '已就绪' : ((($aiEnabled ?? false) ? '还没配好' : '未开启')) ?></span>
+    <a class="btn btn-sm btn-outline" href="<?= Str::h($aiPanelBase . '/ai') ?>">设置</a>
+    <a class="btn btn-sm btn-outline" href="<?= Str::h($aiPanelBase . '/ai/runs') ?>">运行记录<?= ((int) ($aiRunsCount['done'] ?? 0) > 0) ? '（' . (int) $aiRunsCount['done'] . '）' : '' ?></a>
+  </div>
+  <div class="card-pad">
+    <?php if (!$aiOk): ?>
+      <p class="muted" style="margin:0">
+        <?= ($aiEnabled ?? false) ? '开关开了，但模型接口或助手还没配好，去「AI 助手」页补上就能用。' : '还没开。到「AI 助手」页打开开关、填一个模型接口，这里的按钮才动得起来。' ?>
+      </p>
+    <?php else: ?>
+      <details class="ai-block" <?= $blocks === [] ? 'open' : '' ?>>
+        <summary><strong>让 AI 写一版初稿</strong><span class="muted"> · 生成的是块，直接落在页面里，草稿状态</span></summary>
+        <form method="post" action="<?= Str::h($aiPanelBase . '/entries/' . rawurlencode($aiEntryId) . '/blocks/ai') ?>" class="ai-form">
+          <input type="hidden" name="_csrf" value="<?= Str::h(Auth::csrf()) ?>">
+          <div class="field">
+            <label class="label">这页要写什么</label>
+            <textarea name="subject" rows="3" placeholder="比如：秋冬钓鲈的三种打法，面向有基础的新手" required></textarea>
+          </div>
+          <div class="grid-2">
+            <div class="field">
+              <label class="label">篇幅</label>
+              <select name="length">
+                <option value="short">短（3-5 块）</option>
+                <option value="standard" selected>标准（6-9 块）</option>
+                <option value="long">长（10 块以上）</option>
+              </select>
+            </div>
+            <div class="field">
+              <label class="label">语气</label>
+              <input type="text" name="tone" placeholder="比如：实在、像老钓友说话">
+            </div>
+          </div>
+          <div class="field">
+            <label class="label">大纲（可选）</label>
+            <textarea name="outline" rows="3" placeholder="一行一个小标题，给了就照着写"></textarea>
+          </div>
+          <div class="field">
+            <label class="label">参考网址（可选，一行一个）</label>
+            <textarea name="ref_urls" rows="2" placeholder="https://..."></textarea>
+            <p class="hint">抓到的是公开网页正文，模型只在里面找事实，不整段搬。</p>
+          </div>
+          <?php if ($aiMaterials !== []): ?>
+            <div class="field">
+              <label class="label">用哪些素材卡</label>
+              <div class="ai-materials">
+                <?php foreach ($aiMaterials as $m): ?>
+                  <label class="ai-check">
+                    <input type="checkbox" name="materials[]" value="<?= Str::h((string) $m['id']) ?>">
+                    <span><?= Str::h((string) ($m['title'] !== '' ? $m['title'] : $m['kind'])) ?></span>
+                    <span class="muted"><?= (int) ($m['chars'] ?? 0) ?> 字</span>
+                  </label>
+                <?php endforeach; ?>
+              </div>
+            </div>
+          <?php else: ?>
+            <p class="hint" style="margin:0 0 var(--s2)">想让它按你的资料写？到「媒体库」把 PDF / Word / 图片传上去，点「解析成素材卡」，就会出现在这里。</p>
+          <?php endif; ?>
+          <div class="field">
+            <label class="label">写到哪里</label>
+            <label class="ai-check"><input type="radio" name="mode" value="append" checked> 接在现有块后面</label>
+            <label class="ai-check"><input type="radio" name="mode" value="replace"> 替换整页（原来的块会没，谨慎）</label>
+          </div>
+          <div class="ai-actions">
+            <button class="btn" type="submit">生成并写进页面</button>
+            <span class="muted" style="font-size:12px">生成完还要点底部「保存页面」才定稿</span>
+          </div>
+        </form>
+      </details>
+
+      <details class="ai-block">
+        <summary><strong>按这页内容生成大纲</strong><span class="muted"> · 输出 Markdown，能拿去做 PPT</span></summary>
+        <form method="post" action="<?= Str::h($aiPanelBase . '/entries/' . rawurlencode($aiEntryId) . '/outline') ?>" class="ai-actions">
+          <input type="hidden" name="_csrf" value="<?= Str::h(Auth::csrf()) ?>">
+          <button class="btn btn-outline" type="submit">生成大纲</button>
+          <span class="muted" style="font-size:12px">生成后到「运行记录」里下载</span>
+        </form>
+      </details>
+    <?php endif; ?>
+
+    <?php if ($aiPending !== []): ?>
+      <div class="ai-pending">
+        <h4 style="margin:var(--s3) 0 var(--s2)">等你确认的改写建议（<?= count($aiPending) ?>）</h4>
+        <?php foreach ($aiPending as $r): ?>
+          <article class="ai-suggest">
+            <div class="ai-suggest-head">
+              <span class="badge"><?= Str::h((string) ($r['action'] ?? '建议')) ?></span>
+              <span class="muted">块 <?= Str::h((string) ($r['target_ref'] ?? '')) ?> · <?= Str::h(Views::time((string) ($r['created_at'] ?? ''))) ?></span>
+            </div>
+            <p class="ai-suggest-text"><?= Str::h(mb_substr(trim((string) ($r['output_text'] ?? '')), 0, 400)) ?></p>
+            <form method="post" action="<?= Str::h($aiPanelBase . '/blocks/ai/apply') ?>" class="ai-actions">
+              <input type="hidden" name="_csrf" value="<?= Str::h(Auth::csrf()) ?>">
+              <input type="hidden" name="entry_id" value="<?= Str::h($aiEntryId) ?>">
+              <input type="hidden" name="run_id" value="<?= Str::h((string) $r['id']) ?>">
+              <button class="btn btn-sm" type="submit">采纳，写回这一块</button>
+              <a class="btn btn-sm btn-outline" href="<?= Str::h($aiPanelBase . '/ai/runs') ?>">看全部</a>
+            </form>
+          </article>
+        <?php endforeach; ?>
+      </div>
+    <?php endif; ?>
+  </div>
+</section>
+
+<div class="blk-editor">
+  <aside class="card blk-picker">
+    <h3 style="margin-top:0">加个组件</h3>
+    <p class="muted" style="font-size:12px">点一下加到最下面，然后拖它、改它。</p>
+    <?php foreach ($groups as $group => $items): ?>
+      <div class="blk-picker-group">
+        <div class="blk-picker-title"><?= Str::h((string) $group) ?></div>
+        <div class="blk-picker-items">
+          <?php foreach ($items as $item): ?>
+            <button type="button" class="blk-picker-btn" data-add="<?= Str::h($item['type']) ?>" title="<?= Str::h($item['desc']) ?>">
+              <span class="blk-picker-name"><?= Str::h($item['label']) ?></span>
+            </button>
+          <?php endforeach; ?>
+        </div>
+      </div>
+    <?php endforeach; ?>
+  </aside>
+
+  <section class="blk-canvas">
+    <form method="post" action="<?= Str::h($saveUrl) ?>" id="blocks-form">
+      <input type="hidden" name="_csrf" value="<?= Str::h(Auth::csrf()) ?>">
+      <div id="block-list" class="blk-list">
+        <?php if ($blocks === []): ?>
+          <div class="card blk-empty" id="block-empty">
+            <strong>还没有块。</strong>
+            <p class="muted" style="margin:var(--s1) 0 0">左边点一个组件开始，比如先来个「首屏横幅」。</p>
+          </div>
+        <?php endif; ?>
+        <?php foreach ($blocks as $i => $block): ?>
+          <?php
+          $uid = 'k' . $i . '_' . substr(md5((string) ($block['id'] ?? (string) $i)), 0, 6);
+          $def = Blocks::def((string) $block['type']);
+          $ref = (string) ($block['id'] ?? '');
+          $vCount = count($varByRef[$ref] ?? []);
+          ?>
+          <article class="card blk-item" data-type="<?= Str::h((string) $block['type']) ?>" data-uid="<?= Str::h($uid) ?>" data-ref="<?= Str::h($ref) ?>">
+            <header class="blk-item-head">
+              <span class="blk-item-type"><?= Str::h((string) ($def['label'] ?? $block['type'])) ?></span>
+              <span class="blk-item-summary muted"><?= Str::h(Blocks::summary($block)) ?></span>
+              <span class="blk-item-actions">
+                <?php if ($vCount > 0): ?><span class="badge"><?= $vCount ?> 个分身</span><?php endif; ?>
+                <button type="button" class="btn btn-sm btn-outline" data-act="up" title="上移">↑</button>
+                <button type="button" class="btn btn-sm btn-outline" data-act="down" title="下移">↓</button>
+                <button type="button" class="btn btn-sm btn-outline" data-act="fold" title="收起 / 展开">收起</button>
+                <button type="button" class="btn btn-sm btn-outline" data-act="clone" title="复制一块">复制</button>
+                <button type="button" class="btn btn-sm btn-outline blk-danger" data-act="remove" title="删掉这一块">删除</button>
+              </span>
+            </header>
+            <div class="blk-item-body">
+              <input type="hidden" name="blocks[<?= Str::h($uid) ?>][id]" value="<?= Str::h($ref) ?>">
+              <input type="hidden" name="blocks[<?= Str::h($uid) ?>][type]" value="<?= Str::h((string) $block['type']) ?>">
+              <?php foreach ((array) ($def['fields'] ?? []) as $f): ?>
+                <?= Views::render('partial/block_field', [
+                    'f' => $f,
+                    'val' => $block['data'][(string) $f['key']] ?? '',
+                    'prefix' => 'blocks[' . $uid . '][data]',
+                ]) ?>
+              <?php endforeach; ?>
+              <p class="blk-ref-line muted">
+                分身钥匙：<code><?= Str::h($ref) ?></code> · 条件分流在页面底部「组件分身」里配
+              </p>
+              <?php if ($aiOk): ?>
+                <details class="blk-ai">
+                  <summary>AI 改这段</summary>
+                  <div class="blk-ai-actions">
+                    <button type="button" class="btn btn-sm btn-outline" data-ai-act="polish" data-ai-ref="<?= Str::h($ref) ?>">润色</button>
+                    <button type="button" class="btn btn-sm btn-outline" data-ai-act="expand" data-ai-ref="<?= Str::h($ref) ?>">扩写</button>
+                    <button type="button" class="btn btn-sm btn-outline" data-ai-act="shorten" data-ai-ref="<?= Str::h($ref) ?>">精简</button>
+                    <button type="button" class="btn btn-sm btn-outline" data-ai-act="fix" data-ai-ref="<?= Str::h($ref) ?>">校对</button>
+                    <button type="button" class="btn btn-sm btn-outline" data-ai-act="tone_friendly" data-ai-ref="<?= Str::h($ref) ?>">口语点</button>
+                    <button type="button" class="btn btn-sm btn-outline" data-ai-act="tone_formal" data-ai-ref="<?= Str::h($ref) ?>">正式点</button>
+                    <button type="button" class="btn btn-sm btn-outline" data-ai-act="translate_en" data-ai-ref="<?= Str::h($ref) ?>">译成英文</button>
+                  </div>
+                  <p class="hint" style="margin:var(--s1) 0 0">点了只出建议，不直接改你的页面，回来这里确认。</p>
+                </details>
+              <?php endif; ?>
+            </div>
+          </article>
+        <?php endforeach; ?>
+      </div>
+
+      <div class="blk-savebar">
+        <button class="btn" type="submit">保存页面</button>
+        <span class="muted" style="font-size:12px">保存后前台立刻生效（草稿状态也只在预览里可见）</span>
+      </div>
+    </form>
+  </section>
+</div>
+
+<?php if ($aiOk): ?>
+<form method="post" action="<?= Str::h($aiPanelBase . '/blocks/ai/rewrite') ?>" id="ai-block-form" class="ai-hidden-form">
+  <input type="hidden" name="_csrf" value="<?= Str::h(Auth::csrf()) ?>">
+  <input type="hidden" name="entry_id" value="<?= Str::h($aiEntryId) ?>">
+  <input type="hidden" name="block_id" value="">
+  <input type="hidden" name="action" value="">
+</form>
+<?php endif; ?>
+
+<?php foreach ($groups as $group => $items): ?>
+  <?php foreach ($items as $item): ?>
+    <template id="proto-<?= Str::h($item['type']) ?>">
+      <article class="card blk-item" data-type="<?= Str::h($item['type']) ?>" data-uid="__UID__" data-ref="__REF__">
+        <header class="blk-item-head">
+          <span class="blk-item-type"><?= Str::h($item['label']) ?></span>
+          <span class="blk-item-summary muted"></span>
+          <span class="blk-item-actions">
+            <button type="button" class="btn btn-sm btn-outline" data-act="up" title="上移">↑</button>
+            <button type="button" class="btn btn-sm btn-outline" data-act="down" title="下移">↓</button>
+            <button type="button" class="btn btn-sm btn-outline" data-act="fold" title="收起 / 展开">收起</button>
+            <button type="button" class="btn btn-sm btn-outline" data-act="clone" title="复制一块">复制</button>
+            <button type="button" class="btn btn-sm btn-outline blk-danger" data-act="remove" title="删掉这一块">删除</button>
+          </span>
+        </header>
+        <div class="blk-item-body">
+          <input type="hidden" name="blocks[__UID__][id]" value="__REF__">
+          <input type="hidden" name="blocks[__UID__][type]" value="<?= Str::h($item['type']) ?>">
+          <?php foreach ((array) $item['fields'] as $f): ?>
+            <?= Views::render('partial/block_field', [
+                'f' => $f,
+                'val' => '',
+                'prefix' => 'blocks[__UID__][data]',
+            ]) ?>
+          <?php endforeach; ?>
+          <p class="blk-ref-line muted">分身钥匙：<code>__REF__</code></p>
+        </div>
+      </article>
+    </template>
+  <?php endforeach; ?>
+<?php endforeach; ?>
+
+<div class="card" id="block-variants" style="margin-top:var(--s4)">
+  <h2 style="margin-top:0">组件分身</h2>
+  <p class="muted">
+    选一个块，说清「什么访客看」「换成什么」。命中就换掉这一块，没命中的访客看到的还是原样。
+    暂停一个分身，它引用的块立刻回到原内容。
+  </p>
+
+  <?php if ($variants !== []): ?>
+    <div class="table-wrap">
+      <table class="table">
+        <thead>
+          <tr><th>块</th><th>分身名</th><th>命中条件</th><th>替换成</th><th>优先级</th><th>状态</th><th>操作</th></tr>
+        </thead>
+        <tbody>
+          <?php foreach ($variants as $v): ?>
+            <?php
+            $conds = json_decode((string) ($v['conditions_json'] ?? ''), true) ?: ['all' => []];
+            $bits = [];
+            foreach ((array) ($conds['all'] ?? []) as $one) {
+                $bits[] = (string) ($one['field'] ?? '') . ' ' . ($opLabels[(string) ($one['op'] ?? '')] ?? (string) ($one['op'] ?? ''));
+            }
+            $payload = json_decode((string) ($v['payload_json'] ?? ''), true) ?: [];
+            $pbits = [];
+            foreach ($payload as $pk => $pv) {
+                if (is_scalar($pv)) {
+                    $s = (string) $pv;
+                    $pbits[] = $pk . '=' . (mb_strlen($s) > 20 ? mb_substr($s, 0, 20) . '…' : $s);
+                }
+            }
+            ?>
+            <tr>
+              <td><code><?= Str::h((string) ($v['target_ref'] ?? '')) ?></code></td>
+              <td><?= Str::h((string) $v['name']) ?><?php if ((int) ($v['is_fallback'] ?? 0) === 1): ?> <span class="badge">兜底</span><?php endif; ?></td>
+              <td class="muted" style="font-size:12px"><?= Str::h($bits === [] ? '所有访问' : implode('，且 ', $bits)) ?></td>
+              <td class="muted" style="font-size:12px"><?= Str::h($pbits === [] ? '不变' : implode(' · ', $pbits)) ?></td>
+              <td><?= (int) ($v['priority'] ?? 100) ?></td>
+              <td><?= Views::orderBadge((string) $v['status']) ?></td>
+              <td>
+                <form method="post" action="<?= Str::h($base) ?>/blocks/variants/<?= Str::h((string) $v['id']) ?>/toggle" style="display:inline">
+                  <input type="hidden" name="_csrf" value="<?= Str::h(Auth::csrf()) ?>">
+                  <input type="hidden" name="back" value="/entries/<?= Str::h($entryId) ?>/blocks">
+                  <button class="btn btn-sm btn-outline" type="submit"><?= (string) $v['status'] === 'active' ? '暂停' : '启用' ?></button>
+                </form>
+                <form method="post" action="<?= Str::h($base) ?>/blocks/variants/<?= Str::h((string) $v['id']) ?>/delete" style="display:inline" onsubmit="return confirm('删掉这个分身？')">
+                  <input type="hidden" name="_csrf" value="<?= Str::h(Auth::csrf()) ?>">
+                  <input type="hidden" name="back" value="/entries/<?= Str::h($entryId) ?>/blocks">
+                  <button class="btn btn-sm btn-outline blk-danger" type="submit">删除</button>
+                </form>
+              </td>
+            </tr>
+          <?php endforeach; ?>
+        </tbody>
+      </table>
+    </div>
+  <?php else: ?>
+    <p class="muted">这个页面还没有组件分身。</p>
+  <?php endif; ?>
+
+  <?php if ($blockOptions !== []): ?>
+    <h3 style="margin:var(--s4) 0 var(--s2)">新建一个组件分身</h3>
+    <form method="post" action="<?= Str::h($base) ?>/blocks/variants/save">
+      <input type="hidden" name="_csrf" value="<?= Str::h(Auth::csrf()) ?>">
+      <input type="hidden" name="entry_id" value="<?= Str::h($entryId) ?>">
+      <input type="hidden" name="back" value="/entries/<?= Str::h($entryId) ?>/blocks">
+      <div class="grid-2" style="gap:var(--s3)">
+        <label class="blk-field">
+          <span class="blk-field-label">作用在哪个块<em class="blk-req">必填</em></span>
+          <select name="target_ref" required>
+            <option value="">选一个块</option>
+            <?php foreach ($blockOptions as $opt): ?>
+              <option value="<?= Str::h($opt['id']) ?>"><?= Str::h($opt['label']) ?></option>
+            <?php endforeach; ?>
+          </select>
+        </label>
+        <label class="blk-field">
+          <span class="blk-field-label">分身名字<em class="blk-req">必填</em></span>
+          <input type="text" name="name" placeholder="比如：手机端缩短版 / 西语版" required maxlength="60">
+        </label>
+      </div>
+
+      <h4 style="margin:var(--s3) 0 var(--s1)">什么条件下命中</h4>
+      <p class="muted" style="font-size:12px;margin:0 0 var(--s2)">全都留空 = 所有访客都看到这个分身。</p>
+      <div class="row cond-row" style="gap:var(--s2);flex-wrap:wrap;margin-top:var(--s2)">
+        <select name="cond[0][field]" style="flex:1 1 200px">
+          <?php foreach (array_keys($sampleFields) as $fk): ?>
+            <option value="<?= Str::h((string) $fk) ?>"><?= Str::h((string) $fk) ?></option>
+          <?php endforeach; ?>
+        </select>
+        <select name="cond[0][op]" style="flex:0 0 160px">
+          <?php foreach ($opLabels as $op => $ol): ?>
+            <option value="<?= Str::h((string) $op) ?>"><?= Str::h((string) $ol) ?></option>
+          <?php endforeach; ?>
+        </select>
+        <input type="text" name="cond[0][value]" placeholder="值，多个用逗号隔开" style="flex:2 1 240px">
+      </div>
+
+      <h4 style="margin:var(--s3) 0 var(--s1)">换成什么内容</h4>
+      <p class="muted" style="font-size:12px;margin:0 0 var(--s2)">
+        一行一个「字段名=值」，只写要改的字段；写 <code>type=cta</code> 可以把这一块整块换成别的组件。
+        字段名看上面块里填过的那些，比如 title / text / subtitle。
+      </p>
+      <textarea name="payload_text" rows="4" spellcheck="false" placeholder="title=限时五折&#10;text=本周下单，周末前发走"></textarea>
+
+      <div class="grid-2" style="gap:var(--s3);margin-top:var(--s3)">
+        <label class="blk-field">
+          <span class="blk-field-label">状态</span>
+          <select name="status">
+            <option value="active">启用</option>
+            <option value="draft">草稿</option>
+            <option value="paused">暂停</option>
+          </select>
+        </label>
+        <label class="blk-field">
+          <span class="blk-field-label">优先级（小的先看）</span>
+          <input type="number" name="priority" value="100" min="1" max="999">
+        </label>
+      </div>
+
+      <div class="row" style="margin-top:var(--s3)">
+        <button class="btn" type="submit">创建分身</button>
+      </div>
+    </form>
+  <?php else: ?>
+    <p class="muted" style="margin-top:var(--s3)">先把块加到页面并保存，再来配分身。</p>
+  <?php endif; ?>
+</div>
+
+<script src="<?= Str::h(Str::asset('/assets/blocks.js')) ?>"></script>

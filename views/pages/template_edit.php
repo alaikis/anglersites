@@ -18,6 +18,62 @@ $previewBase = '/admin/s/' . rawurlencode($slug) . '/templates/preview';
   </div>
 </div>
 
+<?php if (!$isNew && $id !== '' && ($aiReady['ok'] ?? false)): ?>
+<section class="card ai-panel">
+  <div class="card-head">
+    <h3 style="margin:0">让 AI 配一套外观</h3>
+    <span class="badge">只改颜色、字号、圆角这些参数</span>
+  </div>
+  <div class="card-pad">
+    <form method="post" action="/admin/s/<?= Str::h($slug) ?>/templates/<?= Str::h($id) ?>/ai/style" class="ai-form">
+      <input type="hidden" name="_csrf" value="<?= Str::h(Auth::csrf()) ?>">
+      <div class="field">
+        <label class="label">想要什么感觉</label>
+        <input type="text" name="hint" placeholder="比如：海边清晨，冷色调，字大一点好读">
+      </div>
+      <div class="ai-actions">
+        <button class="btn" type="submit">给我方案</button>
+        <span class="muted" style="font-size:12px">不会动你的 CSS 和脚本，只给参数值，确认了才应用</span>
+      </div>
+    </form>
+
+    <?php foreach (($aiSkinRuns ?? []) as $r): ?>
+      <?php $j = (array) ($r['output_json_decoded'] ?? []); ?>
+      <article class="ai-suggest">
+        <div class="ai-suggest-head">
+          <span class="badge">待确认</span>
+          <span class="muted"><?= Str::h(Views::time((string) ($r['created_at'] ?? ''))) ?></span>
+        </div>
+        <?php if (!empty($j['reason'])): ?>
+          <p class="ai-suggest-text"><?= Str::h((string) $j['reason']) ?></p>
+        <?php endif; ?>
+        <?php if (!empty($j['tokens']) && is_array($j['tokens'])): ?>
+          <table class="table" style="margin:var(--s2) 0">
+            <thead><tr><th>参数</th><th>建议值</th></tr></thead>
+            <tbody>
+              <?php foreach ($j['tokens'] as $k => $v): ?>
+                <tr><td><code><?= Str::h((string) $k) ?></code></td><td><?= Str::h((string) $v) ?></td></tr>
+              <?php endforeach; ?>
+            </tbody>
+          </table>
+        <?php endif; ?>
+        <?php if (!empty($j['skeleton'])): ?>
+          <details>
+            <summary>看看页面骨架建议</summary>
+            <pre class="ai-suggest-text" style="overflow:auto"><?= Str::h((string) $j['skeleton']) ?></pre>
+          </details>
+        <?php endif; ?>
+        <form method="post" action="/admin/s/<?= Str::h($slug) ?>/templates/<?= Str::h($id) ?>/ai/apply" class="ai-actions">
+          <input type="hidden" name="_csrf" value="<?= Str::h(Auth::csrf()) ?>">
+          <input type="hidden" name="run_id" value="<?= Str::h((string) $r['id']) ?>">
+          <button class="btn btn-sm" type="submit">应用到这套模板</button>
+        </form>
+      </article>
+    <?php endforeach; ?>
+  </div>
+</section>
+<?php endif; ?>
+
 <form method="post" action="/admin/s/<?= Str::h($slug) ?>/templates/save" id="tpl-form" class="tpl-layout">
   <input type="hidden" name="_csrf" value="<?= Str::h(Auth::csrf()) ?>">
   <input type="hidden" name="id" value="<?= Str::h($id) ?>">

@@ -20,6 +20,9 @@ $rev = $isNew ? 0 : (int) $entry['rev'];
     </div>
   </div>
   <div class="row" style="gap:var(--s2)">
+    <?php if (!$isNew): ?>
+      <a class="btn btn-outline" href="<?= Str::h($base . '/entries/' . rawurlencode((string) $entry['id']) . '/blocks') ?>">页面编辑（块）</a>
+    <?php endif; ?>
     <a class="btn" href="<?= Str::h($listUrl) ?>">返回列表</a>
   </div>
 </div>
