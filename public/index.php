@@ -34,6 +34,7 @@ require $root . '/app/Templates.php';
 require $root . '/app/TemplateTags.php';
 require $root . '/app/Views.php';
 require $root . '/app/Update.php';
+require $root . '/app/Migrator.php';
 require $root . '/app/Controllers/AiAdmin.php';
 require $root . '/app/Controllers/Admin.php';
 require $root . '/app/Controllers/Api.php';
@@ -58,6 +59,10 @@ if (!str_starts_with($dbPath, '/') && !preg_match('#^[A-Za-z]:[\\\\/]#', $dbPath
     $dbPath = $root . '/' . ltrim($dbPath, './');
 }
 Db::init($dbPath);
+
+// 数据表兜底迁移：仅在 .env 显式开 AUTO_MIGRATE=true 时生效（默认关，正常站点走发布链迁移）。
+// 开启后每个请求最多做一次轻量签名比对（60 秒闸门 + 文件锁），发现新迁移自动应用，失败只记日志不拦请求。
+Migrator::autoApply();
 
 $method = Req::method();
 $path = Req::path();

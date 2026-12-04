@@ -15,9 +15,22 @@ fi
 echo "[remote] 目标目录 $ROOT"
 echo "[remote] 当前版本 $(cat "$ROOT/VERSION" 2>/dev/null || echo unknown)"
 
+MIG_RC=0
+MIG_LOG=""
 if [ -f "$ROOT/bin/migrate.php" ]; then
-  echo "[remote] == 数据库迁移 =="
-  ( cd "$ROOT" && php bin/migrate.php 2>&1 | tail -20 )
+  echo "[remote] == 数据库迁移（失败即中止发布） =="
+  MIG_LOG="/tmp/anglersites-migrate-$(date +%Y%m%d%H%M%S).log"
+  # 不能写成 `php bin/migrate.php | tail -20`：管道拿到的是 tail 的退出码，迁移失败会被吞掉。
+  # 先落日志再 tail，rc 直接取 php 的；--if-pending 让无新迁移时秒退，--verify 顺带自检 AI 内核关键表。
+  ( cd "$ROOT" && php bin/migrate.php --if-pending --verify ) >"$MIG_LOG" 2>&1 || MIG_RC=$?
+  tail -30 "$MIG_LOG" 2>/dev/null || true
+  if [ "$MIG_RC" -ne 0 ]; then
+    echo "[remote] 迁移未通过（rc=$MIG_RC），发布中止：程序文件已同步，但库结构没跟上"
+    echo "[remote] 完整日志：$MIG_LOG"
+    echo "[remote] 处置：修好迁移脚本或库之后再重跑构建；必要时用发布前备份还原代码"
+    exit 4
+  fi
+  echo "[remote] 迁移 OK（含关键表自检）"
 else
   echo "[remote] 未找到 bin/migrate.php，跳过迁移"
 fi
