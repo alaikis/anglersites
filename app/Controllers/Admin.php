@@ -16,6 +16,8 @@ final class Admin
     {
         $user = Auth::requireUser();
         $site = SiteContext::resolve($siteSlug, (string) $user['id']);
+        // 后台访问控制（登录区域 / IP / 时段）：所有后台页面与写操作统一在这里过闸
+        self::guardAccess($site, $user);
         return [
             'user' => $user,
             'site' => $site,
@@ -26,6 +28,233 @@ final class Admin
                 'err' => trim((string) (Req::query('err') ?? '')),
             ],
         ];
+    }
+
+    /* ---------------- 后台访问控制：登录区域 / IP / 时段 ---------------- */
+
+    /** 访问受限时的独立提示页（不走后台框架，避免嵌套菜单绕回受限页面） */
+    private static function guardAccess(array $site, array $user): void
+    {
+        try {
+            Access::guardSite((string) $site['id'], $user);
+        } catch (AccessException $e) {
+            Res::securityHeaders();
+            Res::html(self::deniedPage($e->getMessage()), 403);
+        }
+    }
+
+    private static function deniedPage(string $message): string
+    {
+        $msg = Str::h($message);
+        return '<!doctype html><html lang="zh-CN"><head><meta charset="utf-8">'
+            . '<meta name="viewport" content="width=device-width,initial-scale=1"><title>访问受限</title></head>'
+            . '<body style="margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;'
+            . 'background:#f6f7f9;font:15px/1.7 -apple-system,BlinkMacSystemFont,\'Segoe UI\',sans-serif;color:#111827">'
+            . '<div style="max-width:520px;padding:32px;background:#fff;border-radius:14px;'
+            . 'box-shadow:0 8px 30px rgba(0,0,0,.08);text-align:center">'
+            . '<h1 style="font-size:19px;margin:0 0 8px">访问受限</h1>'
+            . '<p style="margin:0 0 6px;color:#374151">' . $msg . '</p>'
+            . '<p style="margin:0 0 18px;color:#9ca3af;font-size:13px">错误码 AUTH_REGION_DENIED · 本次尝试已写入审计日志</p>'
+            . '<a href="/logout" style="display:inline-block;padding:9px 18px;border-radius:8px;background:#111827;'
+            . 'color:#fff;text-decoration:none;font-size:14px">退出登录</a>'
+            . '</div></body></html>';
+    }
+
+    private static function accessPage(array $c): void
+    {
+        $siteId = (string) $c['site']['id'];
+        $role = Access::roleOf($siteId, (string) $c['user']['id']);
+        if (!in_array($role, ['owner', 'admin'], true)) {
+            throw new HttpError('只有站点所有者或管理员可以查看访问控制', 403, 'FORBIDDEN');
+        }
+        $rules = Access::rulesOf($siteId, null, false);
+        foreach ($rules as $i => $r) {
+            $rules[$i]['summary'] = Access::summaryOf($r);
+            $rules[$i]['window'] = json_decode((string) ($r['time_window_json'] ?? ''), true) ?: null;
+        }
+        $logs = Db::all(
+            "SELECT action, ts, target_id, diff_json, result FROM audit_logs
+              WHERE action LIKE 'auth.access.%' AND (site_id = ? OR site_id IS NULL)
+              ORDER BY ts DESC LIMIT 40",
+            [$siteId]
+        );
+        $c['mode'] = Access::mode($siteId);
+        $c['emergency'] = Access::emergency();
+        $c['rules'] = $rules;
+        $c['members'] = Access::membersOf($siteId);
+        $c['snapshot'] = Access::snapshot($siteId, $c['user']);
+        $c['logs'] = $logs;
+        $c['unlock'] = $c['unlock'] ?? null;
+        Res::html(Views::admin('access', $c, $c, '访问控制'));
+    }
+
+    public static function access(array $args): void
+    {
+        self::accessPage(self::ctx((string) $args['site'], 'access'));
+    }
+
+    public static function accessMode(array $args): void
+    {
+        $c = self::ctx((string) $args['site'], 'access');
+        Auth::assertCsrf();
+        $mode = (string) Req::input('mode', 'off');
+        try {
+            Access::setMode((string) $c['site']['id'], $mode);
+            self::go((string) $args['site'], '/access', '访问控制模式已更新');
+        } catch (AccessException|HttpError $e) {
+            self::go((string) $args['site'], '/access', '', $e->getMessage());
+        }
+    }
+
+    public static function accessRuleSave(array $args): void
+    {
+        $c = self::ctx((string) $args['site'], 'access');
+        Auth::assertCsrf();
+        $in = [
+            'scope' => (string) Req::input('scope', 'site'),
+            'user_id' => (string) Req::input('user_id', ''),
+            'effect' => (string) Req::input('effect', 'allow'),
+            'country' => (string) Req::input('country', ''),
+            'region' => (string) Req::input('region', ''),
+            'city' => (string) Req::input('city', ''),
+            'ip_cidr' => (string) Req::input('ip_cidr', ''),
+            'asn' => (string) Req::input('asn', ''),
+            'time_from' => (string) Req::input('time_from', ''),
+            'time_to' => (string) Req::input('time_to', ''),
+            'days' => (array) (Req::input('days', []) ?: []),
+            'note' => (string) Req::input('note', ''),
+        ];
+        try {
+            Access::create((string) $c['site']['id'], $in);
+            self::go((string) $args['site'], '/access', '规则已保存（默认启用）');
+        } catch (AccessException|HttpError $e) {
+            self::go((string) $args['site'], '/access', '', $e->getMessage());
+        }
+    }
+
+    public static function accessRuleToggle(array $args): void
+    {
+        $c = self::ctx((string) $args['site'], 'access');
+        Auth::assertCsrf();
+        try {
+            Access::toggle((string) $c['site']['id'], (string) $args['id']);
+            self::go((string) $args['site'], '/access', '规则状态已切换');
+        } catch (AccessException|HttpError $e) {
+            self::go((string) $args['site'], '/access', '', $e->getMessage());
+        }
+    }
+
+    public static function accessRuleDelete(array $args): void
+    {
+        $c = self::ctx((string) $args['site'], 'access');
+        Auth::assertCsrf();
+        try {
+            Access::remove((string) $c['site']['id'], (string) $args['id']);
+            self::go((string) $args['site'], '/access', '规则已删除');
+        } catch (AccessException|HttpError $e) {
+            self::go((string) $args['site'], '/access', '', $e->getMessage());
+        }
+    }
+
+    /** 签发一次性解锁码：管理员在自己被规则挡住时仍有一条急救通道 */
+    public static function accessUnlock(array $args): void
+    {
+        $c = self::ctx((string) $args['site'], 'access');
+        Auth::assertCsrf();
+        try {
+            $u = Access::issueUnlock((string) $c['user']['id']);
+            $c['unlock'] = [
+                'code' => (string) ($u['code'] ?? ''),
+                'expires_at' => (string) ($u['expires_at'] ?? ''),
+            ];
+            self::accessPage($c);
+        } catch (AccessException|HttpError $e) {
+            self::go((string) $args['site'], '/access', '', $e->getMessage());
+        }
+    }
+
+    /* ---------------- 前台可视化测试面板 ---------------- */
+
+    private static function previewPage(array $c): void
+    {
+        $siteId = (string) $c['site']['id'];
+        $role = Access::roleOf($siteId, (string) $c['user']['id']);
+        if (!in_array($role, Preview::ROLES, true)) {
+            throw new HttpError('只有站点所有者或管理员可以使用测试面板', 403, 'FORBIDDEN');
+        }
+        $path = trim((string) (Req::query('path') ?? ''));
+        if ($path === '' || $path[0] !== '/') {
+            $path = '/';
+        }
+        $o = self::overridesFromInput();
+        $c['enabled'] = Preview::enabled($siteId);
+        $c['canPreview'] = Preview::canPreview($siteId, $c['user']);
+        $c['presets'] = Preview::presets();
+        $c['overrides'] = $o;
+        $c['path'] = $path;
+        $c['previewUrl'] = $c['canPreview'] ? Preview::urlFor($c['site'], $path, $o) : '';
+        $c['fields'] = Context::FIELDS;
+        $c['diag'] = $c['canPreview'] ? Preview::diagnose($c['site'], Preview::ctxPreview($c['site'], $o), $path) : [];
+        Res::html(Views::admin('preview', $c, $c, '测试面板'));
+    }
+
+    /** 从查询串/表单读取模拟条件（只接受访客可见维度） */
+    private static function overridesFromInput(): array
+    {
+        $allow = [
+            'country', 'region', 'city', 'asn',
+            'device', 'os', 'os_version', 'browser',
+            'language', 'referrer_host',
+            'utm_source', 'utm_medium', 'utm_campaign',
+            'entry_tag', 'time', 'day_of_week', 'bucket',
+        ];
+        $o = [];
+        foreach ($allow as $k) {
+            $v = Req::query('o_' . $k);
+            if ($v !== null && trim((string) $v) !== '') {
+                $o[$k] = trim((string) $v);
+            }
+        }
+        $nv = Req::query('o_is_new_visitor');
+        if ($nv !== null && $nv !== '') {
+            $o['is_new_visitor'] = (string) $nv === '1';
+        }
+        return $o;
+    }
+
+    public static function preview(array $args): void
+    {
+        self::previewPage(self::ctx((string) $args['site'], 'preview'));
+    }
+
+    public static function previewToggle(array $args): void
+    {
+        $c = self::ctx((string) $args['site'], 'preview');
+        Auth::assertCsrf();
+        try {
+            $on = (string) Req::input('enabled', '0') === '1';
+            Preview::setEnabled((string) $c['site']['id'], $on);
+            self::go((string) $args['site'], '/preview', $on ? '测试面板已开启（仅管理员可见）' : '测试面板已关闭');
+        } catch (AccessException|HttpError $e) {
+            self::go((string) $args['site'], '/preview', '', $e->getMessage());
+        }
+    }
+
+    /** 只读诊断 JSON：面板右侧的条件命中明细靠它刷新 */
+    public static function previewDiagnose(array $args): void
+    {
+        $c = self::ctx((string) $args['site'], 'preview');
+        $siteId = (string) $c['site']['id'];
+        if (!Preview::canPreview($siteId, $c['user'])) {
+            throw new HttpError('测试面板未开启或无权限', 403, 'FORBIDDEN');
+        }
+        $o = self::overridesFromInput();
+        $ctx = Preview::ctxPreview($c['site'], $o);
+        $path = trim((string) (Req::query('path') ?? '/'));
+        if ($path === '' || $path[0] !== '/') {
+            $path = '/';
+        }
+        Res::json(Preview::diagnose($c['site'], $ctx, $path));
     }
 
     private static function base(array $site): string

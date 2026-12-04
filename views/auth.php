@@ -48,6 +48,13 @@ $isReg = $mode === 'register';
           <input type="text" id="invite" name="invite_code" placeholder="选填">
         </div>
       <?php endif; ?>
+      <?php if (!$isReg): ?>
+        <div class="field">
+          <label for="unlock_code">解锁码（被地区限制挡住时填写）</label>
+          <input type="text" id="unlock_code" name="unlock_code" placeholder="选填，由站点管理员生成" autocomplete="one-time-code">
+          <div class="hint">如果你在异地/出差时被拦下，可让管理员在「访问控制」生成一次性解锁码。</div>
+        </div>
+      <?php endif; ?>
       <button class="btn btn-primary" type="submit" style="width:100%;justify-content:center;padding:9px">
         <?= $isReg ? '创建站点' : '登录' ?>
       </button>

@@ -10,6 +10,10 @@ final class PublicSite
     /** @param array $site 由 SiteContext::byHost 解析出的站点 */
     public static function render(array $site, string $path, bool $preview = false): void
     {
+        if ($preview) {
+            // 管理员测试面板：带签名时按模拟访客覆盖上下文（未带签名则等同本人真实上下文）
+            Preview::attach($site);
+        }
         if (!$preview) {
             // 站点级合规门禁：分级 × 部署模式 × 地理规则，先于任何内容渲染
             $d = Gate::forSite($site);
@@ -28,6 +32,9 @@ final class PublicSite
         }
         $out = self::build($site, $path);
         $out['html'] = Shortcodes::render($out['html'], $site);
+        if ($preview && Preview::isActive()) {
+            $out['html'] = Preview::banner($out['html']);
+        }
         Res::securityHeaders();
         Res::html($out['html'], $out['status']);
     }

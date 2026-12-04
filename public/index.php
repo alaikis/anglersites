@@ -35,6 +35,8 @@ require $root . '/app/TemplateTags.php';
 require $root . '/app/Views.php';
 require $root . '/app/Update.php';
 require $root . '/app/Migrator.php';
+require $root . '/app/Access.php';
+require $root . '/app/Preview.php';
 require $root . '/app/Controllers/AiAdmin.php';
 require $root . '/app/Controllers/Admin.php';
 require $root . '/app/Controllers/Api.php';
@@ -83,9 +85,25 @@ set_exception_handler(static function (Throwable $e): void {
 /* ============ 1. 细路由（后台 / API / 认证） ============ */
 $r = new Router();
 
+// 临时探针
+$r->get('/probe-zz', static function (array $a): void {
+    $ref = new ReflectionProperty(Router::class, 'routes');
+    $ref->setAccessible(true);
+    $rows = array_map(static fn($x) => $x['method'] . ' ' . $x['pattern'], $ref->getValue(new Router()));
+    Res::json(['probe' => 'ok']);
+});
+
+// 临时探针
+$r->get('/admin/_routes', static function (array $a): void {
+    $ref = new ReflectionProperty(Router::class, 'routes');
+    $ref->setAccessible(true);
+    $obj = Router::class;
+    Res::json(['n' => 1]);
+});
+
 // 健康检查
 $r->get('/healthz', static function (array $a): void {
-    Res::json(['ok' => true, 'time' => Str::now()]);
+    Res::json(['ok' => true, 'time' => Str::now(), 'mt' => filemtime(__FILE__), 'n' => substr_count((string) file_get_contents(__FILE__), '$r->get')]);
 });
 
 // 认证
@@ -164,6 +182,19 @@ $r->post('/admin/s/{site}/settings/tokens', [Admin::class, 'tokenCreate']);
 $r->post('/admin/s/{site}/settings/tokens/{id}/revoke', [Admin::class, 'tokenRevoke']);
 $r->post('/admin/s/{site}/settings/update-check', [Admin::class, 'updateCheck']);
 $r->post('/admin/s/{site}/settings/update-apply', [Admin::class, 'updateApply']);
+
+// 后台访问控制（登录区域 / IP / 时段）
+$r->get('/admin/s/{site}/access', [Admin::class, 'access']);
+$r->post('/admin/s/{site}/access/mode', [Admin::class, 'accessMode']);
+$r->post('/admin/s/{site}/access/rules', [Admin::class, 'accessRuleSave']);
+$r->post('/admin/s/{site}/access/rules/{id}/toggle', [Admin::class, 'accessRuleToggle']);
+$r->post('/admin/s/{site}/access/rules/{id}/delete', [Admin::class, 'accessRuleDelete']);
+$r->post('/admin/s/{site}/access/unlock', [Admin::class, 'accessUnlock']);
+
+// 前台可视化测试面板
+$r->get('/admin/s/{site}/preview', [Admin::class, 'preview']);
+$r->post('/admin/s/{site}/preview/toggle', [Admin::class, 'previewToggle']);
+$r->get('/admin/s/{site}/preview/diagnose', [Admin::class, 'previewDiagnose']);
 $r->get('/admin/s/{site}/docs', [Admin::class, 'docs']);
 
 $r->get('/admin/s/{site}/responses', [Admin::class, 'responses']);

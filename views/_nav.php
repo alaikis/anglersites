@@ -39,6 +39,7 @@ $navGroups = [
             ['key' => 'souls',     'label' => '灵魂池',   'icon' => 'users',  'href' => $base . '/souls'],
             ['key' => 'routes',    'label' => '短链路由', 'icon' => 'branch', 'href' => $base . '/routes'],
             ['key' => 'analytics', 'label' => '访问统计', 'icon' => 'chart',  'href' => $base . '/analytics'],
+            ['key' => 'preview',   'label' => '测试面板', 'icon' => 'sparkles', 'href' => $base . '/preview'],
         ],
     ],
     [
@@ -54,6 +55,7 @@ $navGroups = [
         'label' => '系统',
         'items' => [
             ['key' => 'settings', 'label' => '设置与令牌', 'icon' => 'settings', 'href' => $base . '/settings'],
+            ['key' => 'access',   'label' => '访问控制',   'icon' => 'key',      'href' => $base . '/access'],
             ['key' => 'tokens',   'label' => 'API 令牌',   'icon' => 'key',      'href' => $base . '/settings#tokens'],
             ['key' => 'docs',     'label' => '使用文档',   'icon' => 'book',     'href' => $base . '/docs'],
             ['key' => 'mcp',      'label' => 'MCP 端点',   'icon' => 'terminal', 'href' => '/mcp', 'external' => true],

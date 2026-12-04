@@ -43,6 +43,8 @@ final class AuthPages
             $email = (string) Req::input('email', '');
             $password = (string) Req::input('password', '');
             $user = Auth::login($email, $password);
+            // 登录阶段准入：账号级规则 + 一次性解锁码（站点级规则在进入后台后由 Access::guardSite 判定）
+            Access::guardLogin($user, (string) Req::input('unlock_code', ''));
             Auth::startSession((string) $user['id']);
             $next = (string) Req::input('next', '');
             if ($next !== '' && str_starts_with($next, '/')) {
@@ -74,6 +76,7 @@ final class AuthPages
     public static function logout(array $args): void
     {
         Auth::assertCsrf();
+        Access::revokePass();
         Auth::logout();
         Res::redirect('/login');
     }

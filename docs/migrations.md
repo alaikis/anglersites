@@ -1,3 +1,14 @@
+---
+AIGC:
+    Label: "1"
+    ContentProducer: 001191440300708461136T1XGW3
+    ProduceID: ccdb5f1afb85a6c9dc58ee10b06ac953_ffa81a5aef8411f1a20652540072b1e8
+    ReservedCode1: PI7w2Wym2iMwTiVUUAZK6FRcg8RPjdmrzZPH6Ap2Ba9sVz79cfH5ubdw9rSNy1s02a5gs6Hz5EzX/qqMxsd1udHFPyFNP9eRVKocV4pIWqRYx+01dskIuoD/plYv6ZaFq55de9E3XrRu3u0MYbFb0qodvPtwqr3vdvODU9zbVGT4CD5kH9YJek8g7YA=
+    ContentPropagator: 001191440300708461136T1XGW3
+    PropagateID: ccdb5f1afb85a6c9dc58ee10b06ac953_ffa81a5aef8411f1a20652540072b1e8
+    ReservedCode2: PI7w2Wym2iMwTiVUUAZK6FRcg8RPjdmrzZPH6Ap2Ba9sVz79cfH5ubdw9rSNy1s02a5gs6Hz5EzX/qqMxsd1udHFPyFNP9eRVKocV4pIWqRYx+01dskIuoD/plYv6ZaFq55de9E3XrRu3u0MYbFb0qodvPtwqr3vdvODU9zbVGT4CD5kH9YJek8g7YA=
+---
+
 # 数据表迁移
 
 库里所有表结构变更都走 `migrations/*.sql`，由 `bin/migrate.php` 按文件名顺序应用，靠 `schema_migrations(version, applied_at)` 记录进度。同一份文件重复跑不会重复执行（幂等）。
@@ -63,3 +74,4 @@ ansible consumer -m shell -a "cd /www/wwwroot/sites.elstella.net/app && php bin/
 ```
 
 看 `待应用` 是否为空、`缺关键表` 是否有输出。缺表说明线上库结构落后于代码，需要补跑迁移。
+*（内容由AI生成，仅供参考）*
