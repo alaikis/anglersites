@@ -138,6 +138,46 @@ ok(count(AiRuns::pending($SITE, 'entry_1')) === 0, '采纳后不再出现在待�
 $cnt = AiRuns::countByStatus($SITE);
 ok((int) $cnt['done'] === 1, '状态计数正确');
 
+echo "== 参考资料引文块 ==\n";
+$qdef = Blocks::def('quote');
+$qkeys = array_column((array) ($qdef['fields'] ?? []), 'key');
+ok(in_array('text', $qkeys, true) && in_array('cite', $qkeys, true) && in_array('cite_url', $qkeys, true), 'quote 组件支持正文/署名/出处链接');
+ok(AiTools::domain('https://www.Example.com/a/b') === 'example.com', '域名归一化去 www 并转小写');
+$prompt = Ai::writePrompt(['subject' => '冬季电池保养', 'ref_urls' => ['https://example.com/a']]);
+ok(strpos($prompt, 'quote') !== false && strpos($prompt, 'cite_url') !== false, '带参考资料时提示词要求独立引文块');
+ok(strpos($prompt, '绝不自己拼链接') !== false, '提示词明确禁止编造链接');
+$plainPrompt = Ai::writePrompt(['subject' => '冬季电池保养']);
+ok(strpos($plainPrompt, 'cite_url') === false, '没有参考资料时不塞引文块要求');
+
+$doc = Blocks::normalizeDocument([
+    ['type' => 'paragraph', 'data' => ['text' => '低温下容量会掉一成（来源：example.com）']],
+    ['type' => 'quote', 'data' => ['text' => '原文：0℃ 以下充电电流需减半。', 'cite' => '来源：example.com', 'cite_url' => 'https://example.com/a']],
+]);
+$qblocks = array_values(array_filter($doc, static fn($b) => ($b['type'] ?? '') === 'quote'));
+ok(count($qblocks) === 1, '引文块能单独成块存进文档');
+ok(($qblocks[0]['data']['cite_url'] ?? '') === 'https://example.com/a', '引文块出处链接被保留');
+$qhtml = Blocks::renderBlock($qblocks[0]);
+ok(strpos($qhtml, 'blk-quote') !== false && strpos($qhtml, '<blockquote') !== false, '引文块渲染成 blockquote');
+ok(strpos($qhtml, 'href="https://example.com/a"') !== false && strpos($qhtml, 'target="_blank"') !== false && strpos($qhtml, 'rel="noopener nofollow"') !== false, '出处渲染成安全外链');
+
+$bad = Blocks::normalizeDocument([
+    ['type' => 'quote', 'data' => ['text' => '伪协议测试', 'cite' => '来源：x', 'cite_url' => 'javascript:alert(1)']],
+]);
+$badq = array_values(array_filter($bad, static fn($b) => ($b['type'] ?? '') === 'quote'));
+ok(($badq[0]['data']['cite_url'] ?? 'x') === '', 'javascript 伪协议被清空');
+ok(strpos(Blocks::renderBlock($badq[0]), 'javascript:') === false, '渲染里不会漏出伪协议');
+
+$guarded = Ai::guardCitations([
+    ['type' => 'quote', 'data' => ['text' => '合规引用', 'cite' => '', 'cite_url' => 'https://example.com/a']],
+    ['type' => 'quote', 'data' => ['text' => '编造引用', 'cite' => '来源：瞎写的', 'cite_url' => 'https://spam.example.net/x']],
+    ['type' => 'paragraph', 'data' => ['text' => '普通段落不动']],
+], ['https://example.com/a']);
+ok(($guarded[0]['data']['cite_url'] ?? '') === 'https://example.com/a', '白名单域名内的出处链接保留');
+ok(($guarded[0]['data']['cite'] ?? '') === '来源：example.com', '缺署名时按域名补上');
+ok(($guarded[1]['data']['cite_url'] ?? 'x') === '', '资料里没有的域名，链接被剥掉');
+ok(($guarded[1]['data']['text'] ?? '') === '编造引用', '剥链接时引文本身不丢');
+ok(($guarded[2]['data']['text'] ?? '') === '普通段落不动', '非引文块不受影响');
+
 echo "== 素材卡 ==\n";
 Db::insert('ai_materials', [
     'id' => 'mat_1',

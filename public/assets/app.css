@@ -459,6 +459,8 @@ body.side-collapsed .sidebar .nav-group .nav-group-body{display:flex}
 .blk-video video{width:100%;border-radius:10px;background:#000}
 .blk-quote{margin:0;padding:var(--s3) var(--s4);border-left:3px solid var(--c-accent);background:#fafbfb;border-radius:0 8px 8px 0}
 .blk-quote cite{display:block;margin-top:var(--s2);font-size:12px;color:var(--c-muted);font-style:normal}
+.blk-quote cite a.blk-cite-link{color:var(--c-muted);text-decoration:underline;text-underline-offset:2px}
+.blk-quote cite a.blk-cite-link:hover{color:var(--c-accent)}
 .blk-list{margin:0;padding-left:1.3em;line-height:1.8}
 .blk-table-wrap{overflow-x:auto}
 .blk-table{width:100%;border-collapse:collapse;font-size:14px}

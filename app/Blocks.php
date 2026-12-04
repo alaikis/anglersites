@@ -116,10 +116,11 @@ final class Blocks
                 'label' => '引用',
                 'group' => '排版',
                 'icon' => 'quote',
-                'desc' => '一段引文，可署名',
+                'desc' => '一段引文，可署名，可带出处链接',
                 'fields' => [
                     ['key' => 'text', 'label' => '引文', 'type' => 'textarea', 'max' => 1200, 'required' => true],
                     ['key' => 'cite', 'label' => '署名', 'type' => 'text', 'max' => 80],
+                    ['key' => 'cite_url', 'label' => '出处链接', 'type' => 'url'],
                 ],
             ],
             'list' => [
@@ -654,8 +655,15 @@ final class Blocks
 
             case 'quote':
                 $cite = (string) ($d['cite'] ?? '');
+                $citeUrl = self::safeUrl((string) ($d['cite_url'] ?? ''));
+                if ($citeUrl !== '') {
+                    $citeHtml = '<a class="blk-cite-link" href="' . $h($citeUrl) . '" target="_blank" rel="noopener nofollow">'
+                        . $inline($cite !== '' ? $cite : $citeUrl) . '</a>';
+                } else {
+                    $citeHtml = $inline($cite);
+                }
                 return '<blockquote class="blk blk-quote" data-blk="' . $id . '">' . nl2br($inline((string) ($d['text'] ?? '')))
-                    . ($cite !== '' ? '<cite>— ' . $inline($cite) . '</cite>' : '') . '</blockquote>';
+                    . ($citeHtml !== '' ? '<cite>— ' . $citeHtml . '</cite>' : '') . '</blockquote>';
 
             case 'list':
                 $items = is_array($d['items'] ?? null) ? $d['items'] : [];

@@ -532,9 +532,10 @@ final class AiTools
                     $text = $res['ok'] ? self::readable($res['body']) : '';
                     $pages[] = [
                         'url' => $u,
+                        'domain' => self::domain($u),
                         'ok' => $text !== '',
                         'text' => mb_substr($text, 0, 4000),
-                        'note' => $text !== '' ? '已抓取正文' : ($res['error'] !== '' ? $res['error'] : '没抓到正文'),
+                        'note' => $text !== '' ? '已抓取正文，可引用，出处链接用 url 字段' : ($res['error'] !== '' ? $res['error'] : '没抓到正文'),
                     ];
                 }
                 return ['ok' => $pages !== [], 'data' => ['pages' => $pages]];
@@ -542,6 +543,13 @@ final class AiTools
             default:
                 throw new HttpError('未知工具：' . $name, 422);
         }
+    }
+
+    /** 取域名做署名用：https://www.a.com/x → a.com */
+    public static function domain(string $url): string
+    {
+        $host = strtolower((string) parse_url(trim($url), PHP_URL_HOST));
+        return (string) preg_replace('#^www\.#i', '', $host);
     }
 
     /** HTML → 可读纯文本（够用即可，不追求完美） */
@@ -987,13 +995,10 @@ final class Ai
 
     /* ---------------- 业务封装：writer / styler / fixer ---------------- */
 
-    /** 生成初稿 → 规范化成块文档（不写库，返回给控制器决定放草稿还是追加） */
-    public static function write(string $siteId, array $opt): array
+    /** 初稿提示词单独抽出来，方便自检与复用 */
+    public static function writePrompt(array $opt): string
     {
         $subject = trim((string) ($opt['subject'] ?? ''));
-        if ($subject === '') {
-            return ['ok' => false, 'error' => '先写一句主题，比如「储能柜冬季运维注意事项」'];
-        }
         $length = (string) ($opt['length'] ?? 'standard');
         $tone = trim((string) ($opt['tone'] ?? ''));
         $lengthMap = [
@@ -1009,13 +1014,64 @@ final class Ai
             $ask .= "\n按下面大纲写：\n" . mb_substr((string) $opt['outline'], 0, 2000);
         }
         if (!empty($opt['ref_urls'])) {
-            $ask .= "\n参考资料在工具上下文里，写的时候只用里面的确凿信息，需要标来源就在段落末尾写（来源：域名）。";
+            $ask .= "\n参考资料在工具上下文里，写的时候只用里面的确凿信息。\n"
+                . "讲到某份资料里的具体说法或数字，正文段落末尾标（来源：域名）；\n"
+                . "原文摘录要单独成块，用 quote 组件放在对应段落之后，结构："
+                . '{"type":"quote","data":{"text":"原文关键句，别改写成自己的话","cite":"来源：域名","cite_url":"工具上下文里的 url"}}。'
+                . "cite_url 只能填工具上下文里出现过的链接，没把握就留空字符串，绝不自己拼链接。";
         }
         if (!empty($opt['materials'])) {
             $ask .= "\n下面这些是用户上传的素材卡，遇到相关内容优先用里面的说法与数字：\n"
                 . mb_substr(implode("\n\n", (array) $opt['materials']), 0, 9000);
         }
         $ask .= "\n第一块建议用 hero 或 heading，最后一块可以给 cta 或 notice。";
+        return $ask;
+    }
+
+    /**
+     * 引文块兜底校验：cite_url 只能是本次参考资料里出现过的域名，防止模型编链接。
+     * 合法的补署名，非法的只去掉链接、保留引文本身。
+     */
+    public static function guardCitations(array $blocks, array $refUrls): array
+    {
+        $allow = [];
+        foreach ($refUrls as $u) {
+            $d = AiTools::domain((string) $u);
+            if ($d !== '') {
+                $allow[$d] = true;
+            }
+        }
+        foreach ($blocks as $i => $b) {
+            if (!is_array($b) || (string) ($b['type'] ?? '') !== 'quote') {
+                continue;
+            }
+            $data = is_array($b['data'] ?? null) ? $b['data'] : [];
+            $citeUrl = trim((string) ($data['cite_url'] ?? ''));
+            if ($citeUrl === '') {
+                $blocks[$i]['data'] = $data;
+                continue;
+            }
+            $domain = AiTools::domain($citeUrl);
+            if ($domain === '' || !isset($allow[$domain])) {
+                $citeUrl = '';
+            }
+            $data['cite_url'] = $citeUrl;
+            if ($citeUrl !== '' && trim((string) ($data['cite'] ?? '')) === '') {
+                $data['cite'] = '来源：' . $domain;
+            }
+            $blocks[$i]['data'] = $data;
+        }
+        return $blocks;
+    }
+
+    /** 生成初稿 → 规范化成块文档（不写库，返回给控制器决定放草稿还是追加） */
+    public static function write(string $siteId, array $opt): array
+    {
+        $subject = trim((string) ($opt['subject'] ?? ''));
+        if ($subject === '') {
+            return ['ok' => false, 'error' => '先写一句主题，比如「储能柜冬季运维注意事项」'];
+        }
+        $ask = self::writePrompt($opt);
 
         $res = self::run($siteId, 'writer', [
             'action' => 'write',
@@ -1056,6 +1112,9 @@ final class Ai
         }
         if ($blocks === []) {
             return ['ok' => false, 'error' => '生成的块都被清洗掉了，可能是组件字段不匹配', 'run_id' => $res['run_id']];
+        }
+        if (!empty($opt['ref_urls'])) {
+            $blocks = self::guardCitations($blocks, (array) $opt['ref_urls']);
         }
 
         return [
