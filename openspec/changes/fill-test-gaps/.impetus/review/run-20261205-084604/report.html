@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>实现评审报告：fill-test-gaps</title>
+<style>
+body{font:14px/1.6 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;max-width:900px;margin:32px auto;padding:0 16px;color:#111827}
+h1{font-size:20px}h2{font-size:16px;margin-top:28px}
+.gate{display:inline-block;padding:4px 12px;border-radius:6px;background:#dcfce7;color:#166534;font-weight:600}
+table{border-collapse:collapse;width:100%;margin:12px 0}
+th,td{border:1px solid #e5e7eb;padding:6px 10px;text-align:left}
+th{background:#f9fafb}
+li{margin:6px 0}
+code{background:#f3f4f6;padding:1px 5px;border-radius:4px}
+</style>
+</head>
+<body>
+<h1>实现评审报告：fill-test-gaps</h1>
+<p>评审门结果：<span class="gate">PASS</span>（无阻塞问题）· profile: standard · 语言: PHP</p>
+<p>base <code>131f15c7</code> → target HEAD（工作区）。变更：新增 <code>Preview::adminbar()</code>（顶部固定工具条 + 默认收起诊断抽屉）、<code>injectAll()</code>/<code>insertAfterBody()</code>/<code>summaryText()</code>/<code>diagRow()</code>/<code>editLink()</code>；<code>PublicSite::render()</code> 改调 <code>injectAll()</code>；新增测试 44 用例。</p>
+
+<h2>规则评审结论</h2>
+<table>
+<tr><th>维度</th><th>结论</th></tr>
+<tr><td>安全（sec）</td><td>通过。全量 <code>Str::h()</code> 转义（恶意 utm 测试确认无裸 &lt;script&gt;）；DB 参数化查询无注入；角色门禁 + HMAC 签名沿用既有机制；无 is_bot/risk_score/审核规避入口</td></tr>
+<tr><td>架构/逻辑（arch）</td><td>通过。复用 diagnose/presets/urlFor，零新增写端点；injectAll 统一注入</td></tr>
+<tr><td>性能（perf）</td><td>通过（low）。诊断现算仅限预览态，不在公共访客热路径</td></tr>
+<tr><td>可维护性（maint）</td><td>通过（low）。已抽取助手方法</td></tr>
+<tr><td>测试（test）</td><td>通过。44 用例覆盖 6 requirements × 13 scenarios；回归 access_test 45/45</td></tr>
+<tr><td>风格（style）</td><td>通过。内联样式与既有 banner 一致；中文注释匹配项目约定</td></tr>
+</table>
+
+<h2>Findings（全部 low / 非阻塞）</h2>
+<ul>
+<li><strong>maint-1</strong>（low）<code>Preview::adminbar()</code> 较长，可再抽取诊断抽屉渲染为 <code>renderDrawer()</code>。</li>
+<li><strong>test-1</strong>（low）owner/admin 角色门禁在本测试文件经 attach 间接覆盖，已由 access_test.php 直接覆盖。</li>
+<li><strong>perf-1</strong>（low）预览态现算 diagnose()；如未来性能敏感可缓存单请求结果。</li>
+</ul>
+
+<h2>门结果</h2>
+<p><code>gate: PASS</code> — 无 high/critical 阻塞问题；3 条 low 观察为可选优化，不影响归档。</p>
+</body>
+</html>

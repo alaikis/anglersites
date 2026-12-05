@@ -165,6 +165,219 @@ final class Preview
         return $bar . $html;
     }
 
+    /**
+     * 预览态统一注入：顶部内嵌测试面板（adminbar）+ 底部合规提示条（banner）。
+     * 由 PublicSite::render() 在 Preview::isActive() 时调用；非激活时原样返回。
+     */
+    public static function injectAll(string $html, array $site, string $path): string
+    {
+        if (!self::$active) {
+            return $html;
+        }
+        $html = self::insertAfterBody($html, self::adminbar($site, $path));
+        return self::banner($html);
+    }
+
+    /** 把一段块插入到 <body ...> 之后（无 body 则前置） */
+    private static function insertAfterBody(string $html, string $block): string
+    {
+        $probe = stripos($html, '<body');
+        if ($probe !== false) {
+            $gt = strpos($html, '>', $probe);
+            if ($gt !== false) {
+                return substr($html, 0, $gt + 1) . $block . substr($html, $gt + 1);
+            }
+        }
+        return $block . $html;
+    }
+
+    /**
+     * 前台内嵌「分身分层条件测试面板」：顶部固定工具条 + 默认收起的诊断抽屉。
+     * 仅预览态（attach 已激活）渲染；普通访客/未签名请求返回空串，零影响。
+     * 工具条承载上下文摘要与条件切换；抽屉承载 Gate → Souls → entry/block/tag/field 诊断。
+     */
+    public static function adminbar(array $site, string $path): string
+    {
+        if (!self::$active) {
+            return '';
+        }
+        $o = self::$overrides;
+        $siteName = (string) ($site['name'] ?? $site['slug'] ?? '');
+        $summary = self::summaryText($o);
+        $presets = self::presets();
+        // 自定义条件：复用后台测试面板（已支持任意 o_* 维度），无状态 GET，零新端点
+        $customUrl = '/admin/s/' . rawurlencode((string) ($site['slug'] ?? $site['id'])) . '/preview?path=' . rawurlencode($path);
+
+        // 顶部工具条
+        $bar = '<div id="ac-adminbar" style="position:fixed;left:0;right:0;top:0;z-index:2147483647;'
+            . 'background:#0b1220;color:#e5e7eb;font:13px/1.5 -apple-system,BlinkMacSystemFont,\'Segoe UI\',sans-serif;'
+            . 'padding:8px 14px;display:flex;gap:12px;align-items:center;justify-content:space-between;'
+            . 'box-shadow:0 2px 10px rgba(0,0,0,.3)">'
+            . '<span><strong style="color:#fbbf24">预览模式</strong> · ' . Str::h($siteName)
+            . ' · 模拟访客：' . Str::h($summary) . '</span>'
+            . '<span style="display:flex;gap:8px;align-items:center">'
+            . '<select id="ac-adminbar-preset" onchange="if(this.value)location.href=this.value"'
+            . ' style="max-width:220px;background:#111827;color:#e5e7eb;border:1px solid #374151;border-radius:6px;padding:3px 6px">'
+            . '<option value="">切换模拟条件…</option>';
+        foreach ($presets as $key => $p) {
+            $url = Str::h(self::urlFor($site, $path, (array) ($p['o'] ?? [])));
+            $bar .= '<option value="' . $url . '">' . Str::h((string) ($p['label'] ?? $key)) . '</option>';
+        }
+        $bar .= '</select>'
+            . '<button type="button" onclick="var d=document.getElementById(\'ac-adminbar-drawer\');'
+            . 'd.hidden=!d.hidden" style="background:#374151;color:#f9fafb;border:0;border-radius:6px;'
+            . 'padding:4px 10px;cursor:pointer">诊断</button>'
+            . '<a href="' . Str::h($customUrl) . '" style="color:#9ca3af">自定义条件</a>'
+            . '<a href="' . Str::h('/' . ltrim($path, '/')) . '" style="color:#9ca3af">退出预览</a>'
+            . '</span></div>';
+
+        // 默认收起的诊断抽屉
+        $drawer = '<div id="ac-adminbar-drawer" hidden style="position:fixed;left:0;right:0;top:38px;'
+            . 'z-index:2147483646;max-height:70vh;overflow:auto;background:#0b1220;color:#e5e7eb;'
+            . 'font:13px/1.6 -apple-system,BlinkMacSystemFont,\'Segoe UI\',sans-serif;padding:14px 16px;'
+            . 'box-shadow:0 8px 20px rgba(0,0,0,.35)">';
+
+        // 编辑直达（仅 post 详情页能定位条目时）
+        $edit = self::editLink($site, $path);
+        if ($edit !== '') {
+            $drawer .= '<div style="margin-bottom:10px"><a href="' . Str::h($edit) . '" '
+                . 'style="color:#93c5fd">编辑此条目 →</a></div>';
+        }
+
+        $diag = self::diagnose($site, Context::collect(['timezone' => (string) (Settings::all((string) $site['id'])['timezone'] ?? '')]), $path);
+
+        // Gate 决策
+        $gate = (array) ($diag['gate'] ?? []);
+        $drawer .= '<div style="margin-bottom:10px"><strong style="color:#fbbf24">Gate</strong> · 合规门禁：'
+            . Str::h((string) ($gate['decision'] ?? 'allow'))
+            . (($gate['reason'] ?? '') !== '' ? '（' . Str::h((string) $gate['reason']) . '）' : '')
+            . '</div>';
+
+        // Souls + 各类变体分组
+        $groups = [
+            'souls' => '分身（Souls）',
+            'entry' => '整页分身（entry）',
+            'block' => '块级分身（block）',
+            'tag' => '模板标签分身（tag）',
+            'field' => '字段变体（field）',
+        ];
+        foreach ($groups as $key => $label) {
+            $items = (array) ($diag[$key] ?? []);
+            if ($items === []) {
+                continue;
+            }
+            $drawer .= '<div style="margin-bottom:12px"><div style="color:#9ca3af;margin-bottom:4px">' . Str::h($label) . '</div>';
+            foreach ($items as $it) {
+                $drawer .= self::diagRow((array) $it);
+            }
+            $drawer .= '</div>';
+        }
+        $drawer .= '<div style="color:#6b7280;margin-top:8px">此面板为只读诊断，不写入访问统计，不影响线上判定。</div></div>';
+
+        return $bar . $drawer;
+    }
+
+    /** 模拟上下文摘要（只含访客可见维度） */
+    private static function summaryText(array $o): string
+    {
+        $parts = [];
+        $geo = trim(implode(' · ', array_filter([
+            (string) ($o['country'] ?? ''),
+            (string) ($o['region'] ?? ''),
+            (string) ($o['city'] ?? ''),
+        ])));
+        if ($geo !== '') {
+            $parts[] = '地区 ' . $geo;
+        }
+        if (!empty($o['device'])) {
+            $parts[] = '设备 ' . (string) $o['device'];
+        }
+        if (!empty($o['os'])) {
+            $parts[] = (string) $o['os'];
+        }
+        if (!empty($o['language'])) {
+            $parts[] = '语言 ' . (string) $o['language'];
+        }
+        if (!empty($o['referrer_host'])) {
+            $parts[] = '来源 ' . (string) $o['referrer_host'];
+        }
+        if (!empty($o['utm_source'])) {
+            $parts[] = 'UTM ' . (string) $o['utm_source'];
+        }
+        if (array_key_exists('is_new_visitor', $o)) {
+            $parts[] = !empty($o['is_new_visitor']) ? '新访客' : '老访客';
+        }
+        if (isset($o['bucket']) && $o['bucket'] !== '') {
+            $parts[] = '桶 ' . (int) $o['bucket'];
+        }
+        return $parts === [] ? '未设置模拟条件（等同真实访客）' : implode(' · ', $parts);
+    }
+
+    /** 诊断抽屉里的一行：命中徽标 + 条件文本 + 未命中原因 */
+    private static function diagRow(array $it): string
+    {
+        $conditional = !empty($it['conditional']);
+        $matched = !empty($it['matched']);
+        $effective = !empty($it['effective']);
+        $status = (string) ($it['status'] ?? '');
+
+        if (!$conditional) {
+            $tone = 'badge-muted';
+            $word = '无条件生效';
+        } elseif ($matched) {
+            $tone = 'badge-success';
+            $word = '命中';
+        } else {
+            $tone = 'badge-muted';
+            $word = '未命中';
+        }
+        if ($status !== '' && $status !== 'active' && $status !== 'enabled') {
+            $tone = 'badge-warn';
+            $word .= ' · ' . $status;
+        }
+        if ($conditional && $matched && !$effective) {
+            $word .= '（条件命中但已停用）';
+        }
+
+        $html = '<div style="padding:6px 0;border-bottom:1px solid #1f2937">'
+            . '<div style="display:flex;justify-content:space-between;gap:8px">'
+            . '<span>' . Str::h((string) ($it['label'] ?? '')) . '</span>'
+            . '<span data-tone="' . Str::h($tone) . '">' . Str::h($word) . '</span></div>';
+        if (!empty($it['text'])) {
+            $html .= '<div style="color:#9ca3af;white-space:pre-wrap;margin-top:2px"><code>' . Str::h((string) $it['text']) . '</code></div>';
+        }
+        // 未命中原因：逐条件列出 field op want（实际 got）
+        $fails = [];
+        foreach ((array) ($it['detail'] ?? []) as $d) {
+            if (empty($d['hit'])) {
+                $fails[] = (string) ($d['field'] ?? '') . ' ' . (string) ($d['op'] ?? '') . ' '
+                    . json_encode($d['want'] ?? null, JSON_UNESCAPED_UNICODE)
+                    . '（实际 ' . (string) ($d['got'] ?? '') . '）';
+            }
+        }
+        if ($fails !== []) {
+            $html .= '<div style="color:#fca5a5;margin-top:2px">未命中：' . Str::h(implode('；', $fails)) . '</div>';
+        }
+        return $html . '</div>';
+    }
+
+    /** post 详情页 → 条目编辑链接；无法定位返回空串 */
+    private static function editLink(array $site, string $path): string
+    {
+        if (!preg_match('~^/post/([^/?#]+)/?$~', '/' . ltrim($path, '/'), $m)) {
+            return '';
+        }
+        $slug = rawurldecode((string) $m[1]);
+        $siteId = (string) $site['id'];
+        foreach (Collections::listOf($siteId) as $c) {
+            $e = Entries::publicFind($siteId, (array) $c, $slug);
+            if ($e !== null) {
+                return '/admin/s/' . rawurlencode((string) ($site['slug'] ?? $siteId)) . '/entries/' . rawurlencode((string) $e['id']);
+            }
+        }
+        return '';
+    }
+
     /* ---------------- 上下文注入 ---------------- */
 
     /**

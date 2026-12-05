@@ -1,0 +1,19 @@
+{
+  "change": "fill-test-gaps",
+  "profile": "standard",
+  "base": "131f15c75e9609c03a46d76c5b16aeb5c05e8e3f",
+  "target": "HEAD (working tree)",
+  "language": "php",
+  "reviewable_files": [
+    "app/Preview.php",
+    "app/Controllers/PublicSite.php",
+    "tests/preview_adminbar_test.php"
+  ],
+  "note": "PHP 项目，默认 JVM/Java 规则集无可评审 Java 文件；已按安全/可维护性/测试维度人工评审本次 PHP diff。",
+  "spec_dir": "openspec/changes/fill-test-gaps/specs/soul-test-panel",
+  "files": {
+    "app/Preview.php": { "status": "modified", "insertions": 213, "deletions": 0 },
+    "app/Controllers/PublicSite.php": { "status": "modified", "insertions": 1, "deletions": 1 },
+    "tests/preview_adminbar_test.php": { "status": "added", "insertions": 200, "deletions": 0 }
+  }
+}
