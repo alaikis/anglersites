@@ -230,7 +230,8 @@ final class Scope
     public const ALL = [
         'content:read', 'content:read_drafts', 'content:write', 'content:publish',
         'media:read', 'media:write', 'schema:read', 'schema:write',
-        'site:read', 'site:write', 'domain:write', 'analytics:read', 'logs:read', 'admin',
+        'site:read', 'site:write', 'domain:write', 'analytics:read', 'logs:read',
+        'reports:read', 'reports:write', 'admin',
     ];
 
     public static function assert(array $scopes, string $need): void

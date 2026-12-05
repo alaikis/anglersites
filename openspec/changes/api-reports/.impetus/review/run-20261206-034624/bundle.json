@@ -1,0 +1,12 @@
+{
+  "change": "api-reports",
+  "language": "php",
+  "files": [
+    "Auth.php",
+    "Controllers/Api.php",
+    "index.php",
+    "migrations/017_reports.sql",
+    "tests/api_reports_test.php"
+  ],
+  "note": "PHP 人工评审"
+}

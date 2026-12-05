@@ -1,0 +1,14 @@
+{
+  "change": "api-reports",
+  "phase": "design",
+  "mode": "compact",
+  "canonical_spec": "openspec",
+  "generated_by": "impetus-handoff.sh",
+  "context_hash": "c2fc243d15dff772951deab6dc5fed3ba00a66b2959043b2c107d9e03397bfb2",
+  "files": [
+    { "path": "openspec/changes/api-reports/proposal.md", "sha256": "ef511df9ca95a6e77aa30308014e724caf159c740edee3a5623585cf6c763a4c" },
+    { "path": "openspec/changes/api-reports/design.md", "sha256": "5283c4b73c79fb7fe1911dd0e47b47b4e1892c2ed38bf8babab217eae4e64505" },
+    { "path": "openspec/changes/api-reports/tasks.md", "sha256": "14dc48803395b4fcf5505e1c789847b73ca5250575ce591ca73653e7f331f6d0" },
+    { "path": "openspec/changes/api-reports/specs/reports-api/spec.md", "sha256": "0c852faafdd78f835eea99cb86eceae030a7a836bed75a7e4c553b9cbe3d7b18" }
+  ]
+}

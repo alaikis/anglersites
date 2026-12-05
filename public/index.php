@@ -263,6 +263,9 @@ $r->post('/api/v1/domains', [Api::class, 'domainAdd']);
 $r->post('/api/v1/domains/{id}/verify', [Api::class, 'domainVerify']);
 $r->get('/api/v1/analytics/summary', [Api::class, 'analyticsSummary']);
 $r->get('/api/v1/logs/audit', [Api::class, 'auditLogs']);
+$r->post('/api/v1/reports', [Api::class, 'reportCreate']);
+$r->get('/api/v1/reports', [Api::class, 'reportsList']);
+$r->get('/api/v1/reports/{slug}', [Api::class, 'reportGet']);
 
 /* ============ 2. 媒体读取（proxy 模式：/media/{id}） ============ */
 if (preg_match('#^/media/([A-Za-z0-9]+)(?:/([^/]+))?$#', $path, $m)) {

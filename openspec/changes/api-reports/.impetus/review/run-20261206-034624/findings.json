@@ -1,0 +1,17 @@
+{
+  "gate": "PASS",
+  "profile": "standard",
+  "change": "api-reports",
+  "language": "php",
+  "summary": "PHP 人工评审。reports 表迁移 + reports:read/write + API(upsert/list/get text/markdown/json/download)。api_reports 15/15，回归全绿。无 high/critical。",
+  "issues": [
+    {
+      "id": "test-1",
+      "severity": "low",
+      "rule": "test",
+      "finding": "端到端 201/403/404 需部署后带真实 PAT 验证；单测为源码级+迁移 SQL。",
+      "recommendation": "部署后 curl 验证。非阻塞。",
+      "blocking": false
+    }
+  ]
+}
