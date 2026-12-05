@@ -355,9 +355,21 @@ trait AiAdminTrait
             echo json_encode(['ok' => false, 'error' => (string) ($res['error'] ?? '生成失败')], JSON_UNESCAPED_UNICODE);
             return;
         }
-        $block = ['id' => Blocks::newId(), 'type' => (string) $res['type'], 'data' => (array) $res['data']];
+        $type = (string) $res['type'];
+        $block = ['id' => Blocks::newId(), 'type' => $type, 'data' => (array) $res['data']];
         $html = Blocks::renderBlock($block, ['site' => $c['site']]);
-        echo json_encode(['ok' => true, 'block' => $block, 'html' => $html], JSON_UNESCAPED_UNICODE);
+        $def = Blocks::def($type);
+        $fieldsHtml = '';
+        if ($def !== null) {
+            foreach ((array) ($def['fields'] ?? []) as $f) {
+                $fieldsHtml .= Views::render('partial/block_field', [
+                    'f' => $f,
+                    'val' => $block['data'][(string) ($f['key'] ?? '')] ?? '',
+                    'prefix' => 'blocks[__UID__][data]',
+                ]);
+            }
+        }
+        echo json_encode(['ok' => true, 'block' => $block, 'html' => $html, 'fields_html' => $fieldsHtml], JSON_UNESCAPED_UNICODE);
     }
 
     /** AI 建议分身：返回 {ok, name, conditions, payload}（不落库） */

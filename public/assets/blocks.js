@@ -408,7 +408,7 @@ window.__blkWireNode = wire;
         .then(function (r) { return r.json(); })
         .then(function (d) {
           if (!d.ok) { window.alert(d.error || '生成失败'); return; }
-          insertNode(d.block, d.html);
+          insertNode(d.block, d.html, d.fields_html);
           if (promptEl) { promptEl.value = ''; }
         })
         .catch(function () { window.alert('生成请求失败'); })
@@ -416,15 +416,19 @@ window.__blkWireNode = wire;
     });
   }
 
-  function insertNode(block, html) {
+  function insertNode(block, html, fieldsHtml) {
     var list = document.getElementById('block-list');
     if (!list || !block) { return; }
     var uid = 'k' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
     var data = block.data || {};
     var body = '<div class="blk-item-body"><input type="hidden" name="blocks[' + uid + '][id]" value="' + esc(block.id || '') + '"><input type="hidden" name="blocks[' + uid + '][type]" value="' + esc(block.type || '') + '">';
-    Object.keys(data).forEach(function (k) {
-      body += '<input type="hidden" name="blocks[' + uid + '][data][' + k + ']" value="' + esc(data[k]) + '">';
-    });
+    if (fieldsHtml) {
+      body += String(fieldsHtml).split('__UID__').join(uid);
+    } else {
+      Object.keys(data).forEach(function (k) {
+        body += '<input type="hidden" name="blocks[' + uid + '][data][' + k + ']" value="' + esc(data[k]) + '">';
+      });
+    }
     body += '</div>';
     var art = document.createElement('article');
     art.className = 'card blk-item';
