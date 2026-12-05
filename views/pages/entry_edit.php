@@ -71,11 +71,11 @@ $rev = $isNew ? 0 : (int) $entry['rev'];
         </div>
       </div>
 
-      <div class="card" style="margin-top:var(--s5)">
-        <div class="card-head">
+      <details class="card" style="margin-top:var(--s5)">
+        <summary class="card-head" style="cursor:pointer;list-style:none">
           <h2>字段结构</h2>
-          <span class="muted" style="font-size:12.5px">改了立刻生效</span>
-        </div>
+          <span class="muted" style="font-size:12.5px">展开编辑（改动立刻生效）</span>
+        </summary>
         <div class="card-pad">
           <form id="entry-fields-form" method="post" action="<?= Str::h($base) ?>/collections/<?= Str::h((string) $collection['id']) ?>">
             <input type="hidden" name="_csrf" value="<?= Str::h(Auth::csrf()) ?>">
@@ -83,7 +83,7 @@ $rev = $isNew ? 0 : (int) $entry['rev'];
             <button class="btn btn-sm btn-primary" type="submit" style="margin-top:var(--s3)">保存字段结构</button>
           </form>
         </div>
-      </div>
+      </details>
     <?php endif; ?>
   </aside>
 </div>
