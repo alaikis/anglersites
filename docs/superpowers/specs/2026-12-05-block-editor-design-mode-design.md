@@ -2,6 +2,8 @@
 impetus_change: block-editor-design-mode
 role: technical-design
 canonical_spec: openspec
+archived-with: 2026-12-06-block-editor-design-mode
+status: final
 ---
 
 # 技术设计：块编辑器沉浸画布 + Wix 式 Design 模式
