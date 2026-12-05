@@ -1,0 +1,17 @@
+{
+  "gate": "PASS",
+  "profile": "standard",
+  "change": "admin-editor-overhaul",
+  "language": "php",
+  "summary": "PHP 项目，规则集无 Java 文件，人工评审。三栏/拖拽/右栏/画布内分身只读；创建详情页；主题回退已确认。回归全绿。无 high/critical。",
+  "issues": [
+    {
+      "id": "perf-1",
+      "severity": "low",
+      "rule": "performance",
+      "finding": "右栏命中预览为按块 ref 的只读 fetch，频率低。",
+      "recommendation": "可接受。",
+      "blocking": false
+    }
+  ]
+}

@@ -1,0 +1,14 @@
+{
+  "change": "admin-editor-overhaul",
+  "phase": "design",
+  "mode": "compact",
+  "canonical_spec": "openspec",
+  "generated_by": "impetus-handoff.sh",
+  "context_hash": "78221289d008047a7d94d391e3e22f9358f44960562b9aff69d52520b4e20092",
+  "files": [
+    { "path": "openspec/changes/admin-editor-overhaul/proposal.md", "sha256": "0ef94d6b4af402226325da0a1faecf8857b02a9f4a5c12c152bf1c82038d1320" },
+    { "path": "openspec/changes/admin-editor-overhaul/design.md", "sha256": "cba760568781ea04834b135454e6ea4fb25718a54c0e78bc7700a832211b75d0" },
+    { "path": "openspec/changes/admin-editor-overhaul/tasks.md", "sha256": "d1a665fc52dbf698192de46e70397f26edaebf0032ed911ec4b1d42f9aa6606f" },
+    { "path": "openspec/changes/admin-editor-overhaul/specs/admin-editor/spec.md", "sha256": "ee17a2ff3a1100109537c937279dc9ade7981af704cb99c02dba623221315b0c" }
+  ]
+}

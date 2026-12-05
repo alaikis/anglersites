@@ -8,8 +8,14 @@ $saveUrl = $base . '/entries/' . rawurlencode($entryId) . '/blocks';
 $editUrl = $base . '/entries/' . rawurlencode($entryId);
 $publicUrl = '/s/' . $site['slug'] . '/' . rawurlencode((string) $collection['slug']) . '/' . rawurlencode((string) $entry['slug']);
 $varByRef = [];
+$varMeta = [];
 foreach ($variants as $v) {
     $varByRef[(string) ($v['target_ref'] ?? '')][] = $v;
+    $varMeta[(string) ($v['target_ref'] ?? '')][] = [
+        'id' => (string) $v['id'],
+        'name' => (string) ($v['name'] ?? ''),
+        'status' => (string) ($v['status'] ?? ''),
+    ];
 }
 ?>
 
@@ -182,6 +188,7 @@ $aiMaterials = $aiMaterials ?? [];
               <span class="blk-item-type"><?= Str::h((string) ($def['label'] ?? $block['type'])) ?></span>
               <span class="blk-item-summary muted"><?= Str::h(Blocks::summary($block)) ?></span>
               <span class="blk-item-actions">
+                <button type="button" class="btn btn-sm btn-outline blk-drag-handle" data-drag="1" title="拖动排序" aria-label="拖动排序">⠿</button>
                 <?php if ($vCount > 0): ?><span class="badge"><?= $vCount ?> 个分身</span><?php endif; ?>
                 <button type="button" class="btn btn-sm btn-outline" data-act="up" title="上移">↑</button>
                 <button type="button" class="btn btn-sm btn-outline" data-act="down" title="下移">↓</button>
@@ -229,6 +236,11 @@ $aiMaterials = $aiMaterials ?? [];
       </div>
     </form>
   </section>
+
+  <aside class="card blk-props" id="blk-props">
+    <div id="blk-props-empty" class="blk-props-empty muted">点选画布中的块，在这里编辑属性与分身。</div>
+    <div id="blk-props-body" hidden></div>
+  </aside>
 </div>
 
 <?php if ($aiOk): ?>
@@ -399,4 +411,10 @@ $aiMaterials = $aiMaterials ?? [];
   <?php endif; ?>
 </div>
 
+<script>
+window.__BLK = {
+  previewUrl: <?= json_encode($base . '/blocks/variants/preview', JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>,
+  variants: <?= json_encode($varMeta, JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>
+};
+</script>
 <script src="<?= Str::h(Str::asset('/assets/blocks.js')) ?>"></script>

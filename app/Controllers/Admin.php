@@ -432,6 +432,43 @@ final class Admin
         return $out;
     }
 
+    public static function collectionNew(array $args): void
+    {
+        $c = self::ctx((string) $args['site'], 'collections');
+        Res::html(Views::admin('collection_new', [
+            'site' => $c['site'],
+            'types' => Collections::FIELD_TYPES,
+        ], $c, '新建内容模型'));
+    }
+
+    /** 只读：某块 ref 在当前模拟条件下的分身命中（不写统计/审计） */
+    public static function blockVarPreview(array $args): void
+    {
+        $c = self::ctx((string) $args['site'], 'entries');
+        $sid = (string) $c['site']['id'];
+        $ref = (string) ($_GET['ref'] ?? '');
+        $ctx = Context::collect(['timezone' => (string) (Settings::all($sid)['timezone'] ?? '')]);
+        $out = [];
+        foreach (Variants::listOf($sid, null, 'block') as $v) {
+            if ((string) ($v['target_ref'] ?? '') !== $ref) {
+                continue;
+            }
+            $conds = json_decode((string) ($v['conditions_json'] ?? '{"all":[]}'), true);
+            if (!is_array($conds)) {
+                $conds = ['all' => []];
+            }
+            $out[] = [
+                'id' => (string) $v['id'],
+                'name' => (string) ($v['name'] ?? ''),
+                'status' => (string) ($v['status'] ?? ''),
+                'conditional' => !empty($conds['all']),
+                'matched' => Conditions::matches($conds, $ctx),
+            ];
+        }
+        header('Content-Type: application/json; charset=utf-8');
+        echo json_encode(['ref' => $ref, 'variants' => $out], JSON_UNESCAPED_UNICODE);
+    }
+
     public static function collectionCreate(array $args): void
     {
         $c = self::ctx((string) $args['site'], 'collections');
@@ -462,12 +499,13 @@ final class Admin
         }
 
         try {
-            Collections::create($sid, $slug, $name, $kind, $rows, $urlPattern !== '' ? $urlPattern : null);
+            $created = Collections::create($sid, $slug, $name, $kind, $rows, $urlPattern !== '' ? $urlPattern : null);
         } catch (HttpError $e) {
             self::go((string) $c['site']['slug'], '/collections', '', $e->getMessage());
             return;
         }
-        self::go((string) $c['site']['slug'], '/collections', '集合「' . $name . '」已创建');
+        // 创建成功后进入该模型详情页
+        self::go((string) $c['site']['slug'], '/collections/' . rawurlencode((string) $created['id']), '集合「' . $name . '」已创建');
     }
 
     public static function collectionEdit(array $args): void

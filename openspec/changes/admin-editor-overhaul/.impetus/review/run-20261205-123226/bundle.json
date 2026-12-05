@@ -1,0 +1,13 @@
+{
+  "change": "admin-editor-overhaul",
+  "language": "php",
+  "files": [
+    "entry_blocks.php",
+    "blocks.js",
+    "Admin.php",
+    "collections.php",
+    "collection_new.php",
+    "empty.php"
+  ],
+  "note": "PHP 人工评审"
+}
