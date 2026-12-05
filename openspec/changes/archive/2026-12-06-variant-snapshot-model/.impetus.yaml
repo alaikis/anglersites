@@ -1,5 +1,5 @@
 workflow: full
-phase: verify
+phase: archive
 issue_id: null
 issue_type: story
 context_compression: beta
@@ -18,11 +18,11 @@ solution_status: active
 base_ref: 57eea5bd90b26854248c88af3b23dfa92349568e
 design_doc: docs/superpowers/specs/2026-12-05-variant-snapshot-model-design.md
 plan: null
-verify_result: pending
+verify_result: pass
 verification_report: docs/superpowers/reports/2026-12-05-variant-snapshot-model-verify.md
-branch_status: pending
+branch_status: handled
 created_at: 2026-12-06
-verified_at: null
-archived: false
+verified_at: 2026-12-06
+archived: true
 handoff_context: openspec/changes/variant-snapshot-model/.impetus/handoff/design-context.json
 handoff_hash: 244850e2b8ef6bedeb19af1a3c3dba56e8d198aa6fce3ad22ba8bd2e48b85559

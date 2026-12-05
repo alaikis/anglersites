@@ -2,6 +2,8 @@
 impetus_change: variant-snapshot-model
 role: technical-design
 canonical_spec: openspec
+archived-with: 2026-12-06-variant-snapshot-model
+status: final
 ---
 
 # 技术设计：快照式分身（受众版本）
