@@ -33,7 +33,7 @@ final class PublicSite
         $out = self::build($site, $path);
         $out['html'] = Shortcodes::render($out['html'], $site);
         if ($preview && Preview::isActive()) {
-            $out['html'] = Preview::banner($out['html']);
+            $out['html'] = Preview::injectAll($out['html'], $site, $path);
         }
         Res::securityHeaders();
         Res::html($out['html'], $out['status']);

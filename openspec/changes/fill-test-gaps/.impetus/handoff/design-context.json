@@ -1,0 +1,14 @@
+{
+  "change": "fill-test-gaps",
+  "phase": "design",
+  "mode": "compact",
+  "canonical_spec": "openspec",
+  "generated_by": "impetus-handoff.sh",
+  "context_hash": "c53b5aedb52196cee061277ee7652882b26a6814d1f9af9e79a6579936577487",
+  "files": [
+    { "path": "openspec/changes/fill-test-gaps/proposal.md", "sha256": "6f6346227d1e7ffc88c287b8b3c66f3cd31c9790a3891f98eff6021a9e8e2d4b" },
+    { "path": "openspec/changes/fill-test-gaps/design.md", "sha256": "a701d16ee7ce6bd16b5cbd5930aec2739f08b109c83fd4ac64ff117b870edaa7" },
+    { "path": "openspec/changes/fill-test-gaps/tasks.md", "sha256": "979928647b778846bbee252db73902bc068ccb407612c515be88246bbdac0217" },
+    { "path": "openspec/changes/fill-test-gaps/specs/soul-test-panel/spec.md", "sha256": "8dd443786cc35d636a53eb919367d2ada56a5c08f14b5affcd9553cbb9f5cfd8" }
+  ]
+}

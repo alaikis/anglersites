@@ -1,0 +1,40 @@
+{
+  "gate": "PASS",
+  "profile": "standard",
+  "change": "fill-test-gaps",
+  "base": "131f15c75e9609c03a46d76c5b16aeb5c05e8e3f",
+  "target": "HEAD (working tree)",
+  "language": "php",
+  "summary": "本仓库为 PHP，默认规则集面向 JVM/Java，无 Java 可评审文件；已按安全/可维护性/测试维度对本次 PHP diff 做人工评审。未发现 high/critical 阻塞问题：面板输出全量 Str::h() 转义（无 XSS）、DB 访问走参数化查询（无注入）、角色门禁与签名校验沿用 Preview 既有机制。仅 3 条 low 级非阻塞观察。",
+  "issues": [
+    {
+      "id": "maint-1",
+      "severity": "low",
+      "rule": "maintainability",
+      "file": "app/Preview.php",
+      "method": "Preview::adminbar()",
+      "finding": "adminbar() 方法较长（工具条 + 诊断抽屉渲染），虽已抽取 summaryText/diagRow/editLink 助手，仍可进一步将抽屉渲染独立为方法。",
+      "recommendation": "可选：将诊断抽屉渲染抽为 renderDrawer() 以提升可读性。非阻塞。",
+      "blocking": false
+    },
+    {
+      "id": "test-1",
+      "severity": "low",
+      "rule": "test",
+      "file": "tests/preview_adminbar_test.php",
+      "finding": "owner/admin 角色门禁在本测试文件通过 attach 间接覆盖，未直接断言 roleOf 分支；该分支已由 access_test.php（45/45，含 owner 可预览/普通成员不可预览）覆盖。",
+      "recommendation": "可选：在本测试文件补一条 roleOf 门禁断言以就近固化。非阻塞。",
+      "blocking": false
+    },
+    {
+      "id": "perf-1",
+      "severity": "low",
+      "rule": "performance",
+      "file": "app/Preview.php",
+      "method": "Preview::adminbar()",
+      "finding": "预览态每次渲染现算 diagnose()（遍历 souls + variants 求值）。仅在 owner/admin 预览态触发，不在公共访客热路径。",
+      "recommendation": "可接受；如未来预览态性能敏感，可缓存单请求诊断结果。非阻塞。",
+      "blocking": false
+    }
+  ]
+}
