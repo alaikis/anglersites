@@ -2,6 +2,8 @@
 impetus_change: block-editor-wysiwyg
 role: technical-design
 canonical_spec: openspec
+archived-with: 2026-12-05-block-editor-wysiwyg
+status: final
 ---
 
 # 技术设计：块编辑器可视化画布 + 内联分身 + AI

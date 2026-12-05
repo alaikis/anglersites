@@ -1,5 +1,5 @@
 workflow: full
-phase: verify
+phase: archive
 issue_id: null
 issue_type: story
 context_compression: beta
@@ -18,11 +18,11 @@ solution_status: active
 base_ref: e15859945c2cef8566dab5f03ad735842334ca50
 design_doc: docs/superpowers/specs/2026-12-05-block-editor-wysiwyg-design.md
 plan: null
-verify_result: pending
+verify_result: pass
 verification_report: docs/superpowers/reports/2026-12-05-block-editor-wysiwyg-verify.md
-branch_status: pending
+branch_status: handled
 created_at: 2026-12-05
-verified_at: null
-archived: false
+verified_at: 2026-12-05
+archived: true
 handoff_context: openspec/changes/block-editor-wysiwyg/.impetus/handoff/design-context.json
 handoff_hash: a3dfcd7f4a3c41f905ce52b78800ffc6aea729dcc023f08d0880cc8f86d70bdb
