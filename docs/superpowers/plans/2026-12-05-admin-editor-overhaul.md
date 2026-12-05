@@ -2,6 +2,7 @@
 change: admin-editor-overhaul
 design-doc: docs/superpowers/specs/2026-12-05-admin-editor-overhaul-design.md
 base-ref: 3059747189fcc1c9a104f589d5c07f59b95e9866
+archived-with: 2026-12-05-admin-editor-overhaul
 ---
 
 # 后台与编辑器交互升级 Implementation Plan
@@ -70,6 +71,7 @@ base-ref: 3059747189fcc1c9a104f589d5c07f59b95e9866
 ### Task F1：回归
 - 跑 `blocks_editor_test`、`collections_flow_test`、`theme_default_test` + 现有 access/variant/preview 测试；全绿。
 
+archived-with: 2026-12-05-admin-editor-overhaul
 ---
 
 ## 提交策略（Impetus 覆盖）

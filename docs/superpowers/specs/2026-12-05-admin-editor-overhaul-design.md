@@ -2,6 +2,8 @@
 impetus_change: admin-editor-overhaul
 role: technical-design
 canonical_spec: openspec
+archived-with: 2026-12-05-admin-editor-overhaul
+status: final
 ---
 
 # 技术设计：后台与编辑器交互升级
