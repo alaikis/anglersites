@@ -2,6 +2,8 @@
 impetus_change: api-reports
 role: technical-design
 canonical_spec: openspec
+archived-with: 2026-12-06-api-reports
+status: final
 ---
 
 # 技术设计：/api/v1/reports（日报/文档接口）

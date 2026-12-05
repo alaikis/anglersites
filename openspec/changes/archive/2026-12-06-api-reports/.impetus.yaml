@@ -1,5 +1,5 @@
 workflow: full
-phase: verify
+phase: archive
 issue_id: null
 issue_type: story
 context_compression: beta
@@ -18,11 +18,11 @@ solution_status: active
 base_ref: 082757b96f66bfd86a1fd1ea9a79aeb1e9b1061a
 design_doc: docs/superpowers/specs/2026-12-05-api-reports-design.md
 plan: null
-verify_result: pending
+verify_result: pass
 verification_report: docs/superpowers/reports/2026-12-05-api-reports-verify.md
-branch_status: pending
+branch_status: handled
 created_at: 2026-12-06
-verified_at: null
-archived: false
+verified_at: 2026-12-06
+archived: true
 handoff_context: openspec/changes/api-reports/.impetus/handoff/design-context.json
 handoff_hash: c2fc243d15dff772951deab6dc5fed3ba00a66b2959043b2c107d9e03397bfb2
