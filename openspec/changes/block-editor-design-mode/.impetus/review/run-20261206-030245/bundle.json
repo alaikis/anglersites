@@ -1,0 +1,12 @@
+{
+  "change": "block-editor-design-mode",
+  "language": "php",
+  "files": [
+    "Blocks.php",
+    "entry_blocks.php",
+    "blocks.js",
+    "app.css",
+    "tests/blocks_design_test.php"
+  ],
+  "note": "PHP 人工评审"
+}

@@ -1,0 +1,14 @@
+{
+  "change": "block-editor-design-mode",
+  "phase": "design",
+  "mode": "compact",
+  "canonical_spec": "openspec",
+  "generated_by": "impetus-handoff.sh",
+  "context_hash": "3debfa16711e6f4628d99c2828dffdf64018fcd3c0ce3f449f9f6c8ea29d7b8e",
+  "files": [
+    { "path": "openspec/changes/block-editor-design-mode/proposal.md", "sha256": "a19ea6769667710812364a65cf1139d1ee7cde4af9702b9b95e54772ec44a9a7" },
+    { "path": "openspec/changes/block-editor-design-mode/design.md", "sha256": "bfe8de88e4ff9df3b57a7e2093a22c02b9840489b133c835a2687cb28c9d7119" },
+    { "path": "openspec/changes/block-editor-design-mode/tasks.md", "sha256": "106d9534b6e6496482024885fc7e67d2fdae8713a799d2b17834d98f71cd235d" },
+    { "path": "openspec/changes/block-editor-design-mode/specs/block-editor-design/spec.md", "sha256": "5c5567db1e03ad38edc00064aa7aec6f2449b9d5ba15cf257cff0c0bd43181ee" }
+  ]
+}

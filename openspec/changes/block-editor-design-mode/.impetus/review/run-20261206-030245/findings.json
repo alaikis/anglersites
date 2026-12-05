@@ -1,0 +1,17 @@
+{
+  "gate": "PASS",
+  "profile": "standard",
+  "change": "block-editor-design-mode",
+  "language": "php",
+  "summary": "PHP 人工评审。块级 style(白名单/受控 css)+renderDocument 包裹+右栏设计面板即时+沉浸页头/页脚。blocks_design 23/23，回归全绿。无 high/critical。",
+  "issues": [
+    {
+      "id": "ux-1",
+      "severity": "low",
+      "rule": "ux",
+      "finding": "样式为块级整体，非块内子元素级。",
+      "recommendation": "后续可加深。非阻塞。",
+      "blocking": false
+    }
+  ]
+}

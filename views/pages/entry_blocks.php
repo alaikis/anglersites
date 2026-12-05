@@ -25,7 +25,15 @@ foreach ($variants as $v) {
         'status' => (string) ($v['status'] ?? ''),
     ];
 }
+$__tpl = Templates::active((string) $site['id']);
+$__tokens = (array) ($__tpl['tokens'] ?? Templates::defaults());
 ?>
+
+<script>document.body.classList.add('blk-immersive');</script>
+<div class="blk-site-head">
+  <a class="brand" href="<?= Str::h($publicUrl) ?>" target="_blank" rel="noopener"><span class="brand-mark"><?= Str::h(mb_substr((string) $site['name'], 0, 1)) ?></span> <?= Str::h((string) $site['name']) ?></a>
+  <a class="btn btn-sm" href="<?= Str::h($editUrl) ?>">退出沉浸</a>
+</div>
 
 <div class="card">
   <div class="row" style="justify-content:space-between;align-items:flex-start;flex-wrap:wrap;gap:var(--s2)">
@@ -217,12 +225,16 @@ $aiMaterials = $aiMaterials ?? [];
                 <button type="button" class="btn btn-sm btn-outline blk-danger" data-act="remove" title="删掉这一块">删除</button>
               </span>
             </header>
-            <div class="blk-node-visual"><?= Blocks::renderBlock($block, []) ?></div>
+            <div class="blk-node-visual" style="<?= Str::h(Blocks::styleToCss(is_array($block['style'] ?? null) ? $block['style'] : [])) ?>"><?= Blocks::renderBlock($block, []) ?></div>
             <details class="blk-edit">
               <summary class="blk-edit-sum">编辑内容 / 属性</summary>
               <div class="blk-item-body">
               <input type="hidden" name="blocks[<?= Str::h($uid) ?>][id]" value="<?= Str::h($ref) ?>">
               <input type="hidden" name="blocks[<?= Str::h($uid) ?>][type]" value="<?= Str::h((string) $block['type']) ?>">
+              <?php $__sty = is_array($block['style'] ?? null) ? $block['style'] : []; ?>
+              <?php foreach (['bg', 'color', 'font_size', 'font_family', 'line_height', 'padding', 'margin', 'radius', 'max_width', 'align'] as $sk): ?>
+                <input type="hidden" name="blocks[<?= Str::h($uid) ?>][style][<?= $sk ?>]" value="<?= Str::h((string) ($__sty[$sk] ?? '')) ?>">
+              <?php endforeach; ?>
               <?php foreach ((array) ($def['fields'] ?? []) as $f): ?>
                 <?= Views::render('partial/block_field', [
                     'f' => $f,
@@ -426,6 +438,8 @@ $aiMaterials = $aiMaterials ?? [];
     </form>
   <?php endif; ?>
 </div>
+
+<div class="blk-site-foot"><?= Str::h((string) ($__tokens['footer_text'] ?? '')) ?></div>
 
 <div class="blk-preview-wrap" id="blk-preview-wrap">
   <button class="btn btn-sm blk-preview-close" type="button" data-toggle-preview>关闭预览</button>

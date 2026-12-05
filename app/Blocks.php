@@ -278,6 +278,10 @@ final class Blocks
         $in = is_array($raw['data'] ?? null) ? $raw['data'] : [];
         $data = self::cleanFields($def['fields'], $in);
         $block = ['id' => $id, 'type' => $type, 'data' => $data];
+        $style = self::cleanStyle(is_array($raw['style'] ?? null) ? $raw['style'] : []);
+        if ($style !== []) {
+            $block['style'] = $style;
+        }
         $note = trim((string) ($raw['note'] ?? ''));
         if ($note !== '') {
             $block['note'] = mb_substr(strip_tags($note), 0, 120);
@@ -524,13 +528,69 @@ final class Blocks
             $block = self::applyVariant($block, $siteId, $entryId, $ctx);
             $html = self::renderBlock($block, $ctx);
             if (trim($html) !== '') {
-                $out[] = $html;
+                $ref = (string) ($block['id'] ?? '');
+                $css = self::styleToCss(is_array($block['style'] ?? null) ? $block['style'] : []);
+                $attr = $css !== '' ? ' style="' . htmlspecialchars($css, ENT_QUOTES) . '"' : '';
+                $out[] = '<div class="blk-wrap" data-blkref="' . htmlspecialchars($ref, ENT_QUOTES) . '"' . $attr . '>' . $html . '</div>';
             }
         }
         return $out === [] ? '' : '<div class="blk-doc">' . implode("\n", $out) . '</div>';
     }
 
     /** 组件级分身：命中就用 payload 覆盖本块字段；payload 里的 type 可以整块换组件 */
+    /** 逐块设计样式：白名单净化（颜色 #hex、尺寸范围、枚举），非法丢弃 */
+    public static function cleanStyle(array $in): array
+    {
+        $out = [];
+        foreach (['bg', 'color'] as $k) {
+            if (isset($in[$k]) && is_string($in[$k]) && preg_match('/^#[0-9a-fA-F]{3}([0-9a-fA-F]{3})?$/', trim($in[$k]))) {
+                $out[$k] = strtolower(trim($in[$k]));
+            }
+        }
+        $ranges = [
+            'font_size' => [12, 72], 'line_height' => [10, 25],
+            'padding' => [0, 120], 'margin' => [0, 120],
+            'radius' => [0, 48], 'max_width' => [320, 1400],
+        ];
+        foreach ($ranges as $k => $mm) {
+            if (isset($in[$k]) && is_numeric($in[$k]) && (string) $in[$k] !== '') {
+                $out[$k] = max($mm[0], min($mm[1], (int) $in[$k]));
+            }
+        }
+        if (isset($in['font_family']) && in_array($in['font_family'], ['sans', 'serif', 'mono'], true)) {
+            $out['font_family'] = $in['font_family'];
+        }
+        if (isset($in['align']) && in_array($in['align'], ['left', 'center', 'right'], true)) {
+            $out['align'] = $in['align'];
+        }
+        return $out;
+    }
+
+    /** 样式 → 受控内联 CSS（仅白名单键） */
+    public static function styleToCss(array $style): string
+    {
+        $css = [];
+        $hex = '/^#[0-9a-fA-F]{3}([0-9a-fA-F]{3})?$/';
+        if (!empty($style['bg']) && is_string($style['bg']) && preg_match($hex, $style['bg'])) { $css[] = 'background-color:' . $style['bg']; }
+        if (!empty($style['color']) && is_string($style['color']) && preg_match($hex, $style['color'])) { $css[] = 'color:' . $style['color']; }
+        if (!empty($style['font_size'])) { $css[] = 'font-size:' . (int) $style['font_size'] . 'px'; }
+        if (!empty($style['font_family'])) {
+            $map = [
+                'sans' => '-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif',
+                'serif' => 'Georgia,"Times New Roman",serif',
+                'mono' => 'ui-monospace,Menlo,monospace',
+            ];
+            $css[] = 'font-family:' . ($map[$style['font_family']] ?? $map['sans']);
+        }
+        if (!empty($style['line_height'])) { $css[] = 'line-height:' . ((int) $style['line_height'] / 10); }
+        if (isset($style['padding']) && (string) $style['padding'] !== '') { $css[] = 'padding:' . (int) $style['padding'] . 'px'; }
+        if (isset($style['margin']) && (string) $style['margin'] !== '') { $css[] = 'margin:' . (int) $style['margin'] . 'px'; }
+        if (!empty($style['radius'])) { $css[] = 'border-radius:' . (int) $style['radius'] . 'px'; }
+        if (!empty($style['max_width'])) { $css[] = 'max-width:' . (int) $style['max_width'] . 'px'; }
+        if (!empty($style['align'])) { $css[] = 'text-align:' . $style['align']; }
+        return implode(';', $css);
+    }
+
     public static function applyVariant(array $block, ?string $siteId, ?string $entryId, array $ctx): array
     {
         if ($siteId === null || $entryId === null || $siteId === '' || $entryId === '') {
