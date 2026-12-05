@@ -46,6 +46,11 @@ ok('变体表单含 inherit 勾选', str_contains($view, 'inherit['));
 // Admin 保存构造 __mode snapshot
 $admin = (string) file_get_contents($root . '/app/Controllers/Admin.php');
 ok('Admin 保存构造快照 payload', str_contains($admin, "'__mode' => 'snapshot'"));
+$eb = (string) file_get_contents($root . '/views/pages/entry_blocks.php');
+$ev = (string) file_get_contents($root . '/views/pages/entry_variants.php');
+ok('块变体保存支持快照 checkbox', str_contains($admin, 'snapshot') && str_contains($eb, 'name="snapshot"'));
+ok('组件版本术语', str_contains($eb, '组件版本'));
+ok('入口版本预览链接', str_contains($ev, '预览前台'));
 
 fwrite(STDOUT, "\n========================\nPASS {$pass} / FAIL {$fail}\n");
 if ($fail > 0) { foreach ($failures as $f) { fwrite(STDOUT, "  ✗ {$f}\n"); } exit(1); }

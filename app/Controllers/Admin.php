@@ -2274,19 +2274,27 @@ final class Admin
             }
 
             // 一行一个 k=v，只收该组件认识的字段
-            $draft = [];
-            foreach (preg_split('/\r?\n/', (string) ($in['payload_text'] ?? '')) as $line) {
-                $line = trim((string) $line);
-                if ($line === '' || !str_contains($line, '=')) {
-                    continue;
+            if (!empty($in['snapshot'])) {
+                $payload = ['__mode' => 'snapshot', 'block' => [
+                    'type' => (string) ($block['type'] ?? ''),
+                    'data' => (array) ($block['data'] ?? []),
+                    'style' => is_array($block['style'] ?? null) ? $block['style'] : [],
+                ], 'inherit' => []];
+            } else {
+                $draft = [];
+                foreach (preg_split('/\r?\n/', (string) ($in['payload_text'] ?? '')) as $line) {
+                    $line = trim((string) $line);
+                    if ($line === '' || !str_contains($line, '=')) {
+                        continue;
+                    }
+                    [$k, $v] = explode('=', $line, 2);
+                    $k = trim($k);
+                    if ($k !== '') {
+                        $draft[$k] = trim($v);
+                    }
                 }
-                [$k, $v] = explode('=', $line, 2);
-                $k = trim($k);
-                if ($k !== '') {
-                    $draft[$k] = trim($v);
-                }
+                $payload = Blocks::cleanPayload($draft, (string) ($block['type'] ?? ''));
             }
-            $payload = Blocks::cleanPayload($draft, (string) ($block['type'] ?? ''));
             if ($payload === []) {
                 throw new HttpError('至少写一个要替换的字段，比如 title=限时五折', 422);
             }

@@ -321,7 +321,7 @@ $aiMaterials = $aiMaterials ?? [];
 <?php endforeach; ?>
 
 <div class="card" id="block-variants" style="margin-top:var(--s4)">
-  <h2 style="margin-top:0">组件分身</h2>
+  <h2 style="margin-top:0">组件版本（分身）</h2>
 
   <?php if ($variants !== []): ?>
     <div class="table-wrap">
@@ -373,7 +373,7 @@ $aiMaterials = $aiMaterials ?? [];
   <?php endif; ?>
 
   <?php if ($blockOptions !== []): ?>
-    <h3 style="margin:var(--s4) 0 var(--s2)">新建一个组件分身</h3>
+    <h3 style="margin:var(--s4) 0 var(--s2)">新建一个组件版本</h3>
     <form method="post" action="<?= Str::h($base) ?>/blocks/variants/save">
       <input type="hidden" name="_csrf" value="<?= Str::h(Auth::csrf()) ?>">
       <input type="hidden" name="entry_id" value="<?= Str::h($entryId) ?>">
@@ -411,6 +411,9 @@ $aiMaterials = $aiMaterials ?? [];
 
       <h4 style="margin:var(--s3) 0 var(--s1)">换成什么内容</h4>
       <textarea name="payload_text" rows="4" spellcheck="false" placeholder="title=限时五折&#10;text=本周下单，周末前发走"></textarea>
+      <label class="checkbox" style="margin-top:var(--s2)">
+        <input type="checkbox" name="snapshot" value="1"> 以该块当前完整内容为快照（整块复制为该受众版本）
+      </label>
 
       <div class="grid-2" style="gap:var(--s3);margin-top:var(--s3)">
         <label class="blk-field">

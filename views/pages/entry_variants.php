@@ -203,6 +203,9 @@ $payloadText = function (array $v): string {
     <button class="btn btn-sm" type="button" id="cond-add" style="margin-top:var(--s2)">再添一行条件</button>
     </div>
 
+    <p style="margin:var(--s2) 0">
+      <a class="btn btn-sm" href="/s/<?= Str::h((string) $site['slug']) ?>/<?= Str::h((string) $collection['slug']) ?>/<?= Str::h((string) $entry['slug']) ?>" target="_blank" rel="noopener">预览前台</a>
+    </p>
     <h3 style="margin:var(--s4) 0 var(--s2)">这份版本的内容（快照）</h3>
     <div class="sub">基于原文预填；改了就保存为该受众看到的版本；勾「继承原文」的字段仍跟随主内容。</div>
     <div class="row" style="gap:var(--s2);flex-wrap:wrap;align-items:flex-start;margin-top:var(--s2)">
