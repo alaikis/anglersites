@@ -194,14 +194,28 @@ final class Variants
         if (!is_array($payload) || $payload === []) {
             return $entry;
         }
-        $data = is_array($entry['data'] ?? null) ? $entry['data'] : [];
-        foreach ($payload as $k => $v) {
-            if (!is_string($k) || $k === '') {
-                continue;
+        $orig = is_array($entry['data'] ?? null) ? $entry['data'] : [];
+        if (($payload['__mode'] ?? '') === 'snapshot') {
+            // 快照：整份替换，inherit 字段取原文
+            $data = is_array($payload['data'] ?? null) ? $payload['data'] : [];
+            $inherit = is_array($payload['inherit'] ?? null) ? $payload['inherit'] : [];
+            foreach ($inherit as $k) {
+                if (is_string($k) && $k !== '' && array_key_exists($k, $orig)) {
+                    $data[$k] = $orig[$k];
+                }
             }
-            $data[$k] = $v;
+            $entry['data'] = $data;
+        } else {
+            // 旧差异：仅覆盖改动字段
+            $data = $orig;
+            foreach ($payload as $k => $v) {
+                if (!is_string($k) || $k === '') {
+                    continue;
+                }
+                $data[$k] = $v;
+            }
+            $entry['data'] = $data;
         }
-        $entry['data'] = $data;
         $entry['_variant'] = [
             'id' => (string) $variant['id'],
             'name' => (string) $variant['name'],

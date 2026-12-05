@@ -1,0 +1,17 @@
+{
+  "gate": "PASS",
+  "profile": "standard",
+  "change": "variant-snapshot-model",
+  "language": "php",
+  "summary": "PHP 人工评审。快照式分身：payload __mode snapshot + inherit；Variants::apply / Blocks::applyVariant 支持；entry 表单预填+继承勾选。variant_snapshot 12/12，回归全绿。旧 payload 兼容。无 high/critical。",
+  "issues": [
+    {
+      "id": "ui-1",
+      "severity": "low",
+      "rule": "ux",
+      "finding": "块级用块编辑器整体编辑快照的 UI 未做（渲染/存储已支持）。",
+      "recommendation": "后续补。非阻塞。",
+      "blocking": false
+    }
+  ]
+}

@@ -1,0 +1,12 @@
+{
+  "change": "variant-snapshot-model",
+  "language": "php",
+  "files": [
+    "Variants.php",
+    "Blocks.php",
+    "Controllers/Admin.php",
+    "views/pages/entry_variants.php",
+    "tests/variant_snapshot_test.php"
+  ],
+  "note": "PHP 人工评审"
+}
