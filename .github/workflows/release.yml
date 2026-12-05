@@ -380,17 +380,14 @@ jobs:
           echo "已发布：${TAG}"
 
   # ── 5. 触发演示站部署（Jenkins 远程触发，push 到 main 即时触发）──────────────
-  #   本 job 独立于发版（prepare/bump/tag/release），只要 push 到 main 就触发；
-  #   Jenkins 侧 job 自行 checkout main → 预检 → Ansible 同步 → 探活。
-  #   所需仓库 Secrets（Settings → Secrets and variables → Actions）：
-  #     JENKINS_URL            例 https://jenkins.example.com（无尾斜杠）
+  #   本 job 独立于发版；push 到 main 即触发 Jenkins job（自行 checkout → 预检 → 同步 → 探活）。
+  #   所需仓库 Secrets：
+  #     JENKINS_URL            必填，例 https://deploy.laker.dev（无尾斜杠）
   #     JENKINS_JOB            可选，默认 sites_elstella_net
-  #     JENKINS_TRIGGER_TOKEN  Jenkins job「触发远程构建」token（与下一组二选一）
-  #     JENKINS_USER + JENKINS_API_TOKEN  用户 API token（需 Build 权限，二选一）
-  #   Jenkins 侧需开启「Trigger builds remotely (e.g., from scripts)」或对应用户有 Build 权限。
+  #     JENKINS_USER + JENKINS_API_TOKEN   用账号+API token 触发（推荐；CSRF crumb 自动获取）
+  #     JENKINS_TRIGGER_TOKEN  可选，job「触发远程构建」token（与上一组二选一）
   deploy-demo:
     name: 触发演示站部署（Jenkins）
-    # 仅 main 的 push 触发；跳过机器人提交（避免版本自增提交再触发一次）
     if: >-
       github.event_name == 'push' &&
       github.ref == 'refs/heads/main' &&
@@ -402,34 +399,38 @@ jobs:
         env:
           JENKINS_URL: ${{ secrets.JENKINS_URL }}
           JENKINS_JOB: ${{ secrets.JENKINS_JOB }}
-          JENKINS_TRIGGER_TOKEN: ${{ secrets.JENKINS_TRIGGER_TOKEN }}
           JENKINS_USER: ${{ secrets.JENKINS_USER }}
           JENKINS_API_TOKEN: ${{ secrets.JENKINS_API_TOKEN }}
+          JENKINS_TRIGGER_TOKEN: ${{ secrets.JENKINS_TRIGGER_TOKEN }}
           COMMIT_SHA: ${{ github.sha }}
         run: |
           set -euo pipefail
           job="${JENKINS_JOB:-sites_elstella_net}"
-          if [ -z "${JENKINS_URL:-}" ]; then
-            echo "::warning::未配置 JENKINS_URL，跳过演示站部署触发。请在仓库 Secrets 设置 JENKINS_URL 等（见本 job 注释）。"
+          root="${JENKINS_URL%/}"
+          if [ -z "${root}" ]; then
+            echo "::warning::未配置 JENKINS_URL，跳过演示站部署触发。"
             exit 0
           fi
-          base="${JENKINS_URL%/}/job/${job}"
-          auth=()
+          echo "触发 Jenkins job=${job}（提交 ${COMMIT_SHA:0:7}）"
           if [ -n "${JENKINS_TRIGGER_TOKEN:-}" ]; then
-            url="${base}/build?token=${JENKINS_TRIGGER_TOKEN}"
+            url="${root}/job/${job}/build?token=${JENKINS_TRIGGER_TOKEN}"
+            code="$(curl -sS -o /tmp/j.out -D /tmp/j.hdr -w '%{http_code}' -X POST "${url}" || echo 000)"
           elif [ -n "${JENKINS_USER:-}" ] && [ -n "${JENKINS_API_TOKEN:-}" ]; then
-            url="${base}/build"
-            auth=(-u "${JENKINS_USER}:${JENKINS_API_TOKEN}")
+            creds="${JENKINS_USER}:${JENKINS_API_TOKEN}"
+            cj="$(curl -sS -u "${creds}" "${root}/crumbIssuer/api/json" || true)"
+            crumb="$(printf '%s' "${cj}" | python3 -c 'import sys,json;print(json.load(sys.stdin).get("crumb",""))' 2>/dev/null || true)"
+            field="$(printf '%s' "${cj}" | python3 -c 'import sys,json;print(json.load(sys.stdin).get("crumbRequestField","Jenkins-Crumb"))' 2>/dev/null || true)"
+            [ -n "${field}" ] || field="Jenkins-Crumb"
+            if [ -z "${crumb}" ]; then echo "::error::获取 Jenkins crumb 失败"; exit 1; fi
+            url="${root}/job/${job}/build"
+            code="$(curl -sS -o /tmp/j.out -D /tmp/j.hdr -w '%{http_code}' -u "${creds}" -H "${field}: ${crumb}" -X POST "${url}" || echo 000)"
           else
-            echo "::error::缺少 Jenkins 凭据：请配置 JENKINS_TRIGGER_TOKEN 或 (JENKINS_USER + JENKINS_API_TOKEN)"
+            echo "::error::缺少 Jenkins 凭据：请配置 JENKINS_USER+JENKINS_API_TOKEN 或 JENKINS_TRIGGER_TOKEN"
             exit 1
           fi
-          echo "触发 Jenkins：${base}/build（提交 ${COMMIT_SHA:0:7}）"
-          code="$(curl -sS -o /tmp/jenkins.out -D /tmp/jenkins.hdrs -w '%{http_code}' \
-                  ${auth[@]+"${auth[@]}"} -X POST "${url}" || echo 000)"
           echo "HTTP ${code}"
-          sed -n '1,20p' /tmp/jenkins.hdrs 2>/dev/null || true
-          cat /tmp/jenkins.out 2>/dev/null || true
+          sed -n '1,20p' /tmp/j.hdr 2>/dev/null || true
+          cat /tmp/j.out 2>/dev/null || true
           case "${code}" in
             2*) echo "已触发 Jenkins job ${job}，构建进入队列。" ;;
             *)  echo "::error::触发 Jenkins 失败：HTTP ${code}"; exit 1 ;;
