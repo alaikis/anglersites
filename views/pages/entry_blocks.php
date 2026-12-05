@@ -224,7 +224,7 @@ $aiMaterials = $aiMaterials ?? [];
               <span class="blk-item-summary muted"><?= Str::h(Blocks::summary($block)) ?></span>
               <span class="blk-item-actions">
                 <button type="button" class="btn btn-sm btn-outline blk-drag-handle" data-drag="1" title="拖动排序" aria-label="拖动排序">⠿</button>
-                <?php if ($vCount > 0): ?><span class="badge"><?= $vCount ?> 个分身</span><?php endif; ?>
+                <?php if ($vCount > 0): ?><span class="badge"><?= $vCount ?> 个版本</span><?php endif; ?>
                 <button type="button" class="btn btn-sm btn-outline" data-act="up" title="上移">↑</button>
                 <button type="button" class="btn btn-sm btn-outline" data-act="down" title="下移">↓</button>
                 <button type="button" class="btn btn-sm btn-outline" data-act="fold" title="收起 / 展开">收起</button>

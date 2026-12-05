@@ -37,7 +37,7 @@ $condText = function (array $v) use ($opLabels): string {
     return implode('，且 ', $bits);
 };
 
-// 分身改了什么内容：只列字段名，值截短
+// 版本改了什么内容：只列字段名，值截短
 $payloadText = function (array $v): string {
     $payload = json_decode((string) ($v['payload_json'] ?? ''), true);
     if (!is_array($payload) || $payload === []) {
@@ -56,28 +56,28 @@ $payloadText = function (array $v): string {
 ?>
 <div class="page-head">
   <div>
-    <h1 style="margin:0 0 var(--s2)">分身 · <?= Str::h($title) ?></h1>
+    <h1 style="margin:0 0 var(--s2)">版本 · <?= Str::h($title) ?></h1>
     <div class="sub">
       /<?= Str::h((string) $entry['slug']) ?> · <?= Str::h((string) $collection['name']) ?> ·
-      这里只管这一条内容的分身，条件命中时用分身里的内容替换原文
+      这里只管这一条内容的版本，条件命中时用版本里的内容替换原文
     </div>
   </div>
   <div class="row" style="gap:var(--s2);flex-wrap:wrap">
     <a class="btn btn-sm" href="<?= Str::h($base) ?>/entries?collection=<?= Str::h((string) $collection['slug']) ?>">返回列表</a>
     <a class="btn btn-sm" href="<?= Str::h($base) ?>/entries/<?= Str::h($eid) ?>">编辑内容</a>
-    <a class="btn btn-sm" href="<?= Str::h($base) ?>/souls">灵魂条件组</a>
+    <a class="btn btn-sm" href="<?= Str::h($base) ?>/souls">受众条件组</a>
   </div>
 </div>
 
 <div class="card" id="variants" style="margin-top:var(--s4)">
-  <h2 style="margin:0 0 var(--s2)">已有分身（<?= count($variants) ?>）</h2>
+  <h2 style="margin:0 0 var(--s2)">已有版本（<?= count($variants) ?>）</h2>
   <?php if (!$variants): ?>
-    <div class="empty">还没有分身。下面填一张表就能加一个。</div>
+    <div class="empty">还没有版本。下面填一张表就能加一个。</div>
   <?php else: ?>
     <table style="width:100%">
       <thead>
         <tr>
-          <th style="text-align:left">分身名</th>
+          <th style="text-align:left">版本名</th>
           <th style="text-align:left">对谁生效</th>
           <th style="text-align:left">替换内容</th>
           <th style="text-align:left">优先级 / 状态</th>
@@ -98,7 +98,7 @@ $payloadText = function (array $v): string {
           </td>
           <td>
             <?php if ($soul !== null): ?>
-              <div class="sub">灵魂：<?= Str::h((string) ($soul['name'] ?? '')) ?></div>
+              <div class="sub">受众：<?= Str::h((string) ($soul['name'] ?? '')) ?></div>
             <?php endif; ?>
             <div class="muted" style="font-size:12px"><?= Str::h($condText($v)) ?></div>
           </td>
@@ -115,7 +115,7 @@ $payloadText = function (array $v): string {
                 <button class="btn btn-sm" type="submit"><?= $active ? '暂停' : '启用' ?></button>
               </form>
               <form method="post" action="<?= Str::h($base) ?>/variants/<?= Str::h($vid) ?>/delete"
-                    onsubmit="return confirm('删除这个分身？删掉就不再生效了。')">
+                    onsubmit="return confirm('删除这个版本？删掉就不再生效了。')">
                 <input type="hidden" name="_csrf" value="<?= Str::h(Auth::csrf()) ?>">
                 <input type="hidden" name="back" value="<?= Str::h($back) ?>">
                 <button class="btn btn-sm" type="submit">删除</button>
@@ -130,7 +130,7 @@ $payloadText = function (array $v): string {
 </div>
 
 <div class="card" style="margin-top:var(--s3)">
-  <h2 style="margin:0 0 var(--s2)">新建分身</h2>
+  <h2 style="margin:0 0 var(--s2)">新建版本</h2>
   <div class="sub">
     先填「对谁生效」——访客的语言 / 国家 / 设备 / 来源这些环境条件，命中才换成下面的内容；
     再填要换的内容，留空的项表示继续用原文。不用写 JSON，JSON 只在高级折叠里给熟手用。
@@ -144,11 +144,11 @@ $payloadText = function (array $v): string {
 
     <div class="row" style="gap:var(--s2);flex-wrap:wrap;align-items:flex-start">
       <label style="flex:1 1 260px">
-        <div class="muted" style="font-size:12px">分身名（自己认得出就行）</div>
+        <div class="muted" style="font-size:12px">版本名（自己认得出就行）</div>
         <input type="text" name="name" required placeholder="例：西语区移动端话术" style="width:100%">
       </label>
       <label style="flex:0 0 220px">
-        <div class="muted" style="font-size:12px">引用灵魂（可不选，直接填下面的条件）</div>
+        <div class="muted" style="font-size:12px">引用受众（可不选，直接填下面的条件）</div>
         <select name="soul_id" id="soul-pick" style="width:100%">
           <option value="">不引用</option>
           <?php foreach ($souls as $s): ?>
@@ -238,7 +238,7 @@ $payloadText = function (array $v): string {
         </label>
       <?php endforeach; ?>
       <?php if (!$fields): ?>
-        <div class="empty">这个集合没声明字段，分身改不了内容。先去内容模型里加字段。</div>
+        <div class="empty">这个集合没声明字段，版本改不了内容。先去内容模型里加字段。</div>
       <?php endif; ?>
     </div>
 
@@ -259,7 +259,7 @@ $payloadText = function (array $v): string {
     </details>
 
     <div class="row" style="margin-top:var(--s4)">
-      <button class="btn btn-primary" type="submit">保存分身</button>
+      <button class="btn btn-primary" type="submit">保存版本</button>
     </div>
   </form>
 </div>
@@ -285,7 +285,7 @@ $payloadText = function (array $v): string {
   });
 })();
 
-// 条件源唯一：选了灵魂，条件就由灵魂统一提供，这块表单整体锁掉。
+// 条件源唯一：选了受众，条件就由受众统一提供，这块表单整体锁掉。
 // 锁掉同时意味着不提交（disabled 的控件不进表单），落库只会是空条件，不会出现两套条件并存。
 (function () {
   var pick = document.getElementById('soul-pick');
@@ -303,7 +303,7 @@ $payloadText = function (array $v): string {
       note.hidden = !on;
       if (on) {
         var opt = pick.options[pick.selectedIndex];
-        note.textContent = '条件由灵魂「' + (opt ? opt.textContent.trim() : '') + '」统一提供，这里不用填；要改条件请到灵魂池改灵魂。';
+        note.textContent = '条件由受众「' + (opt ? opt.textContent.trim() : '') + '」统一提供，这里不用填；要改条件请到受众池改受众。';
       }
     }
   }

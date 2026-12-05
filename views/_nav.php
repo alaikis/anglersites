@@ -35,8 +35,8 @@ $navGroups = [
         'key' => 'ops',
         'label' => '运营',
         'items' => [
-            ['key' => 'responses', 'label' => '动态响应', 'icon' => 'chat',   'href' => $base . '/responses'],
-            ['key' => 'souls',     'label' => '灵魂池',   'icon' => 'users',  'href' => $base . '/souls'],
+            ['key' => 'responses', 'label' => '响应池',   'icon' => 'chat',   'href' => $base . '/responses'],
+            ['key' => 'souls',     'label' => '受众池',   'icon' => 'users',  'href' => $base . '/souls'],
             ['key' => 'routes',    'label' => '短链路由', 'icon' => 'branch', 'href' => $base . '/routes'],
             ['key' => 'analytics', 'label' => '访问统计', 'icon' => 'chart',  'href' => $base . '/analytics'],
             ['key' => 'preview',   'label' => '测试面板', 'icon' => 'sparkles', 'href' => $base . '/preview'],

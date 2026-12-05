@@ -30,6 +30,7 @@ $inlineMeta = $inline_meta ?? $partial;
     <?php endif; ?>
   </div>
 
+  <div class="hint" style="margin-bottom:var(--s2)">带 <span style="color:var(--c-danger)">*</span> 的为必填；其余可按需补充。</div>
   <?php foreach ($collection['fields'] as $f): ?>
     <?php
       $name = 'f_' . $f['slug'];
@@ -93,8 +94,8 @@ $inlineMeta = $inline_meta ?? $partial;
   <?php endif; ?>
 
   <?php $seoSrc = (isset($entry) && is_array($entry)) ? ($entry['seo'] ?? []) : []; ?>
-  <div class="card" style="margin-top:var(--s4)">
-    <div class="card-head"><h2>SEO</h2><span class="muted" style="font-size:12.5px">留空则用站点默认</span></div>
+  <details class="card" style="margin-top:var(--s4)">
+    <summary class="card-head" style="cursor:pointer;list-style:none"><h2 style="margin:0;font-size:14px">SEO / 分享（可选）</h2><span class="muted" style="font-size:12.5px">留空则用站点默认，点此展开</span></summary>
     <div class="card-pad">
       <div class="field">
         <label for="seo-title">SEO 标题</label>
@@ -116,7 +117,7 @@ $inlineMeta = $inline_meta ?? $partial;
       </div>
       <label class="checkbox"><input type="checkbox" name="noindex" value="1" <?= !empty($seoSrc['noindex']) ? 'checked' : '' ?>> 禁止搜索引擎收录此页</label>
     </div>
-  </div>
+  </details>
 </form>
 
 <?php if (!$isNew && $inlineMeta): ?>

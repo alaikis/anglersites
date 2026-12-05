@@ -38,7 +38,7 @@ $payloadText = static function ($raw): string {
 ?>
 <div class="page-head">
   <div>
-    <h1>动态响应</h1>
+    <h1>响应池</h1>
     <div class="sub">
       一个槽 = 一个入口地址 <span class="mono">/r/{槽}</span>。命中顺序：组条件 → 组内权重轮换 → 兜底池轮换。
       所有输出都先过合规门禁。
@@ -241,7 +241,7 @@ $payloadText = static function ($raw): string {
       </div>
 
       <div class="card" style="padding:var(--s4);margin-bottom:var(--s4)">
-        <b>影分身池（原“响应组”）</b>
+        <b>响应池（原“响应组”）</b>
         <p class="muted" style="font-size:12.5px;margin:4px 0 var(--s3)">
           一个分身池 = 一道池子条件 + 一池分身。池子条件不满足整池跳过；满足就在池内按策略挑一个分身，池内全落空才走兜底。
           优先级数字大的池先判。分身池适合放“来源/设备/地区”这类粗筛，池内分身再各自加细条件。
