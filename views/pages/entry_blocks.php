@@ -25,8 +25,15 @@ foreach ($variants as $v) {
         'status' => (string) ($v['status'] ?? ''),
     ];
 }
-$__tpl = Templates::active((string) $site['id']);
-$__tokens = (array) ($__tpl['tokens'] ?? Templates::defaults());
+$__tokens = [];
+try {
+    if (class_exists('Templates')) {
+        $__tpl = Templates::active((string) $site['id']);
+        $__tokens = (array) ($__tpl['tokens'] ?? []);
+    }
+} catch (Throwable $__e) {
+    $__tokens = [];
+}
 ?>
 
 <script>document.body.classList.add('blk-immersive');</script>
@@ -40,7 +47,7 @@ $__tokens = (array) ($__tpl['tokens'] ?? Templates::defaults());
     <div>
       <h2 style="margin:0">页面编辑 · <?= Str::h((string) ($entry['data']['title'] ?? $entry['slug'])) ?></h2>
       <p class="muted" style="margin:var(--s1) 0 0">
-        一块一块搭页面。加组件、填内容、排顺序；每个块下面那句「分身」就是它的分身钥匙，同一个位置换不同访客看不同内容。
+        一块一块搭页面。加组件、填内容、排顺序；每个块下面那句「分身」就是它的版本钥匙，同一个位置换不同访客看不同内容。
       </p>
     </div>
     <div class="row" style="gap:var(--s2)">
@@ -243,7 +250,7 @@ $aiMaterials = $aiMaterials ?? [];
                 ]) ?>
               <?php endforeach; ?>
               <p class="blk-ref-line muted">
-                分身钥匙：<code><?= Str::h($ref) ?></code> · 条件分流在页面底部「组件分身」里配
+                版本钥匙：<code><?= Str::h($ref) ?></code> · 条件分流在页面底部「组件版本」里配
               </p>
               <?php if ($aiOk): ?>
                 <details class="blk-ai">
@@ -313,7 +320,7 @@ $aiMaterials = $aiMaterials ?? [];
                 'prefix' => 'blocks[__UID__][data]',
             ]) ?>
           <?php endforeach; ?>
-          <p class="blk-ref-line muted">分身钥匙：<code>__REF__</code></p>
+          <p class="blk-ref-line muted">版本钥匙：<code>__REF__</code></p>
         </div>
       </article>
     </template>
@@ -327,7 +334,7 @@ $aiMaterials = $aiMaterials ?? [];
     <div class="table-wrap">
       <table class="table">
         <thead>
-          <tr><th>块</th><th>分身名</th><th>命中条件</th><th>替换成</th><th>优先级</th><th>状态</th><th>操作</th></tr>
+          <tr><th>块</th><th>版本名</th><th>命中条件</th><th>替换成</th><th>优先级</th><th>状态</th><th>操作</th></tr>
         </thead>
         <tbody>
           <?php foreach ($variants as $v): ?>
@@ -360,7 +367,7 @@ $aiMaterials = $aiMaterials ?? [];
                   <input type="hidden" name="back" value="/entries/<?= Str::h($entryId) ?>/blocks">
                   <button class="btn btn-sm btn-outline" type="submit"><?= (string) $v['status'] === 'active' ? '暂停' : '启用' ?></button>
                 </form>
-                <form method="post" action="<?= Str::h($base) ?>/blocks/variants/<?= Str::h((string) $v['id']) ?>/delete" style="display:inline" onsubmit="return confirm('删掉这个分身？')">
+                <form method="post" action="<?= Str::h($base) ?>/blocks/variants/<?= Str::h((string) $v['id']) ?>/delete" style="display:inline" onsubmit="return confirm('删掉这个版本？')">
                   <input type="hidden" name="_csrf" value="<?= Str::h(Auth::csrf()) ?>">
                   <input type="hidden" name="back" value="/entries/<?= Str::h($entryId) ?>/blocks">
                   <button class="btn btn-sm btn-outline blk-danger" type="submit">删除</button>
@@ -390,7 +397,7 @@ $aiMaterials = $aiMaterials ?? [];
           </select>
         </label>
         <label class="blk-field">
-          <span class="blk-field-label">分身名字<em class="blk-req">必填</em></span>
+          <span class="blk-field-label">版本名字<em class="blk-req">必填</em></span>
           <input type="text" name="name" placeholder="比如：手机端缩短版 / 西语版" required maxlength="60">
         </label>
       </div>
