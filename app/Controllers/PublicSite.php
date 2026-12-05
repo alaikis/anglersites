@@ -10,6 +10,17 @@ final class PublicSite
     /** @param array $site 由 SiteContext::byHost 解析出的站点 */
     public static function render(array $site, string $path, bool $preview = false): void
     {
+        // SEO 站点维度：sitemap.xml / robots.txt（免登录，按 Host 定位站点）
+        if (!$preview && ($path === '/sitemap.xml' || $path === '/robots.txt')) {
+            if ($path === '/sitemap.xml') {
+                header('Content-Type: application/xml; charset=utf-8');
+                echo Render::sitemap($site);
+            } else {
+                header('Content-Type: text/plain; charset=utf-8');
+                echo Render::robots($site);
+            }
+            exit;
+        }
         if ($preview) {
             // 管理员测试面板：带签名时按模拟访客覆盖上下文（未带签名则等同本人真实上下文）
             Preview::attach($site);
@@ -172,7 +183,7 @@ final class PublicSite
             }, Entries::publicList($siteId, $collectionMap['pages'], 9, 0));
         }
 
-        $seo = Render::seo($site, $settings, $entry, (string) ($activeCollection['slug'] ?? ''));
+            $seo = Render::seo($site, $settings, $entry, (string) ($activeCollection['slug'] ?? ''), (array) ($entry['seo'] ?? []), (string) ($activeCollection['url_pattern'] ?? ''));
         $menu = Render::menu($site, $pages);
 
         $theme = $template ?? Templates::active($siteId);

@@ -91,6 +91,32 @@ $inlineMeta = $inline_meta ?? $partial;
       <a class="btn" href="<?= Str::h($base) ?>/entries?collection=<?= Str::h((string) $collection['slug']) ?>">返回列表</a>
     </div>
   <?php endif; ?>
+
+  <?php $seoSrc = (isset($entry) && is_array($entry)) ? ($entry['seo'] ?? []) : []; ?>
+  <div class="card" style="margin-top:var(--s4)">
+    <div class="card-head"><h2>SEO</h2><span class="muted" style="font-size:12.5px">留空则用站点默认</span></div>
+    <div class="card-pad">
+      <div class="field">
+        <label for="seo-title">SEO 标题</label>
+        <input type="text" id="seo-title" name="seo_title" value="<?= Str::h((string) ($seoSrc['seo_title'] ?? '')) ?>" placeholder="留空用内容标题">
+      </div>
+      <div class="field">
+        <label for="seo-desc">SEO 描述</label>
+        <textarea id="seo-desc" name="seo_description" rows="2" placeholder="留空用摘要/站点描述"><?= Str::h((string) ($seoSrc['seo_description'] ?? '')) ?></textarea>
+      </div>
+      <div class="grid-2">
+        <div class="field">
+          <label for="seo-og">社交图</label>
+          <input type="text" id="seo-og" name="og_image_ref" value="<?= Str::h((string) ($seoSrc['og_image_ref'] ?? '')) ?>" placeholder="图片绝对 URL 或路径">
+        </div>
+        <div class="field">
+          <label for="seo-canonical">Canonical</label>
+          <input type="text" id="seo-canonical" name="canonical" value="<?= Str::h((string) ($seoSrc['canonical'] ?? '')) ?>" placeholder="留空自动生成">
+        </div>
+      </div>
+      <label class="checkbox"><input type="checkbox" name="noindex" value="1" <?= !empty($seoSrc['noindex']) ? 'checked' : '' ?>> 禁止搜索引擎收录此页</label>
+    </div>
+  </div>
 </form>
 
 <?php if (!$isNew && $inlineMeta): ?>

@@ -171,6 +171,26 @@ $lastChecked = is_array($last) && !empty($last['checked_at']) ? (string) $last['
       <label for="s-seo-desc">SEO 描述</label>
       <textarea id="s-seo-desc" name="seo_description" rows="3"><?= $val('seo_description') ?></textarea>
     </div>
+    <div class="grid-2">
+      <div class="field">
+        <label for="s-canonical">Canonical 域名</label>
+        <input type="text" id="s-canonical" name="canonical_base" value="<?= $val('canonical_base') ?>" placeholder="https://example.com（留空按访问域名）">
+      </div>
+      <div class="field">
+        <label for="s-og-image">默认社交图</label>
+        <input type="text" id="s-og-image" name="default_og_image" value="<?= $val('default_og_image') ?>" placeholder="媒体 ref 或图片绝对 URL">
+      </div>
+    </div>
+    <div class="grid-2">
+      <div class="field">
+        <label for="s-twitter">Twitter 账号</label>
+        <input type="text" id="s-twitter" name="twitter_site" value="<?= $val('twitter_site') ?>" placeholder="@site">
+      </div>
+      <div class="field">
+        <label for="s-robots-extra">robots 附加</label>
+        <input type="text" id="s-robots-extra" name="robots_extra" value="<?= $val('robots_extra') ?>" placeholder="如 Disallow: /private">
+      </div>
+    </div>
     <div class="field">
       <label class="checkbox">
         <input type="checkbox" name="indexable" value="1" <?= ($settings['indexable'] ?? '1') === '1' ? 'checked' : '' ?>>

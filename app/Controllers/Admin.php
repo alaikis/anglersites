@@ -775,6 +775,31 @@ final class Admin
         return $data;
     }
 
+    /** 条目 SEO 覆盖输入；POST 无 SEO 字段时返回 null（不改动现有 seo） */
+    private static function seoInput(): ?array
+    {
+        $b = Req::body();
+        $keys = ['seo_title', 'seo_description', 'og_image_ref', 'canonical'];
+        $seo = [];
+        $present = false;
+        foreach ($keys as $k) {
+            if (array_key_exists($k, $b)) {
+                $present = true;
+                $v = trim((string) $b[$k]);
+                if ($v !== '') {
+                    $seo[$k] = mb_substr($v, 0, 300);
+                }
+            }
+        }
+        if (array_key_exists('noindex', $b)) {
+            $present = true;
+            if (!empty($b['noindex'])) {
+                $seo['noindex'] = 1;
+            }
+        }
+        return $present ? $seo : null;
+    }
+
     public static function entryStore(array $args): void
     {
         Auth::assertCsrf();
@@ -783,8 +808,9 @@ final class Admin
         $collection = Collections::get($sid, (string) (Req::query('collection') ?? 'posts'));
         $data = self::collectInput($collection);
         $publish = !empty(Req::body()['publish_now']);
+        $seo = self::seoInput();
         try {
-            $entry = Entries::create($sid, $collection, $data, $publish ? 'published' : 'draft');
+            $entry = Entries::create($sid, $collection, $data, $publish ? 'published' : 'draft', $seo ?? []);
         } catch (HttpError $e) {
             self::renderEntryEdit($c, $collection, null, $data, $e->getMessage(), $e->status);
             return;
@@ -803,8 +829,9 @@ final class Admin
         $revRaw = Req::body()['_rev'] ?? null;
         $rev = ($revRaw === null || $revRaw === '') ? null : (int) $revRaw;
         $publish = !empty(Req::body()['publish_now']);
+        $seo = self::seoInput();
         try {
-            Entries::update($sid, $collection, (string) $entry['id'], $data, $rev, $rev === 0 && $entry['status'] === 'draft');
+            Entries::update($sid, $collection, (string) $entry['id'], $data, $rev, $rev === 0 && $entry['status'] === 'draft', $seo);
             if ($publish && (string) $entry['status'] !== 'published') {
                 Entries::publish($sid, (string) $entry['id']);
             }
@@ -1092,6 +1119,12 @@ final class Admin
             'locale' => 'string',
             'timezone' => 'string',
             'indexable' => 'flag',
+            'seo_title' => 'string',
+            'seo_description' => 'string',
+            'canonical_base' => 'string',
+            'default_og_image' => 'string',
+            'twitter_site' => 'string',
+            'robots_extra' => 'string',
         ];
         foreach ($map as $k => $type) {
             if (!array_key_exists($k, $post)) {

@@ -18,12 +18,38 @@ $footerText = (string) ($tokens['footer_text'] ?? '');
 <?php if (!empty($seo['description'])): ?>
 <meta name="description" content="<?= Str::h((string) $seo['description']) ?>">
 <?php endif; ?>
+<?php if (!empty($seo['canonical'])): ?>
+<link rel="canonical" href="<?= Str::h((string) $seo['canonical']) ?>">
+<?php endif; ?>
 <?php if (isset($seo['indexable']) && $seo['indexable'] === false): ?>
 <meta name="robots" content="noindex,nofollow">
 <?php endif; ?>
 <meta property="og:site_name" content="<?= Str::h((string) $site['name']) ?>">
 <meta property="og:title" content="<?= Str::h((string) ($seo['title'] ?? $site['name'])) ?>">
-<meta property="og:type" content="<?= $view === 'post' ? 'article' : 'website' ?>">
+<?php if (!empty($seo['og_description'])): ?>
+<meta property="og:description" content="<?= Str::h((string) $seo['og_description']) ?>">
+<?php endif; ?>
+<meta property="og:type" content="<?= Str::h((string) ($seo['og_type'] ?? ($view === 'post' ? 'article' : 'website'))) ?>">
+<?php if (!empty($seo['og_url'])): ?>
+<meta property="og:url" content="<?= Str::h((string) $seo['og_url']) ?>">
+<?php endif; ?>
+<?php if (!empty($seo['og_image'])): ?>
+<meta property="og:image" content="<?= Str::h((string) $seo['og_image']) ?>">
+<?php endif; ?>
+<meta name="twitter:card" content="<?= Str::h((string) ($seo['twitter_card'] ?? 'summary')) ?>">
+<?php if (!empty($seo['twitter_site'])): ?>
+<meta name="twitter:site" content="<?= Str::h((string) $seo['twitter_site']) ?>">
+<?php endif; ?>
+<meta name="twitter:title" content="<?= Str::h((string) ($seo['twitter_title'] ?? ($seo['title'] ?? $site['name']))) ?>">
+<?php if (!empty($seo['twitter_description'])): ?>
+<meta name="twitter:description" content="<?= Str::h((string) $seo['twitter_description']) ?>">
+<?php endif; ?>
+<?php if (!empty($seo['twitter_image'])): ?>
+<meta name="twitter:image" content="<?= Str::h((string) $seo['twitter_image']) ?>">
+<?php endif; ?>
+<?php if (!empty($seo['jsonld'])): ?>
+<script type="application/ld+json"><?= json_encode($seo['jsonld'], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?></script>
+<?php endif; ?>
 <link rel="stylesheet" href="<?= Str::asset('/assets/app.css') ?>">
 <?php if ($theme_css !== ''): ?>
 <style id="theme-css"><?= $theme_css /* 已由 Templates::css 净化 */ ?></style>

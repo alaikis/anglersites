@@ -258,12 +258,15 @@ final class Render
         return mb_strlen($text) > $len ? mb_substr($text, 0, $len) . '…' : $text;
     }
 
-    /** 站点级 SEO：站点名 / 设置里的 seo_title / 词条标题三级兜底 */
-    public static function seo(array $site, array $settings, ?array $entry = null, string $collectionSlug = ''): array
+    /** 站点级 SEO：站点名 / 设置里的 seo_title / 词条标题三级兜底；合并条目级覆盖（seo） */
+    public static function seo(array $site, array $settings, ?array $entry = null, string $collectionSlug = '', array $entrySeo = [], string $urlPattern = ''): array
     {
+        $base = self::baseUrl($site, $settings);
         $siteTitle = trim((string) ($settings['seo_title'] ?? '')) ?: (string) $site['name'];
-        $desc = trim((string) ($settings['seo_description'] ?? ''));
+        $desc = trim((string) ($settings['seo_description'] ?? '')) ?: trim((string) ($settings['site_description'] ?? ''));
         $title = $siteTitle;
+        $type = $entry !== null ? 'article' : 'website';
+        $canonical = $base !== '' ? $base . '/' : '/';
 
         if ($entry !== null) {
             $t = trim((string) ($entry['data']['title'] ?? $entry['slug'] ?? ''));
@@ -271,17 +274,188 @@ final class Render
             $ex = trim((string) ($entry['data']['excerpt'] ?? ''));
             $desc = $ex !== '' ? $ex : self::excerpt($entry['data']['body'] ?? '', 150);
             if ($desc === '') {
-                $desc = (string) ($settings['seo_description'] ?? '');
+                $desc = trim((string) ($settings['seo_description'] ?? ''));
             }
+            $canonical = ($base !== '' ? $base : '') . self::entryPath($entry, $collectionSlug, $urlPattern);
         }
+
+        // 条目级覆盖优先
+        $o = is_array($entrySeo) ? $entrySeo : [];
+        if (!empty($o['seo_title'])) {
+            $title = (string) $o['seo_title'] . ($entry !== null ? ' · ' . $siteTitle : '');
+        }
+        if (!empty($o['seo_description'])) {
+            $desc = (string) $o['seo_description'];
+        }
+        if (!empty($o['canonical'])) {
+            $canonical = (string) $o['canonical'];
+        }
+        $indexable = ($settings['indexable'] ?? '1') !== '0';
+        if (!empty($o['noindex'])) {
+            $indexable = false;
+        }
+        $ogRef = trim((string) ($o['og_image_ref'] ?? '')) ?: trim((string) ($settings['default_og_image'] ?? ''));
+        $ogImage = self::absolute($base, $ogRef);
+        $tw = trim((string) ($settings['twitter_site'] ?? ''));
+        $locale = (string) ($settings['locale'] ?? $site['locale'] ?? 'zh-CN');
+        $jsonld = self::jsonld($site, $entry, $title, $desc, $canonical, $ogImage, $base, $type);
 
         return [
             'title' => $title,
             'description' => $desc,
-            'indexable' => ($settings['indexable'] ?? '1') !== '0',
-            'locale' => (string) ($settings['locale'] ?? $site['locale'] ?? 'zh-CN'),
+            'canonical' => $canonical,
+            'og_title' => $title,
+            'og_description' => $desc,
+            'og_image' => $ogImage,
+            'og_url' => $canonical,
+            'og_type' => $type,
+            'twitter_card' => $ogImage !== '' ? 'summary_large_image' : 'summary',
+            'twitter_site' => $tw,
+            'twitter_title' => $title,
+            'twitter_description' => $desc,
+            'twitter_image' => $ogImage,
+            'indexable' => $indexable,
+            'locale' => $locale,
+            'jsonld' => $jsonld,
             'collection' => $collectionSlug,
         ];
+    }
+
+    /** 站点基础 URL：canonical_base 优先，否则按请求 Host 推导 */
+    public static function baseUrl(array $site, array $settings = []): string
+    {
+        $cb = trim((string) ($settings['canonical_base'] ?? ''));
+        if ($cb !== '') {
+            return rtrim($cb, '/');
+        }
+        $host = trim((string) (Req::header('host') ?? ''));
+        if ($host === '') {
+            return '';
+        }
+        $https = (($_SERVER['HTTPS'] ?? '') !== '' && ($_SERVER['HTTPS'] ?? '') !== 'off')
+            || strtolower((string) ($_SERVER['HTTP_X_FORWARDED_PROTO'] ?? '')) === 'https';
+        return ($https ? 'https' : 'http') . '://' . $host;
+    }
+
+    /** 条目前台路径（按集合 url_pattern 或默认 /p|/post） */
+    public static function entryPath(array $entry, string $collectionSlug, string $urlPattern = ''): string
+    {
+        $slug = rawurlencode((string) ($entry['slug'] ?? ''));
+        if ($urlPattern !== '' && str_contains($urlPattern, '{slug}')) {
+            return str_replace('{slug}', $slug, $urlPattern);
+        }
+        if ($collectionSlug === 'pages') {
+            return '/p/' . $slug;
+        }
+        return '/post/' . $slug;
+    }
+
+    /** 社交图 URL：绝对地址原样，相对/路径拼站点 base */
+    public static function absolute(string $base, string $ref): string
+    {
+        $ref = trim($ref);
+        if ($ref === '') {
+            return '';
+        }
+        if (preg_match('#^https?://#i', $ref)) {
+            return $ref;
+        }
+        if (str_starts_with($ref, '//')) {
+            return 'https:' . $ref;
+        }
+        return ($base !== '' ? $base : '') . '/' . ltrim($ref, '/');
+    }
+
+    /** JSON-LD：Organization + 文章页 Article + BreadcrumbList */
+    public static function jsonld(array $site, ?array $entry, string $title, string $desc, string $canonical, string $image, string $base, string $type): array
+    {
+        $graph = [[
+            '@type' => 'Organization',
+            'name' => (string) $site['name'],
+            'url' => $base !== '' ? $base . '/' : '/',
+        ]];
+        if ($entry !== null && $type === 'article') {
+            $article = [
+                '@type' => 'Article',
+                'headline' => $title,
+                'description' => $desc,
+                'mainEntityOfPage' => $canonical,
+            ];
+            if ($image !== '') {
+                $article['image'] = $image;
+            }
+            if (!empty($entry['published_at'])) {
+                $article['datePublished'] = (string) $entry['published_at'];
+            }
+            if (!empty($entry['updated_at'])) {
+                $article['dateModified'] = (string) $entry['updated_at'];
+            }
+            $graph[] = $article;
+            $graph[] = [
+                '@type' => 'BreadcrumbList',
+                'itemListElement' => [
+                    ['@type' => 'ListItem', 'position' => 1, 'name' => (string) $site['name'], 'item' => $base !== '' ? $base . '/' : '/'],
+                    ['@type' => 'ListItem', 'position' => 2, 'name' => $title, 'item' => $canonical],
+                ],
+            ];
+        }
+        return ['@context' => 'https://schema.org', '@graph' => $graph];
+    }
+
+    /** sitemap.xml：站点已发布条目 + 首页 */
+    public static function sitemap(array $site): string
+    {
+        $sid = (string) $site['id'];
+        $base = self::baseUrl($site, Settings::all($sid));
+        $urls = [($base !== '' ? $base : '') . '/'];
+        $cols = [];
+        foreach (Db::all('SELECT id, slug, url_pattern FROM collections WHERE site_id = ?', [$sid]) as $c) {
+            $cols[(string) $c['id']] = $c;
+        }
+        $rows = Db::all(
+            "SELECT e.slug, e.collection_id, e.updated_at FROM entries e WHERE e.site_id = ? AND e.status = 'published' AND e.deleted_at IS NULL ORDER BY e.updated_at DESC",
+            [$sid]
+        );
+        $out = '<?xml version="1.0" encoding="UTF-8"?>' . "\n" . '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">' . "\n";
+        foreach (array_unique($urls) as $u) {
+            $out .= '  <url><loc>' . htmlspecialchars($u, ENT_XML1) . '</loc></url>' . "\n";
+        }
+        foreach ($rows as $r) {
+            $c = $cols[(string) $r['collection_id']] ?? null;
+            if ($c === null) {
+                continue;
+            }
+            $slug = rawurlencode((string) $r['slug']);
+            $pattern = (string) ($c['url_pattern'] ?? '');
+            if ($pattern !== '' && str_contains($pattern, '{slug}')) {
+                $p = str_replace('{slug}', $slug, $pattern);
+            } else {
+                $p = ((string) $c['slug'] === 'pages') ? '/p/' . $slug : '/post/' . $slug;
+            }
+            $loc = htmlspecialchars(($base !== '' ? $base : '') . $p, ENT_XML1);
+            $lm = !empty($r['updated_at']) ? '<lastmod>' . htmlspecialchars(substr((string) $r['updated_at'], 0, 10), ENT_XML1) . '</lastmod>' : '';
+            $out .= '  <url><loc>' . $loc . '</loc>' . $lm . '</url>' . "\n";
+        }
+        $out .= '</urlset>' . "\n";
+        return $out;
+    }
+
+    /** robots.txt：依 indexable，可索引时含 Sitemap 行 */
+    public static function robots(array $site): string
+    {
+        $s = Settings::all((string) $site['id']);
+        $indexable = ($s['indexable'] ?? '1') !== '0';
+        if (!$indexable) {
+            return "User-agent: *\nDisallow: /\n";
+        }
+        $base = self::baseUrl($site, $s);
+        $extra = trim((string) ($s['robots_extra'] ?? ''));
+        $out = "User-agent: *\nAllow: /\n";
+        if ($extra !== '') {
+            $out .= $extra . "\n";
+        }
+        $out .= 'Sitemap: ' . ($base !== '' ? $base : '') . "/sitemap.xml\n";
+        return $out;
     }
 
     /** 前台主导航：固定入口 + 已发布的独立页面 */

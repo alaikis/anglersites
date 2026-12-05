@@ -1,0 +1,14 @@
+{
+  "change": "seo-enhancement",
+  "phase": "design",
+  "mode": "compact",
+  "canonical_spec": "openspec",
+  "generated_by": "impetus-handoff.sh",
+  "context_hash": "f6d4bc9067a7612d833900d6fbf668bb00ede672f0380642dd4c533e17b2bd86",
+  "files": [
+    { "path": "openspec/changes/seo-enhancement/proposal.md", "sha256": "966859662b4697291afbac138ad2bf8d9c5c9d0bc2fd6781b1e0f1e0de53ad19" },
+    { "path": "openspec/changes/seo-enhancement/design.md", "sha256": "f42dcafb23d6f09f3c09bb7ab3c86b539071ec6400e6a5a61cd95dc6e575e2a5" },
+    { "path": "openspec/changes/seo-enhancement/tasks.md", "sha256": "5b508b1ac11e91ca26f782220962107214cbc3d19042fd127bb6547729e32c6a" },
+    { "path": "openspec/changes/seo-enhancement/specs/seo/spec.md", "sha256": "c7aa8e93d6864072ad12043268530f9d2961fff4eaed92f18f790ede70d43da2" }
+  ]
+}
