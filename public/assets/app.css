@@ -534,3 +534,22 @@ body.side-collapsed .sidebar .nav-group .nav-group-body{display:flex}
 .setup-body b { font-size: 13.5px; }
 .setup-body p { margin: 3px 0 var(--s2); font-size: 12.5px; color: var(--c-muted); }
 .setup-done { font-size: 12px; color: var(--c-success, #16a34a); }
+
+/* 块编辑器三栏 + 右栏属性（admin-editor-overhaul） */
+.blk-editor { display: grid; grid-template-columns: 220px minmax(0, 1fr) 320px; gap: var(--s4); align-items: start; }
+.blk-props { position: sticky; top: 12px; max-height: 80vh; overflow: auto; padding: var(--s3); }
+.blk-props-title { font-weight: 600; margin: var(--s2) 0 var(--s1); font-size: 13px; color: #374151; }
+.blk-props .field { margin-bottom: var(--s2); }
+.blk-props-empty { padding: var(--s3); font-size: 13px; }
+.blk-var-row { display: flex; gap: 8px; align-items: center; padding: 4px 0; border-bottom: 1px solid #e5e7eb; font-size: 13px; }
+.blk-item.is-selected { outline: 2px solid #2563eb; outline-offset: 2px; }
+.blk-item.dragging { opacity: .5; }
+.blk-drag-handle { cursor: grab; }
+@media (max-width: 1100px) {
+  .blk-editor { grid-template-columns: 180px minmax(0, 1fr); }
+  .blk-props { grid-column: 1 / -1; position: static; max-height: none; }
+}
+@media (max-width: 760px) {
+  .blk-editor { grid-template-columns: 1fr; }
+  .blk-props, .blk-picker { grid-column: 1; }
+}
