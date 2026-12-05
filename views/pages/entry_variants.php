@@ -203,40 +203,35 @@ $payloadText = function (array $v): string {
     <button class="btn btn-sm" type="button" id="cond-add" style="margin-top:var(--s2)">再添一行条件</button>
     </div>
 
-    <h3 style="margin:var(--s4) 0 var(--s2)">要换的内容</h3>
-    <div class="sub">只填需要改的字段，留空的那项继续显示原文。</div>
+    <h3 style="margin:var(--s4) 0 var(--s2)">这份版本的内容（快照）</h3>
+    <div class="sub">基于原文预填；改了就保存为该受众看到的版本；勾「继承原文」的字段仍跟随主内容。</div>
     <div class="row" style="gap:var(--s2);flex-wrap:wrap;align-items:flex-start;margin-top:var(--s2)">
       <?php foreach ($fields as $f):
           $fslug = (string) ($f['slug'] ?? '');
           $flabel = (string) (($f['label'] ?? '') !== '' ? $f['label'] : $fslug);
           $ftype = (string) ($f['type'] ?? 'string');
           $cur = $data[$fslug] ?? '';
-          $hint = is_scalar($cur) ? mb_substr((string) $cur, 0, 40) : '';
+          $curS = is_scalar($cur) ? (string) $cur : '';
       ?>
         <label style="flex:1 1 320px">
           <div class="muted" style="font-size:12px"><?= Str::h($flabel) ?>（<?= Str::h($ftype) ?>）</div>
           <?php if (in_array($ftype, ['text', 'portableText', 'json'], true)): ?>
-            <textarea name="payload[<?= Str::h($fslug) ?>]" rows="<?= $ftype === 'json' ? 3 : 4 ?>"
-                      placeholder="原文：<?= Str::h($hint) ?>" style="width:100%"></textarea>
+            <textarea name="payload[<?= Str::h($fslug) ?>]" rows="<?= $ftype === 'json' ? 3 : 4 ?>" style="width:100%"><?= Str::h($curS) ?></textarea>
           <?php elseif ($ftype === 'boolean'): ?>
             <select name="payload[<?= Str::h($fslug) ?>]" style="width:100%">
-              <option value="">不改动</option>
-              <option value="1">是</option>
-              <option value="0">否</option>
+              <option value="1" <?= $curS === '1' ? 'selected' : '' ?>>是</option>
+              <option value="0" <?= $curS === '0' ? 'selected' : '' ?>>否</option>
             </select>
-          <?php elseif ($ftype === 'number'): ?>
-            <input type="text" name="payload[<?= Str::h($fslug) ?>]" placeholder="原文：<?= Str::h($hint) ?>" style="width:100%">
-          <?php elseif ($ftype === 'media'): ?>
-            <input type="text" name="payload[<?= Str::h($fslug) ?>]" placeholder="填媒体库里的资源 id 或地址" style="width:100%">
-          <?php elseif ($ftype === 'reference'): ?>
-            <input type="text" name="payload[<?= Str::h($fslug) ?>]" placeholder="填被引用内容的 id 或路径" style="width:100%">
           <?php else: ?>
-            <input type="text" name="payload[<?= Str::h($fslug) ?>]" placeholder="原文：<?= Str::h($hint) ?>" style="width:100%">
+            <input type="text" name="payload[<?= Str::h($fslug) ?>]" value="<?= Str::h($curS) ?>" style="width:100%">
           <?php endif; ?>
+          <label class="checkbox" style="margin-top:4px;font-size:12px">
+            <input type="checkbox" name="inherit[<?= Str::h($fslug) ?>]" value="1"> 继承原文（跟随主内容）
+          </label>
         </label>
       <?php endforeach; ?>
       <?php if (!$fields): ?>
-        <div class="empty">这个集合没声明字段，分身只能改不了内容。先去内容模型里加字段。</div>
+        <div class="empty">这个集合没声明字段，分身改不了内容。先去内容模型里加字段。</div>
       <?php endif; ?>
     </div>
 

@@ -612,6 +612,28 @@ final class Blocks
         if (!is_array($payload) || $payload === []) {
             return $block;
         }
+        if (($payload['__mode'] ?? '') === 'snapshot' && is_array($payload['block'] ?? null)) {
+            $snap = (array) $payload['block'];
+            $stype = (string) ($snap['type'] ?? $block['type']);
+            $sdef = self::def($stype);
+            if ($sdef !== null) {
+                $orig = is_array($block['data'] ?? null) ? $block['data'] : [];
+                $sdata = is_array($snap['data'] ?? null) ? $snap['data'] : [];
+                $inherit = is_array($payload['inherit'] ?? null) ? $payload['inherit'] : [];
+                foreach ($inherit as $k) {
+                    if (is_string($k) && $k !== '' && array_key_exists($k, $orig)) {
+                        $sdata[$k] = $orig[$k];
+                    }
+                }
+                return [
+                    'id' => $block['id'],
+                    'type' => $stype,
+                    'data' => self::cleanFields($sdef['fields'], $sdata),
+                    'style' => is_array($snap['style'] ?? null) ? $snap['style'] : (is_array($block['style'] ?? null) ? $block['style'] : []),
+                    '_variant' => (string) ($variant['name'] ?? ''),
+                ];
+            }
+        }
         $type = (string) ($payload['type'] ?? $block['type']);
         $def = self::def($type);
         if ($def === null) {

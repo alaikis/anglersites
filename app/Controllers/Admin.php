@@ -1985,6 +1985,26 @@ final class Admin
                 }
             }
 
+            $__snapData = [];
+            if (is_array($in['payload'] ?? null)) {
+                foreach ((array) ((Collections::get($sid, $collectionId)['fields']) ?? []) as $__f) {
+                    $__s = (string) ($__f['slug'] ?? '');
+                    if ($__s !== '') {
+                        $__snapData[$__s] = $in['payload'][$__s] ?? '';
+                    }
+                }
+            }
+            $__inherit = [];
+            if (is_array($in['inherit'] ?? null)) {
+                foreach ($in['inherit'] as $__k => $__v) {
+                    if (!empty($__v)) {
+                        $__inherit[] = (string) $__k;
+                    }
+                }
+            }
+            if ($__snapData !== []) {
+                $payload = ['__mode' => 'snapshot', 'data' => $__snapData, 'inherit' => array_values(array_unique($__inherit))];
+            }
             Variants::create($sid, [
                 'entry_id' => $entryId,
                 'collection_id' => $collectionId,
