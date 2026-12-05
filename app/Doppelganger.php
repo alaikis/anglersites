@@ -223,7 +223,7 @@ final class Doppelganger
             return;
         }
         Db::insert('doppel_sticky', [
-            'id' => Str::ulid(),
+            'id' => Str::shortuuid(),
             'site_id' => $siteId,
             'slot_id' => $slotId,
             'sticky_key' => $key,

@@ -229,7 +229,7 @@ final class AiProviders
         if ($key === '') {
             throw new HttpError('第一次保存要填 API Key', 422);
         }
-        $newId = Str::ulid();
+        $newId = Str::shortuuid();
         Db::q(
             'INSERT INTO ai_providers(id, site_id, name, base_url, model, api_key_enc, timeout, json_mode, status, created_at, updated_at)
              VALUES(?,?,?,?,?,?,?,?,?,?,?)',
@@ -321,7 +321,7 @@ final class AiAgents
                 'INSERT INTO ai_agents(id, site_id, slug, name, system_prompt, temperature, max_tokens, tools_json, output_schema_json, status, created_at, updated_at)
                  VALUES(?,?,?,?,?,?,?,?,?,?,?,?)',
                 [
-                    Str::ulid(), $siteId, $slug, (string) $d['name'], (string) $d['system_prompt'],
+                    Str::shortuuid(), $siteId, $slug, (string) $d['name'], (string) $d['system_prompt'],
                     (float) $d['temperature'], (int) $d['max_tokens'],
                     json_encode(self::DEFAULT_TOOLS[$slug] ?? ['site_context'], JSON_UNESCAPED_UNICODE),
                     (string) $d['output_schema_json'], 'active', Str::now(), Str::now(),
@@ -397,7 +397,7 @@ final class AiAgents
             );
             return $id;
         }
-        $newId = Str::ulid();
+        $newId = Str::shortuuid();
         Db::q(
             'INSERT INTO ai_agents(id, site_id, slug, name, system_prompt, temperature, max_tokens, tools_json, output_schema_json, status, created_at, updated_at)
              VALUES(?,?,?,?,?,?,?,?,?,?,?,?)',
@@ -574,7 +574,7 @@ final class AiRuns
 {
     public static function start(array $row): string
     {
-        $id = Str::ulid();
+        $id = Str::shortuuid();
         Db::q(
             'INSERT INTO ai_runs(id, site_id, agent_id, agent_slug, entry_id, media_id, user_id, action, status, input_json, target_ref, created_at)
              VALUES(?,?,?,?,?,?,?,?,?,?,?,?)',
@@ -603,7 +603,7 @@ final class AiRuns
             'INSERT INTO ai_steps(id, run_id, seq, kind, tool_name, args_json, result_json, note, tokens, cost_ms, created_at)
              VALUES(?,?,?,?,?,?,?,?,?,?,?)',
             [
-                $seq > 0 ? Str::ulid() : Str::ulid(),
+                $seq > 0 ? Str::shortuuid() : Str::shortuuid(),
                 $runId,
                 $seq,
                 (string) ($s['kind'] ?? 'llm'),

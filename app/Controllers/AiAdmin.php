@@ -521,7 +521,7 @@ trait AiAdminTrait
             'INSERT INTO ai_materials(id, site_id, media_id, title, kind, chars, summary, outline_json, text_path, status, error, created_at, updated_at)
              VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)',
             [
-                Str::ulid(), $sid, (string) $media['id'], (string) ($media['filename'] ?? ''), $parsed['kind'],
+                Str::shortuuid(), $sid, (string) $media['id'], (string) ($media['filename'] ?? ''), $parsed['kind'],
                 mb_strlen($parsed['text']), $summary, json_encode($points, JSON_UNESCAPED_UNICODE), $txtPath, 'ready', '', $now, $now,
             ]
         );

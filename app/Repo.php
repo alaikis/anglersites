@@ -16,7 +16,7 @@ final class Sites
         while (Db::one('SELECT id FROM sites WHERE slug = ? AND deleted_at IS NULL', [$slug])) {
             $slug = $base . '-' . (++$i);
         }
-        $id = Str::ulid();
+        $id = Str::shortuuid();
         Db::insert('sites', [
             'id' => $id,
             'owner_id' => $ownerId,
@@ -109,7 +109,7 @@ final class Collections
         if (Db::one('SELECT id FROM collections WHERE site_id = ? AND slug = ?', [$siteId, $slug])) {
             throw new HttpError('集合 ' . $slug . ' 已存在', 409, 'COLLECTION_EXISTS');
         }
-        $id = Str::ulid();
+        $id = Str::shortuuid();
         Db::insert('collections', [
             'id' => $id,
             'site_id' => $siteId,
@@ -131,7 +131,7 @@ final class Collections
     public static function addField(string $collectionId, array $f, int $sort = 0): void
     {
         Db::insert('fields', [
-            'id' => Str::ulid(),
+            'id' => Str::shortuuid(),
             'collection_id' => $collectionId,
             'slug' => $f['slug'],
             'label' => $f['label'] ?? $f['slug'],
@@ -225,7 +225,7 @@ final class Collections
                 Db::update('fields', $payload, 'id = :id', ['id' => $existing[$slug]['id']]);
             } else {
                 Db::insert('fields', array_merge([
-                    'id' => Str::ulid(),
+                    'id' => Str::shortuuid(),
                     'collection_id' => $c['id'],
                     'slug' => $slug,
                     'options_json' => json_encode(new stdClass()),
@@ -320,7 +320,7 @@ final class Entries
         $slug = self::uniqueSlug($siteId, $collection['id'], $slug);
         $data['slug'] = $slug;
         $judged = self::validate($collection, $data);
-        $id = Str::ulid();
+        $id = Str::shortuuid();
         $now = Str::now();
         if ($status === 'published') {
             $judged['published_at'] = $judged['published_at'] ?? $now;
@@ -553,7 +553,7 @@ final class Entries
     private static function revision(string $entryId, int $rev, array $data, string $status): void
     {
         Db::insert('entry_revisions', [
-            'id' => Str::ulid(),
+            'id' => Str::shortuuid(),
             'entry_id' => $entryId,
             'rev' => $rev,
             'data_json' => json_encode($data, JSON_UNESCAPED_UNICODE),
@@ -581,7 +581,7 @@ final class Domains
         if (Db::one('SELECT id FROM domains WHERE hostname = ?', [$host])) {
             throw new HttpError('该域名已被其它站点绑定', 409, 'DOMAIN_TAKEN');
         }
-        $id = Str::ulid();
+        $id = Str::shortuuid();
         Db::insert('domains', [
             'id' => $id,
             'site_id' => $siteId,
@@ -651,7 +651,7 @@ final class Settings
         Db::q(
             'INSERT INTO settings(id, site_id, key, value_json, updated_at) VALUES(?,?,?,?,?)
              ON CONFLICT(site_id, key) DO UPDATE SET value_json = excluded.value_json, updated_at = excluded.updated_at',
-            [Str::ulid(), $siteId, $key, json_encode($value, JSON_UNESCAPED_UNICODE), Str::now()]
+            [Str::shortuuid(), $siteId, $key, json_encode($value, JSON_UNESCAPED_UNICODE), Str::now()]
         );
     }
 }

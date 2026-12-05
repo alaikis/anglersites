@@ -78,7 +78,7 @@ final class Auth
     {
         $token = Str::rand(32);
         Db::insert('sessions', [
-            'id' => Str::ulid(),
+            'id' => Str::shortuuid(),
             'user_id' => $userId,
             'token_hash' => hash('sha256', $token),
             'expires_at' => gmdate('Y-m-d\TH:i:s\Z', time() + 86400 * 14),
@@ -146,7 +146,7 @@ final class Auth
         }
 
         return Db::tx(function () use ($email, $password, $siteName) {
-            $userId = Str::ulid();
+            $userId = Str::shortuuid();
             Db::insert('users', [
                 'id' => $userId,
                 'email' => $email,
@@ -188,7 +188,7 @@ final class Auth
         Membership::assert($userId, $siteId);
         $raw = 'ac_pat_' . Str::rand(24);
         Db::insert('api_tokens', [
-            'id' => Str::ulid(),
+            'id' => Str::shortuuid(),
             'user_id' => $userId,
             'site_id' => $siteId,
             'name' => $name,

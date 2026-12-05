@@ -311,7 +311,7 @@ final class GeoRules
         if ($country !== '*' && !preg_match('/^[A-Z]{2}$/', $country)) {
             throw new ComplianceException('国家代码必须是两位 ISO 代码，或 * 表示任意');
         }
-        $id = Str::ulid();
+        $id = Str::shortuuid();
         Db::insert('geo_rules', [
             'id' => $id,
             'site_id' => $siteId,
@@ -706,7 +706,7 @@ final class ComplianceLog
         try {
             $geo = $d['geo'] ?? [];
             Db::insert('compliance_log', [
-                'id' => Str::ulid(),
+                'id' => Str::shortuuid(),
                 'month' => substr(Str::now(), 0, 7),
                 'site_id' => (string) ($site['id'] ?? ''),
                 'entry_id' => ($entryId === '' ? null : $entryId),

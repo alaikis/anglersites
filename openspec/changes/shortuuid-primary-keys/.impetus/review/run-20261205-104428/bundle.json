@@ -1,0 +1,12 @@
+{
+  "change": "shortuuid-primary-keys",
+  "language": "php",
+  "files": [
+    "app/Support.php",
+    "bin/remap-ids.php",
+    "15 x app/*.php",
+    "tests/shortuuid_test.php",
+    "tests/shortuuid_migrate_test.php"
+  ],
+  "note": "PHP 项目，人工评审。"
+}

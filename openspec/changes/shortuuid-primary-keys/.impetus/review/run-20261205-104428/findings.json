@@ -1,0 +1,26 @@
+{
+  "gate": "PASS",
+  "profile": "standard",
+  "change": "shortuuid-primary-keys",
+  "base": "da4a77b48012c76d2be6b6b8ccc5300432f473e9",
+  "language": "php",
+  "summary": "PHP 项目，默认规则集无 Java 文件；按安全/可维护性/测试人工评审。生成器 base57 正确、迁移单事务+校验+备份+幂等；回归全绿。无 high/critical。",
+  "issues": [
+    {
+      "id": "note-1",
+      "severity": "low",
+      "rule": "data",
+      "finding": "开发库存在 621 处历史孤儿引用（fields.collection_id/entry_revisions.entry_id），因库无外键约束、删除未级联。",
+      "recommendation": "与本次迁移无关；如需要可另立数据清理任务。非阻塞。",
+      "blocking": false
+    },
+    {
+      "id": "perf-1",
+      "severity": "low",
+      "rule": "performance",
+      "finding": "迁移对所有表所有 TEXT 列做一次 UPDATE（500+ 次），仅一次性执行。",
+      "recommendation": "一次性迁移，可接受。非阻塞。",
+      "blocking": false
+    }
+  ]
+}
