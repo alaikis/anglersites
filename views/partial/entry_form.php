@@ -31,6 +31,7 @@ $inlineMeta = $inline_meta ?? $partial;
   </div>
 
   <div class="hint" style="margin-bottom:var(--s2)">带 <span style="color:var(--c-danger)">*</span> 的为必填；其余可按需补充。</div>
+  <?php $__optOpen = false; ?>
   <?php foreach ($collection['fields'] as $f): ?>
     <?php
       $name = 'f_' . $f['slug'];
@@ -38,6 +39,9 @@ $inlineMeta = $inline_meta ?? $partial;
       $opts = json_decode((string) $f['options_json'], true) ?: [];
       $req = (int) $f['required'] === 1;
     ?>
+    <?php if (!$req && !$__optOpen): $__optOpen = true; ?>
+      <details class="card" style="margin:var(--s3) 0"><summary class="card-head" style="cursor:pointer;list-style:none"><h2 style="margin:0;font-size:14px">更多字段（可选，可后补）</h2></summary><div class="card-pad">
+    <?php endif; ?>
     <div class="field">
       <label for="<?= Str::h($name) ?>">
         <?= Str::h($f['label']) ?>
@@ -72,6 +76,7 @@ $inlineMeta = $inline_meta ?? $partial;
       <?php endif; ?>
     </div>
   <?php endforeach; ?>
+  <?php if ($__optOpen): ?></div></details><?php endif; ?>
 
   <div class="field">
     <label class="checkbox"><input type="checkbox" name="publish_now" value="1"> 保存后立即发布</label>

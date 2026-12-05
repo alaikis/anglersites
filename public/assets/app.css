@@ -585,3 +585,9 @@ body.blk-immersive .main { padding: 0; }
 .blk-site-head .brand-mark { display: inline-flex; width: 26px; height: 26px; align-items: center; justify-content: center; border-radius: 6px; background: #2f6fed; color: #fff; }
 .blk-site-foot { padding: 24px; border-top: 1px solid #e5e7eb; color: #6b7280; font-size: 13px; text-align: center; }
 .blk-immersive .blk-props .blk-props-title { margin-top: 14px; }
+
+/* 内容新增/编辑页：主操作吸附 + 可选字段折叠 */
+.entry-edit .save-bar { position: sticky; bottom: 0; z-index: 6; background: var(--c-surface); border-top: 1px solid var(--c-border); }
+.entry-edit details.card > summary.card-head { display: flex; align-items: center; justify-content: space-between; cursor: pointer; list-style: none; }
+.entry-edit details.card > summary.card-head::-webkit-details-marker,
+details.card > summary::-webkit-details-marker { display: none; }

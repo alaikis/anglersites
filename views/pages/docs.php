@@ -595,17 +595,17 @@ S3_SECRET_KEY=你的SecretAccessKey</code></pre>
       <h3>10.2 三个通用参数</h3>
       <table>
         <tr><th style="width:26%">参数</th><th>作用</th></tr>
-        <tr><td class="mono">variant=名字</td><td>给这个标签挂一个分身。命中条件时用分身里的属性、文字或整段 HTML 覆盖原结果；不命中就原样输出。<b>一个标签只能挂一个分身</b>，多个同时命中时按优先级取最高的一条。</td></tr>
+        <tr><td class="mono">variant=名字</td><td>给这个标签挂一个版本。命中条件时用版本里的属性、文字或整段 HTML 覆盖原结果；不命中就原样输出。<b>一个标签只能挂一个版本</b>，多个同时命中时按优先级取最高的一条。</td></tr>
         <tr><td class="mono">when="表达式"</td><td>条件成立才输出，不成立就整段消失（连外层包裹标签一起不输出）。表达式如 <code>device=mobile</code>、<code>language in es-es,en</code>。</td></tr>
         <tr><td class="mono">as="h2"</td><td>给纯文本结果包一层标签，省得手写 &lt;h2&gt;。目前支持 h1/h2/h3/p/span/div。</td></tr>
       </table>
-      <div class="doc-note">例子：<code>&lt;h1&gt;[[field:title variant=hero-title when="device=mobile"]]&lt;/h1&gt;</code>，手机端访客看到的是龙抬头分身的标题，桌面端还是原标题。</div>
+      <div class="doc-note">例子：<code>&lt;h1&gt;[[field:title variant=hero-title when="device=mobile"]]&lt;/h1&gt;</code>，手机端访客看到的是龙抬头版本的标题，桌面端还是原标题。</div>
 
       <h3>10.3 在后台怎么配</h3>
       <ul>
         <li>模板编辑页下方「页面骨架（模板源）」写 HTML，上面一排按钮点一下就把标签插到光标处，右侧预览会跟着刷新。</li>
-        <li>走「模板 → 标签分身」页给 <code>variant=名字</code> 挂条件：左边选字段和操作符，右边填值；下面再填要覆盖的属性和文字。模板骨架里已经写过的 <code>variant=</code> 名字会自动出现在输入框的待选清单里。</li>
-        <li>分身页面不绑任何条目，改一次全站生效。暂停（而不是删除）可以立刻验证「下线后是否回到原样」。</li>
+        <li>走「模板 → 标签版本」页给 <code>variant=名字</code> 挂条件：左边选字段和操作符，右边填值；下面再填要覆盖的属性和文字。模板骨架里已经写过的 <code>variant=</code> 名字会自动出现在输入框的待选清单里。</li>
+        <li>版本页面不绑任何条目，改一次全站生效。暂停（而不是删除）可以立刻验证「下线后是否回到原样」。</li>
       </ul>
 
       <h3>10.4 边界与安全</h3>
@@ -613,9 +613,9 @@ S3_SECRET_KEY=你的SecretAccessKey</code></pre>
         <b>骨架是源码但会被净化。</b>保存时走 <code>Render::sanitizeHtml()</code>：<code>&lt;script&gt;</code>、<code>&lt;iframe&gt;</code>、<code>on*</code> 事件属性、<code>javascript:</code> 链接一律丢弃；图片地址只允许站内 <code>/media/{id}</code> 和 <code>https://</code>。所以不要指望在骨架里写 JS 交互逻辑。
       </div>
       <ul>
-        <li><b>机器判定字段不能做分流条件。</b><code>is_bot</code>、<code>risk_score</code>、指纹这类字段只能用于统计、剔除和排查，写进 <code>when</code> 或分身条件会被直接拒绝，标签不输出。</li>
+        <li><b>机器判定字段不能做分流条件。</b><code>is_bot</code>、<code>risk_score</code>、指纹这类字段只能用于统计、剔除和排查，写进 <code>when</code> 或版本条件会被直接拒绝，标签不输出。</li>
         <li><b>未识别的标签原样保留</b>，不会让页面 500；引用不存在的资源输出空串。</li>
-        <li><b>分身文字的覆盖对象是原输出</b>：原来没输出内容的标签，改用「整段 HTML」覆盖才有效果。</li>
+        <li><b>版本文字的覆盖对象是原输出</b>：原来没输出内容的标签，改用「整段 HTML」覆盖才有效果。</li>
         <li>骨架上限 200KB，超出部分截断保存。</li>
       </ul>
     </section>
@@ -635,12 +635,12 @@ S3_SECRET_KEY=你的SecretAccessKey</code></pre>
         <?php endforeach; ?>
       </table>
 
-      <h3>11.2 每个组件都能挂分身</h3>
+      <h3>11.2 每个组件都能挂版本</h3>
       <ul>
-        <li>每个块存下来时带一把钥匙（<code>blk_</code> 开头的编号），块编辑器下方的「组件分身」就用这把钥匙挂条件。</li>
-        <li>命中条件时，用分身里填的字段覆盖这个块；<b>也可以把 type 改成别的组件</b>，比如桌面端是横幅、手机端换成纯文字段落。</li>
-        <li>条件和条目分身共用一套字段与操作符；<b>机器判定字段（<code>is_bot</code>、<code>risk_score</code>）一律不能当条件</b>，填了会被丢弃。</li>
-        <li>暂停分身立刻回到原块，删除分身不影响原块本身。</li>
+        <li>每个块存下来时带一把钥匙（<code>blk_</code> 开头的编号），块编辑器下方的「组件版本」就用这把钥匙挂条件。</li>
+        <li>命中条件时，用版本里填的字段覆盖这个块；<b>也可以把 type 改成别的组件</b>，比如桌面端是横幅、手机端换成纯文字段落。</li>
+        <li>条件和条目版本共用一套字段与操作符；<b>机器判定字段（<code>is_bot</code>、<code>risk_score</code>）一律不能当条件</b>，填了会被丢弃。</li>
+        <li>暂停版本立刻回到原块，删除版本不影响原块本身。</li>
       </ul>
 
       <h3>11.3 边界</h3>

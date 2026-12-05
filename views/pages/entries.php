@@ -9,7 +9,7 @@ $colSlug = (string) ($collection['slug'] ?? '');
 $items = (array) ($list['items'] ?? []);
 $total = (int) ($list['total'] ?? 0);
 
-// 每条内容挂了几个分身 —— 列表里直接看出来，不用点进去数
+// 每条内容挂了几个版本 —— 列表里直接看出来，不用点进去数
 $variantCount = [];
 foreach ($variants as $v) {
     if (!empty($v['deleted_at'])) {
@@ -30,8 +30,8 @@ foreach ($variants as $v) {
     </div>
   </div>
   <div class="row" style="gap:var(--s2);flex-wrap:wrap">
-    <a class="btn btn-sm" href="<?= Str::h($base) ?>/souls">灵魂条件组<?= $souls ? '（' . count($souls) . '）' : '' ?></a>
-    <a class="btn btn-sm" href="<?= Str::h($base) ?>/responses">影分身池</a>
+    <a class="btn btn-sm" href="<?= Str::h($base) ?>/souls">受众条件组<?= $souls ? '（' . count($souls) . '）' : '' ?></a>
+    <a class="btn btn-sm" href="<?= Str::h($base) ?>/responses">响应池</a>
     <a class="btn" href="<?= Str::h($base) ?>/entries/new?collection=<?= Str::h($colSlug) ?>&amp;partial=1"
        data-drawer="<?= Str::h($base) ?>/entries/new?collection=<?= Str::h($colSlug) ?>&amp;partial=1"
        data-title="快速新建">快速新建</a>
@@ -62,7 +62,7 @@ foreach ($variants as $v) {
         <tr>
           <th style="text-align:left">内容</th>
           <th style="text-align:left">状态</th>
-          <th style="text-align:left">分身</th>
+          <th style="text-align:left">版本</th>
           <th style="text-align:left">更新</th>
           <th style="text-align:right">操作</th>
         </tr>
@@ -92,7 +92,7 @@ foreach ($variants as $v) {
             <?php if ($pending): ?><span class="badge badge-warn">有未发布改动</span><?php endif; ?>
           </td>
           <td>
-            <a class="btn btn-sm" href="<?= Str::h($base) ?>/entries/<?= Str::h($eid) ?>/variants"><?= $vc > 0 ? '分身 ' . $vc : '配分身' ?></a>
+            <a class="btn btn-sm" href="<?= Str::h($base) ?>/entries/<?= Str::h($eid) ?>/variants"><?= $vc > 0 ? '版本 ' . $vc : '配版本' ?></a>
           </td>
           <td class="muted mono" style="font-size:12px"><?= Str::h((string) ($e['updated_at'] ?? '')) ?></td>
           <td style="text-align:right">
@@ -139,8 +139,8 @@ foreach ($variants as $v) {
 
 <div class="card" style="margin-top:var(--s3)">
   <div class="sub">
-    分身、灵魂这些配置不放在这一页了，免得列表被撑乱：点每条内容右边的「分身」进入它自己的分身页；
-    多个内容共用的条件组合在 <a href="<?= Str::h($base) ?>/souls">灵魂条件组</a>；跨条目的粘性分身池在
-    <a href="<?= Str::h($base) ?>/responses">影分身池</a>。
+    版本、受众这些配置不放在这一页了，免得列表被撑乱：点每条内容右边的「版本」进入它自己的版本页；
+    多个内容共用的条件组合在 <a href="<?= Str::h($base) ?>/souls">受众条件组</a>；跨条目的粘性版本池在
+    <a href="<?= Str::h($base) ?>/responses">响应池</a>。
   </div>
 </div>

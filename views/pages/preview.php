@@ -16,10 +16,10 @@ foreach (['country' => '国家', 'region' => '省/州', 'city' => '城市'] as $
     }
 }
 $groups = [
-    'souls' => '灵魂（访客人格）',
-    'entry' => '整页分身',
-    'block' => '块级分身',
-    'tag' => '模板标签分身',
+    'souls' => '受众（访客人格）',
+    'entry' => '整页版本',
+    'block' => '块级版本',
+    'tag' => '模板标签版本',
     'field' => '字段变体',
 ];
 $renderItems = static function (array $items): void {

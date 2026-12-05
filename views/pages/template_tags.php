@@ -55,7 +55,7 @@ $payloadText = function (array $v): string {
 <div class="card">
   <div class="row" style="justify-content:space-between;align-items:flex-start;flex-wrap:wrap;gap:var(--s2)">
     <div>
-      <h2 style="margin:0">标签分身</h2>
+      <h2 style="margin:0">标签版本</h2>
       <div class="sub">
         给模板里的某个标签挂条件分流：标签上写 <code>variant=名字</code>，同一个位置，西语访客看西语，手机端看移动版。
         这里不挂在任何一条内容上，改一次全站生效。
@@ -63,20 +63,20 @@ $payloadText = function (array $v): string {
     </div>
     <div class="row" style="gap:var(--s2)">
       <a class="btn btn-sm" href="<?= Str::h($base) ?>/templates">模板列表</a>
-      <a class="btn btn-sm" href="<?= Str::h($base) ?>/souls">灵魂条件组</a>
+      <a class="btn btn-sm" href="<?= Str::h($base) ?>/souls">受众条件组</a>
     </div>
   </div>
 </div>
 
 <div class="card" style="margin-top:var(--s3)">
-  <h2 style="margin:0 0 var(--s2)">已有标签分身（<?= count($variants) ?>）</h2>
+  <h2 style="margin:0 0 var(--s2)">已有标签版本（<?= count($variants) ?>）</h2>
   <?php if (empty($variants)): ?>
     <div class="sub">还没有。下面填一张表就能加一个。</div>
   <?php else: ?>
     <table class="table">
       <thead>
       <tr>
-        <th>分身名</th>
+        <th>版本名</th>
         <th>作用标签</th>
         <th>命中条件</th>
         <th>替换内容</th>
@@ -111,7 +111,7 @@ $payloadText = function (array $v): string {
                 <button class="btn btn-sm" type="submit"><?= $active ? '暂停' : '启用' ?></button>
               </form>
               <form method="post" action="<?= Str::h($base) ?>/templates/tags/<?= Str::h($vid) ?>/delete"
-                    onsubmit="return confirm('删除这个标签分身？删掉模板里的标签就只剩原样输出了。')">
+                    onsubmit="return confirm('删除这个标签版本？删掉模板里的标签就只剩原样输出了。')">
                 <input type="hidden" name="_csrf" value="<?= Str::h(Auth::csrf()) ?>">
                 <input type="hidden" name="back" value="<?= Str::h($back) ?>">
                 <button class="btn btn-sm" type="submit">删除</button>
@@ -126,7 +126,7 @@ $payloadText = function (array $v): string {
 </div>
 
 <div class="card" style="margin-top:var(--s3)">
-  <h2 style="margin:0 0 var(--s2)">新建标签分身</h2>
+  <h2 style="margin:0 0 var(--s2)">新建标签版本</h2>
   <div class="sub">
     先说是改哪个标签，再填什么条件下命中、命中了换成什么。留空的项表示这一项继续用原样。
   </div>
@@ -146,7 +146,7 @@ $payloadText = function (array $v): string {
         </datalist>
       </label>
       <label style="flex:1 1 220px">
-        <div class="muted" style="font-size:12px">分身名（自己认得出就行）</div>
+        <div class="muted" style="font-size:12px">版本名（自己认得出就行）</div>
         <input type="text" name="name" required placeholder="例：西语移动端首屏" style="width:100%">
       </label>
       <label style="flex:0 0 120px">
@@ -208,7 +208,7 @@ $payloadText = function (array $v): string {
     </label>
 
     <div class="row" style="margin-top:var(--s3)">
-      <button class="btn btn-primary" type="submit">创建标签分身</button>
+      <button class="btn btn-primary" type="submit">创建标签版本</button>
       <span class="muted" style="font-size:12px">脚本、iframe、on* 事件属性都会被过滤掉。</span>
     </div>
   </form>
