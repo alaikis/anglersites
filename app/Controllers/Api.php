@@ -33,6 +33,95 @@ final class Api
         Res::json($data, $status);
     }
 
+    /* ---------------- 报告 / 文档（reports） ---------------- */
+
+    public static function reportCreate(array $args): void
+    {
+        $c = self::auth('reports:write');
+        $sid = (string) $c['site_id'];
+        $b = Req::body();
+        $title = trim((string) ($b['title'] ?? ''));
+        $content = (string) ($b['content'] ?? ($b['content_md'] ?? ''));
+        if (trim($content) === '' && isset($_FILES['file']['tmp_name']) && is_uploaded_file((string) $_FILES['file']['tmp_name'])) {
+            $content = (string) file_get_contents((string) $_FILES['file']['tmp_name']);
+        }
+        if (trim($content) === '') {
+            throw new HttpError('缺少内容（content 或 file）', 422, 'VALIDATION');
+        }
+        if (strlen($content) > 2 * 1024 * 1024) {
+            throw new HttpError('内容超大（>2MB）', 422, 'TOO_LARGE');
+        }
+        $slug = Str::slug(trim((string) ($b['slug'] ?? '')) !== '' ? (string) $b['slug'] : ($title !== '' ? $title : ('report-' . date('Ymd-His'))));
+        if ($slug === '') {
+            $slug = 'report-' . date('Ymd-His');
+        }
+        $now = Str::now();
+        $sha = hash('sha256', $content);
+        $size = strlen($content);
+        $row = Db::one('SELECT id FROM reports WHERE site_id = ? AND slug = ?', [$sid, $slug]);
+        if ($row) {
+            $id = (string) $row['id'];
+            Db::update('reports', [
+                'title' => $title !== '' ? $title : $slug,
+                'content_md' => $content, 'size' => $size, 'sha256' => $sha, 'updated_at' => $now,
+            ], 'id = :id', ['id' => $id]);
+            $status = 200;
+        } else {
+            $id = Str::shortuuid();
+            Db::insert('reports', [
+                'id' => $id, 'site_id' => $sid, 'title' => $title !== '' ? $title : $slug,
+                'slug' => $slug, 'content_md' => $content, 'size' => $size, 'sha256' => $sha,
+                'created_at' => $now, 'updated_at' => $now,
+            ]);
+            $status = 201;
+        }
+        Audit::log('report.save', $sid, 'report', $id, ['slug' => $slug, 'size' => $size]);
+        self::json(['ok' => true, 'report' => [
+            'id' => $id, 'slug' => $slug, 'title' => $title !== '' ? $title : $slug,
+            'size' => $size, 'sha256' => $sha,
+        ]], $status);
+    }
+
+    public static function reportsList(array $args): void
+    {
+        $c = self::auth('reports:read');
+        $sid = (string) $c['site_id'];
+        $limit = (int) (Req::query('limit') ?? 20);
+        $offset = (int) (Req::query('offset') ?? 0);
+        $limit = max(1, min(100, $limit));
+        $offset = max(0, $offset);
+        $total = (int) Db::val('SELECT COUNT(*) FROM reports WHERE site_id = ?', [$sid]);
+        $rows = Db::all(
+            'SELECT id,slug,title,size,created_at,updated_at FROM reports WHERE site_id = ? ORDER BY created_at DESC LIMIT ? OFFSET ?',
+            [$sid, $limit, $offset]
+        );
+        self::json(['total' => $total, 'items' => $rows]);
+    }
+
+    public static function reportGet(array $args): void
+    {
+        $c = self::auth('reports:read');
+        $slug = (string) ($args['slug'] ?? '');
+        $r = Db::one('SELECT * FROM reports WHERE site_id = ? AND slug = ?', [$c['site_id'], $slug]);
+        if (!$r) {
+            throw new HttpError('报告不存在', 404, 'NOT_FOUND');
+        }
+        if ((string) (Req::query('format') ?? '') === 'json') {
+            self::json(['report' => [
+                'id' => $r['id'], 'slug' => $r['slug'], 'title' => $r['title'],
+                'content' => $r['content_md'], 'size' => (int) $r['size'],
+                'created_at' => $r['created_at'], 'updated_at' => $r['updated_at'],
+            ]]);
+        }
+        Res::securityHeaders();
+        Res::header('Content-Type', 'text/markdown; charset=utf-8');
+        if ((string) (Req::query('download') ?? '') === '1') {
+            Res::header('Content-Disposition', 'attachment; filename="' . preg_replace('/[^A-Za-z0-9._-]/', '_', (string) $r['slug']) . '.md"');
+        }
+        echo (string) $r['content_md'];
+        exit;
+    }
+
     /* ---------------- 站点/身份 ---------------- */
 
     public static function whoami(array $args): void
