@@ -1,0 +1,17 @@
+{
+  "gate": "PASS",
+  "profile": "standard",
+  "change": "seo-enhancement",
+  "language": "php",
+  "summary": "PHP 人工评审。设置修复+扩展、head 完整 OG/twitter/JSON-LD、sitemap/robots、条目 seo_json 覆盖。seo_test 28/28，回归全绿。无 high/critical。",
+  "issues": [
+    {
+      "id": "ux-1",
+      "severity": "low",
+      "rule": "ux",
+      "finding": "og_image 为文本 URL/路径输入，未做媒体下拉选择器。",
+      "recommendation": "可后续接入媒体选择器。非阻塞。",
+      "blocking": false
+    }
+  ]
+}

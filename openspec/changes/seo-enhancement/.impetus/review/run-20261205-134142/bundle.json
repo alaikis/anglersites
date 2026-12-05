@@ -1,0 +1,16 @@
+{
+  "change": "seo-enhancement",
+  "language": "php",
+  "files": [
+    "Render.php",
+    "Admin.php",
+    "PublicSite.php",
+    "Repo.php",
+    "site.php",
+    "settings.php",
+    "entry_form.php",
+    "migrations/016_entry_seo.sql",
+    "tests/seo_test.php"
+  ],
+  "note": "PHP 人工评审"
+}

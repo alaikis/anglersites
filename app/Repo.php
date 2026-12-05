@@ -314,7 +314,7 @@ final class Home
 final class Entries
 {
     /** 草稿与线上双版本：data_json=线上，draft_json=未上线改动 */
-    public static function create(string $siteId, array $collection, array $data, string $status = 'draft'): array
+    public static function create(string $siteId, array $collection, array $data, string $status = 'draft', array $seo = []): array
     {
         $slug = (string) ($data['slug'] ?? Str::slug((string) ($data['title'] ?? 'entry')));
         $slug = self::uniqueSlug($siteId, $collection['id'], $slug);
@@ -334,6 +334,7 @@ final class Entries
             'status' => $status,
             'data_json' => json_encode($status === 'published' ? $judged : []),
             'draft_json' => json_encode($judged),
+            'seo_json' => $seo === [] ? null : json_encode($seo),
             'rev' => 1,
             'published_at' => $status === 'published' ? $now : null,
             'created_at' => $now,
@@ -343,7 +344,7 @@ final class Entries
         return self::get($siteId, $id);
     }
 
-    public static function update(string $siteId, array $collection, string $entryId, array $data, ?int $expectedRev, bool $override = false): array
+    public static function update(string $siteId, array $collection, string $entryId, array $data, ?int $expectedRev, bool $override = false, ?array $seo = null): array
     {
         $e = self::get($siteId, $entryId);
         if ($expectedRev !== null && (int) $e['rev'] !== $expectedRev && !$override) {
@@ -361,12 +362,16 @@ final class Entries
             $judged['slug'] = $slug;
         }
         $rev = (int) $e['rev'] + 1;
-        Db::update('entries', [
+        $set = [
             'slug' => $slug,
             'draft_json' => json_encode($judged),
             'rev' => $rev,
             'updated_at' => Str::now(),
-        ], 'id = :id', ['id' => $entryId]);
+        ];
+        if ($seo !== null) {
+            $set['seo_json'] = $seo === [] ? null : json_encode($seo);
+        }
+        Db::update('entries', $set, 'id = :id', ['id' => $entryId]);
         self::revision($entryId, $rev, $judged, $e['status']);
         return self::get($siteId, $entryId);
     }
@@ -435,6 +440,7 @@ final class Entries
     {
         $e['data'] = json_decode($e['data_json'] ?? '{}', true) ?: [];
         $e['draft'] = json_decode($e['draft_json'] ?? '{}', true) ?: [];
+        $e['seo'] = json_decode((string) ($e['seo_json'] ?? '{}'), true) ?: [];
         $e['has_pending_changes'] = json_encode($e['draft']) !== json_encode($e['data']);
         // 视图侧统一读整型标记，避免模板里再做布尔比较
         $e['has_draft'] = $e['has_pending_changes'] ? 1 : 0;
