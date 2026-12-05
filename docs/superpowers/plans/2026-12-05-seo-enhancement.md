@@ -2,6 +2,7 @@
 change: seo-enhancement
 design-doc: docs/superpowers/specs/2026-12-05-seo-enhancement-design.md
 base-ref: 0b6816c0cdcbd3f8f36f9bf35b0c6ee0f882da5a
+archived-with: 2026-12-05-seo-enhancement
 ---
 
 # 站点信息与 SEO 优化 Implementation Plan
@@ -58,6 +59,7 @@ base-ref: 0b6816c0cdcbd3f8f36f9bf35b0c6ee0f882da5a
 - `tests/seo_test.php`：seo 合并、settingsSave 持久化、sitemap/robots、head 关键标签。
 - 回归：preview/access/variant/theme/shortuuid；`php -l`。
 
+archived-with: 2026-12-05-seo-enhancement
 ---
 
 ## 提交策略（Impetus 覆盖）

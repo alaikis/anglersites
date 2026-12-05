@@ -2,6 +2,8 @@
 impetus_change: seo-enhancement
 role: technical-design
 canonical_spec: openspec
+archived-with: 2026-12-05-seo-enhancement
+status: final
 ---
 
 # 技术设计：站点信息与 SEO 优化（全量）
