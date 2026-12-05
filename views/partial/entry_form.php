@@ -42,7 +42,7 @@ $inlineMeta = $inline_meta ?? $partial;
     <?php if (!$req && !$__optOpen): $__optOpen = true; ?>
       <details class="card" style="margin:var(--s3) 0"><summary class="card-head" style="cursor:pointer;list-style:none"><h2 style="margin:0;font-size:14px">更多字段（可选，可后补）</h2></summary><div class="card-pad">
     <?php endif; ?>
-    <div class="field">
+    <div class="field<?= ($f['slug'] === 'title') ? ' field-title' : '' ?>">
       <label for="<?= Str::h($name) ?>">
         <?= Str::h($f['label']) ?>
         <span class="muted mono" style="font-weight:400;font-size:11.5px"><?= Str::h($f['slug']) ?></span>
@@ -78,22 +78,21 @@ $inlineMeta = $inline_meta ?? $partial;
   <?php endforeach; ?>
   <?php if ($__optOpen): ?></div></details><?php endif; ?>
 
-  <div class="field">
-    <label class="checkbox"><input type="checkbox" name="publish_now" value="1"> 保存后立即发布</label>
-    <div class="hint">不勾选则只存草稿，线上内容不受影响。</div>
-  </div>
+  <div class="hint" style="margin:var(--s2) 0">确定好内容后：保存草稿不发布；保存并发布即刻上线。</div>
 
   <?php if ($partial): ?>
     <div class="save-bar" style="margin:0 calc(var(--s5) * -1) calc(var(--s5) * -1);padding:var(--s3) var(--s5)">
       <span class="meta"><?= $isNew ? '新建后进入草稿' : 'rev=' . $rev ?></span>
       <div class="row" style="gap:var(--s2);align-items:center">
         <a class="btn btn-sm" href="<?= Str::h($action) ?>">打开完整编辑页</a>
-        <button class="btn btn-primary" type="submit">保存</button>
+        <button class="btn" type="submit" name="publish_now" value="0">保存草稿</button>
+        <button class="btn btn-primary" type="submit" name="publish_now" value="1">保存并发布</button>
       </div>
     </div>
   <?php else: ?>
-    <div class="row">
-      <button class="btn btn-primary" type="submit">保存</button>
+    <div class="row" style="gap:var(--s2);flex-wrap:wrap;align-items:center">
+      <button class="btn" type="submit" name="publish_now" value="0">保存草稿</button>
+      <button class="btn btn-primary" type="submit" name="publish_now" value="1">保存并发布</button>
       <a class="btn" href="<?= Str::h($base) ?>/entries?collection=<?= Str::h((string) $collection['slug']) ?>">返回列表</a>
     </div>
   <?php endif; ?>

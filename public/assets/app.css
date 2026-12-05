@@ -591,3 +591,7 @@ body.blk-immersive .main { padding: 0; }
 .entry-edit details.card > summary.card-head { display: flex; align-items: center; justify-content: space-between; cursor: pointer; list-style: none; }
 .entry-edit details.card > summary.card-head::-webkit-details-marker,
 details.card > summary::-webkit-details-marker { display: none; }
+
+/* 内容新增/编辑页：标题字段首屏强化 */
+.entry-edit .field-title label { font-size: 15px; }
+.entry-edit .field-title input[type=text], .entry-edit .field-title textarea { font-size: 18px; font-weight: 600; padding: 10px 12px; }
