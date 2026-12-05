@@ -590,7 +590,8 @@ MD;
                     $sid,
                     (string) ($in['name'] ?? ''),
                     is_array($in['tokens'] ?? null) ? $in['tokens'] : [],
-                    (string) ($in['css'] ?? '')
+                    (string) ($in['css'] ?? ''),
+                    (string) ($in['body'] ?? '')
                 );
                 if (!empty($in['apply'])) {
                     Templates::apply($sid, (string) ($tpl['id'] ?? ''));
@@ -608,6 +609,9 @@ MD;
                 }
                 if (array_key_exists('css', $in)) {
                     $patch['css'] = (string) $in['css'];
+                }
+                if (array_key_exists('body', $in)) {
+                    $patch['body'] = (string) $in['body'];
                 }
                 $tpl = Templates::update($sid, $id, $patch);
                 if (!empty($in['apply'])) {
@@ -636,6 +640,7 @@ MD;
             'name' => (string) ($tpl['name'] ?? ''),
             'tokens' => $tpl['tokens'] ?? Templates::defaults(),
             'css' => (string) ($tpl['css'] ?? ''),
+            'body' => (string) ($tpl['body'] ?? ''),
         ];
     }
 
@@ -681,15 +686,52 @@ MD;
     private static function auth(string $scope): array
     {
         $tok = Auth::bearer();
-        if (!$tok) {
-            throw new HttpError('缺少或无效的访问令牌（Authorization: Bearer <PAT>）', 401, 'UNAUTHENTICATED');
+        if ($tok) {
+            Scope::assert($tok['scopes'], $scope);
+            $site = Db::one('SELECT * FROM sites WHERE id = ? AND deleted_at IS NULL', [$tok['site_id']]);
+            if (!$site) {
+                throw new HttpError('令牌所属站点不存在', 404, 'SITE_NOT_FOUND');
+            }
+            return ['token' => $tok, 'site' => $site, 'site_id' => (string) $site['id']];
         }
-        Scope::assert($tok['scopes'], $scope);
-        $site = Db::one('SELECT * FROM sites WHERE id = ? AND deleted_at IS NULL', [$tok['site_id']]);
-        if (!$site) {
-            throw new HttpError('令牌所属站点不存在', 404, 'SITE_NOT_FOUND');
+        // 账号 + 密码：HTTP Basic（邮箱:密码），可用 ?site=<slug> 指定站点，否则取该账号第一个站点
+        $basic = self::basicCredentials();
+        if ($basic !== null) {
+            [$email, $password] = $basic;
+            $u = Db::one('SELECT * FROM users WHERE lower(email) = ?', [strtolower(trim($email))]);
+            if (!$u || !password_verify($password, (string) ($u['password_hash'] ?? '')) || (string) ($u['status'] ?? '') !== 'active') {
+                throw new HttpError('账号或密码不正确', 401, 'BAD_CREDENTIALS');
+            }
+            $site = null;
+            $slug = trim((string) (Req::query('site') ?? ''));
+            if ($slug !== '') {
+                $site = Db::one('SELECT s.* FROM sites s JOIN site_members m ON m.site_id = s.id WHERE s.slug = ? AND m.user_id = ? AND s.deleted_at IS NULL', [$slug, $u['id']]);
+            }
+            if ($site === null) {
+                $site = Db::one('SELECT s.* FROM sites s JOIN site_members m ON m.site_id = s.id WHERE m.user_id = ? AND s.deleted_at IS NULL ORDER BY s.created_at ASC LIMIT 1', [$u['id']]);
+            }
+            if ($site === null) {
+                throw new HttpError('该账号没有可用站点', 403, 'NO_SITE');
+            }
+            $scopes = Scope::ALL;
+            Scope::assert($scopes, $scope);
+            return ['token' => ['user_id' => (string) $u['id'], 'site_id' => (string) $site['id'], 'scopes' => $scopes, 'token_id' => null], 'site' => $site, 'site_id' => (string) $site['id']];
         }
-        return ['token' => $tok, 'site' => $site, 'site_id' => (string) $site['id']];
+        throw new HttpError('缺少凭据：Authorization: Bearer <PAT>，或 HTTP Basic（邮箱:密码，可加 ?site=<slug>）', 401, 'UNAUTHENTICATED');
+    }
+
+    private static function basicCredentials(): ?array
+    {
+        $h = (string) Req::header('authorization');
+        if (stripos($h, 'Basic ') !== 0) {
+            return null;
+        }
+        $decoded = base64_decode(substr($h, 6), true);
+        if ($decoded === false || !str_contains($decoded, ':')) {
+            return null;
+        }
+        [$e, $p] = explode(':', $decoded, 2);
+        return [$e, $p];
     }
 
     private static function fail(mixed $id, int $code, string $message, array $data = []): void

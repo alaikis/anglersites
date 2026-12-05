@@ -10,12 +10,12 @@ final class Templates
 {
     /** 可调外观项：视图按这里的定义自动渲染控件 */
     public const SLOTS = [
-        'accent' => ['label' => '主色', 'type' => 'color', 'default' => '#2f6fed', 'hint' => '链接、按钮、品牌标记'],
+        'accent' => ['label' => '主色', 'type' => 'color', 'default' => '#4f46e5', 'hint' => '链接、按钮、品牌标记'],
         'bg' => ['label' => '背景色', 'type' => 'color', 'default' => '#ffffff', 'hint' => '页面底色'],
         'fg' => ['label' => '正文色', 'type' => 'color', 'default' => '#1b1f24', 'hint' => '主要文字颜色'],
         'muted' => ['label' => '辅助色', 'type' => 'color', 'default' => '#6b7280', 'hint' => '时间、说明文字'],
-        'radius' => ['label' => '圆角', 'type' => 'range', 'min' => 0, 'max' => 28, 'step' => 1, 'default' => 12, 'unit' => 'px'],
-        'width' => ['label' => '内容宽度', 'type' => 'range', 'min' => 600, 'max' => 1200, 'step' => 20, 'default' => 880, 'unit' => 'px'],
+        'radius' => ['label' => '圆角', 'type' => 'range', 'min' => 0, 'max' => 28, 'step' => 1, 'default' => 14, 'unit' => 'px'],
+        'width' => ['label' => '内容宽度', 'type' => 'range', 'min' => 600, 'max' => 1200, 'step' => 20, 'default' => 1040, 'unit' => 'px'],
         'font_size' => ['label' => '正文字号', 'type' => 'range', 'min' => 14, 'max' => 20, 'step' => 1, 'default' => 16, 'unit' => 'px'],
         'font_family' => ['label' => '字体', 'type' => 'choice', 'options' => ['sans' => '系统无衬线', 'serif' => '衬线', 'mono' => '等宽'], 'default' => 'sans'],
         'header_style' => ['label' => '页头布局', 'type' => 'choice', 'options' => ['split' => '品牌左 / 菜单右', 'center' => '居中', 'minimal' => '极简（无菜单）'], 'default' => 'split'],

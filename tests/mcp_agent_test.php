@@ -1,0 +1,26 @@
+<?php
+/** MCP 智能体能力测试（源码级）：php tests/mcp_agent_test.php */
+declare(strict_types=1);
+$root = dirname(__DIR__);
+$pass = 0; $fail = 0; $failures = [];
+function ok(string $n, bool $c, string $d = ''): void {
+    global $pass, $fail, $failures;
+    if ($c) { $pass++; fwrite(STDOUT, "PASS  {$n}\n"); return; }
+    $fail++; $failures[] = $n . ($d !== '' ? ' —— ' . $d : '');
+    fwrite(STDOUT, "FAIL  {$n}" . ($d !== '' ? '  ' . $d : '') . "\n");
+}
+$mcp = (string) file_get_contents($root . '/app/Controllers/Mcp.php');
+$tpl = (string) file_get_contents($root . '/app/Templates.php');
+
+ok('MCP 支持账号+密码(Basic)', str_contains($mcp, 'function basicCredentials') && str_contains($mcp, 'Basic '));
+ok('MCP Basic 用 password_verify 校验', str_contains($mcp, 'password_verify'));
+ok('MCP Basic 支持 ?site= 选站点', str_contains($mcp, "Req::query('site')"));
+ok('模板工具含 create/get/update', str_contains($mcp, 'template_create') && str_contains($mcp, 'template_update') && str_contains($mcp, 'template_get'));
+ok('template_create 传 body(编辑模板文件)', str_contains($mcp, "\$in['body']"));
+ok('shapeTemplate 返回 body', str_contains($mcp, "'body' => (string) (\$tpl['body']"));
+ok('内置默认主色改科技风 #4f46e5', str_contains($tpl, "'default' => '#4f46e5'"));
+ok('内置默认内容宽度 1040', str_contains($tpl, "'default' => 1040"));
+
+fwrite(STDOUT, "\n========================\nPASS {$pass} / FAIL {$fail}\n");
+if ($fail > 0) { foreach ($failures as $f) { fwrite(STDOUT, "  ✗ {$f}\n"); } exit(1); }
+exit(0);
