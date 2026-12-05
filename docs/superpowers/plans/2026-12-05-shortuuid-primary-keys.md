@@ -2,6 +2,7 @@
 change: shortuuid-primary-keys
 design-doc: docs/superpowers/specs/2026-12-05-shortuuid-primary-keys-design.md
 base-ref: da4a77b48012c76d2be6b6b8ccc5300432f473e9
+archived-with: 2026-12-05-shortuuid-primary-keys
 ---
 
 # shortuuid 主键改造 Implementation Plan
@@ -31,6 +32,7 @@ base-ref: da4a77b48012c76d2be6b6b8ccc5300432f473e9
 - 迁移中断回滚 → Task 4。
 - 生成点遗漏（仍有 `Str::ulid(` 调用）→ Task 2。
 
+archived-with: 2026-12-05-shortuuid-primary-keys
 ---
 
 ### Task 1: `Str::shortuuid()` 生成器 + `ulid()` 别名
@@ -97,6 +99,7 @@ base-ref: da4a77b48012c76d2be6b6b8ccc5300432f473e9
 - [ ] **Step 1: 跑现有测试**（可脱机者）：`php tests/access_test.php`、`php tests/variant_test.php`、`php tests/migrate_test.php`、`php tests/shortuuid_test.php`、`php tests/shortuuid_migrate_test.php`。断言全绿；server 依赖者 SKIP/既有失败需说明。
 - [ ] **Step 2: 抽查按 id 的 CRUD/路由**（用夹具建 site→collection→entry 并 publicFind/更新）。
 
+archived-with: 2026-12-05-shortuuid-primary-keys
 ---
 
 ## 提交策略（Impetus 覆盖）

@@ -2,6 +2,8 @@
 impetus_change: shortuuid-primary-keys
 role: technical-design
 canonical_spec: openspec
+archived-with: 2026-12-05-shortuuid-primary-keys
+status: final
 ---
 
 # 技术设计：主键全面改用 shortuuid（ULID → shortuuid）
