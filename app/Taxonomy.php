@@ -30,7 +30,7 @@ final class Taxonomy
         $status = (string) ($in['status'] ?? 'active');
         $now = Str::now();
         $row = [
-            'id' => Str::ulid(),
+            'id' => Str::shortuuid(),
             'site_id' => $siteId,
             'taxonomy' => $tax,
             'parent_id' => $parentId,

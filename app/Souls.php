@@ -53,7 +53,7 @@ final class Souls
         Conditions::assert($conds);
 
         $row = [
-            'id' => Str::ulid(),
+            'id' => Str::shortuuid(),
             'site_id' => $siteId,
             'name' => mb_substr($name, 0, 120),
             'conditions_json' => self::json($conds),

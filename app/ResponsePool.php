@@ -26,7 +26,7 @@ final class Asset
     {
         $ref = trim((string) ($in['ref'] ?? ''));
         if ($ref === '') {
-            $ref = 'asset-' . strtolower(substr(Str::ulid(), -8));
+            $ref = 'asset-' . strtolower(substr(Str::shortuuid(), -8));
         }
         if (!preg_match('#^[A-Za-z0-9._-]{1,64}$#', $ref)) {
             throw new HttpError('资产 ref 只允许字母、数字与 . _ -', 422);
@@ -65,7 +65,7 @@ final class Asset
         }
 
         $row = [
-            'id' => Str::ulid(),
+            'id' => Str::shortuuid(),
             'site_id' => $siteId,
             'entry_id' => ($in['entry_id'] ?? null) ?: null,
             'ref' => $ref,
@@ -160,7 +160,7 @@ final class Asset
             throw new HttpError('该镜像已存在', 409);
         }
         $row = [
-            'id' => Str::ulid(),
+            'id' => Str::shortuuid(),
             'site_id' => $siteId,
             'asset_id' => $assetId,
             'url' => $url,
@@ -311,7 +311,7 @@ final class ResponsePool
     {
         $ref = trim((string) ($in['ref'] ?? ''));
         if ($ref === '') {
-            $ref = 'r-' . strtolower(substr(Str::ulid(), -8));
+            $ref = 'r-' . strtolower(substr(Str::shortuuid(), -8));
         }
         if (!preg_match('#^[A-Za-z0-9._-]{1,64}$#', $ref)) {
             throw new HttpError('响应槽 ref 只允许字母、数字与 . _ -', 422);
@@ -324,7 +324,7 @@ final class ResponsePool
             throw new HttpError('响应槽名称不能为空', 422);
         }
         $row = [
-            'id' => Str::ulid(),
+            'id' => Str::shortuuid(),
             'site_id' => $siteId,
             'ref' => $ref,
             'name' => mb_substr($name, 0, 120),
@@ -423,7 +423,7 @@ final class ResponsePool
         self::assertPayload($siteId, $type, $payload);
 
         $row = [
-            'id' => Str::ulid(),
+            'id' => Str::shortuuid(),
             'site_id' => $siteId,
             'slot_id' => (string) $slot['id'],
             'group_key' => self::groupKey((string) ($in['group_key'] ?? '')),
@@ -663,7 +663,7 @@ final class ResponsePool
             'note' => ($in['note'] ?? null) ? mb_substr((string) $in['note'], 0, 255) : null,
         ];
         if ($cur === null) {
-            $row['id'] = Str::ulid();
+            $row['id'] = Str::shortuuid();
             $row['site_id'] = $siteId;
             $row['slot_id'] = $slotId;
             $row['group_key'] = $key;
@@ -1000,7 +1000,7 @@ final class ResponsePool
             // 风险分只落流水，供统计剔除与排查；不进条件系统，不影响任何内容选择
             $risk = Risk::evaluate($bot);
             $row = [
-                'id' => Str::ulid(),
+                'id' => Str::shortuuid(),
                 'site_id' => (string) $site['id'],
                 'slot_id' => (string) ($slot['id'] ?? ''),
                 'response_id' => $resp !== null ? (string) ($resp['id'] ?? '') : null,

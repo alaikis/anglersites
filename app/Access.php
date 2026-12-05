@@ -177,7 +177,7 @@ final class Access
     public static function create(string $siteId, array $in): array
     {
         $row = self::normalize($in);
-        $id = Str::ulid();
+        $id = Str::shortuuid();
         $now = Str::now();
         Db::insert('auth_rules', [
             'id' => $id,
@@ -618,7 +618,7 @@ final class Access
         $hash = hash('sha256', $code);
         $now = Str::now();
         Db::insert('auth_unlocks', [
-            'id' => Str::ulid(),
+            'id' => Str::shortuuid(),
             'user_id' => $userId,
             'token_hash' => $hash,
             'expires_at' => date('Y-m-d H:i:s', time() + $ttl),

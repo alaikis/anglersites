@@ -1,0 +1,14 @@
+{
+  "change": "shortuuid-primary-keys",
+  "phase": "design",
+  "mode": "compact",
+  "canonical_spec": "openspec",
+  "generated_by": "impetus-handoff.sh",
+  "context_hash": "c62f614b77e7eb460ce4ab6e595b45d2990748bde648b8a791053cc649b49ed0",
+  "files": [
+    { "path": "openspec/changes/shortuuid-primary-keys/proposal.md", "sha256": "08eb4930ca747e766f6d263b30651ba4c7623e09ef4e79b166061f189e3753dd" },
+    { "path": "openspec/changes/shortuuid-primary-keys/design.md", "sha256": "5f8224eb8e9cfe88777457a2440ea7e657b11b03e9056db29c9a8268c75c2956" },
+    { "path": "openspec/changes/shortuuid-primary-keys/tasks.md", "sha256": "e587b1b3ef65e7d106fab56f0a27803ab132b61813fcdff37bcc3b7114c01dbf" },
+    { "path": "openspec/changes/shortuuid-primary-keys/specs/primary-key-scheme/spec.md", "sha256": "3050dc4b2298447b1426ebf190d7f059a28ebf83081227f65b21bb5279b9b183" }
+  ]
+}

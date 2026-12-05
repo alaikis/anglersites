@@ -94,7 +94,7 @@ final class Templates
         $name = trim($name) === '' ? '未命名模板' : trim($name);
         $key = self::uniqueKey($siteId, $name);
         $now = Str::now();
-        $id = Str::ulid();
+        $id = Str::shortuuid();
         $clean = self::sanitize($tokens);
         Db::insert('templates', [
             'id' => $id,

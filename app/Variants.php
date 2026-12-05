@@ -271,7 +271,7 @@ final class Variants
         }
 
         $row = [
-            'id' => Str::ulid(),
+            'id' => Str::shortuuid(),
             'site_id' => $siteId,
             'entry_id' => $entryId,
             'collection_id' => $in['collection_id'] ?? null,

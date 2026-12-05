@@ -158,20 +158,24 @@ final class Db
 final class Str
 {
     private const ALPHABET = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';
+    /** shortuuid 字母表：base57，去掉易混字符 0 O I l */
+    private const SHORT_ALPHABET = '23456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz';
 
     /** ULID：单调、可按时间排序的主键 */
-    public static function ulid(): string
+    /** shortuuid 主键：base57（去易混字符），22 字符，约 128-bit 随机，URL 安全 */
+    public static function shortuuid(): string
     {
-        $time = (int) (microtime(true) * 1000);
         $out = '';
-        for ($i = 9; $i >= 0; $i--) {
-            $out .= self::ALPHABET[$time % 32];
-            $time = intdiv($time, 32);
-        }
-        for ($i = 0; $i < 16; $i++) {
-            $out .= self::ALPHABET[random_int(0, 31)];
+        for ($i = 0; $i < 22; $i++) {
+            $out .= self::SHORT_ALPHABET[random_int(0, 56)];
         }
         return $out;
+    }
+
+    /** ULID 兼容别名：现返回 shortuuid，保证存量调用方行为一致 */
+    public static function ulid(): string
+    {
+        return self::shortuuid();
     }
 
     /**
@@ -532,7 +536,7 @@ final class Audit
     public static function log(string $action, ?string $siteId, ?string $targetType, ?string $targetId, ?array $diff = null, string $result = 'ok'): void
     {
         Db::insert('audit_logs', [
-            'id' => Str::ulid(),
+            'id' => Str::shortuuid(),
             'ts' => Str::now(),
             'request_id' => Req::requestId(),
             'site_id' => $siteId,
@@ -649,7 +653,7 @@ final class Analytics
         $ua = (string) ($_SERVER['HTTP_USER_AGENT'] ?? '');
         $isBot = self::isBot($ua);
         Db::insert('analytics_events', [
-            'id' => Str::ulid(),
+            'id' => Str::shortuuid(),
             'ts' => Str::now(),
             'day' => Str::day(),
             'site_id' => $siteId,

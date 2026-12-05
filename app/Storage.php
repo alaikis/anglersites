@@ -264,7 +264,7 @@ final class Media
                 return ['media' => $dup, 'reused' => true, 'upload' => null];
             }
         }
-        $id = Str::ulid();
+        $id = Str::shortuuid();
         $ext = strtolower(pathinfo($filename, PATHINFO_EXTENSION)) ?: self::extFromMime($mime);
         $key = sprintf('%s/%s/%s/%s/%s.%s', $siteId, 'uploads', gmdate('Y'), gmdate('m'), $id, $ext);
         Db::insert('media', [
