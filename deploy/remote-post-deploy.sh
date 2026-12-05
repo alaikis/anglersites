@@ -35,6 +35,23 @@ else
   echo "[remote] 未找到 bin/migrate.php，跳过迁移"
 fi
 
+# ==== 主键 shortuuid 存量迁移（一次性、幂等；失败即中止发布）====
+# 代码已切 shortuuid，但线上库可能仍是旧 ULID 数据；此处把存量主键+外键迁移为 shortuuid。
+# 脚本自带：迁移前备份到 data/backup/、foreign_key_check 非空即回滚、成功后写标记（已迁移则跳过）。
+if [ -f "$ROOT/bin/remap-ids.php" ]; then
+  echo "[remote] == 主键 shortuuid 迁移（备份+校验，失败即中止） =="
+  REMAP_LOG="/tmp/anglersites-remap-$(date +%Y%m%d%H%M%S).log"
+  REMAP_RC=0
+  ( cd "$ROOT" && php bin/remap-ids.php ) >"$REMAP_LOG" 2>&1 || REMAP_RC=$?
+  tail -30 "$REMAP_LOG" 2>/dev/null || true
+  if [ "$REMAP_RC" -ne 0 ]; then
+    echo "[remote] shortuuid 迁移未通过（rc=$REMAP_RC），发布中止；迁移前备份在 data/backup/"
+    echo "[remote] 完整日志：$REMAP_LOG"
+    exit 6
+  fi
+  echo "[remote] shortuuid 迁移 OK（已迁移则跳过）"
+fi
+
 echo "[remote] == 权限修正 =="
 if id www >/dev/null 2>&1; then
   chown -R www:www "$ROOT" 2>/dev/null || true
