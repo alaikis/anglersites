@@ -293,6 +293,59 @@ window.__blkWireNode = wire;
       propsBody.appendChild(wrap);
     });
 
+    // 设计（逐块样式，即时应用到画布）
+    var uid = item.getAttribute('data-uid') || '';
+    function stInput(key) { return item.querySelector('input[name="blocks[' + uid + '][style][' + key + ']"]'); }
+    function cssFromStyle() {
+      var s = {};
+      ['bg', 'color', 'font_size', 'font_family', 'line_height', 'padding', 'margin', 'radius', 'max_width', 'align'].forEach(function (k) {
+        var el = stInput(k); if (el && el.value !== '') { s[k] = el.value; }
+      });
+      return s;
+    }
+    function cssStr(s) {
+      var c = [];
+      if (s.bg) { c.push('background-color:' + s.bg); }
+      if (s.color) { c.push('color:' + s.color); }
+      if (s.font_size) { c.push('font-size:' + parseInt(s.font_size, 10) + 'px'); }
+      if (s.font_family) { c.push('font-family:' + ({ sans: '-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif', serif: 'Georgia,serif', mono: 'monospace' }[s.font_family] || 'sans-serif')); }
+      if (s.line_height) { c.push('line-height:' + (parseInt(s.line_height, 10) / 10)); }
+      if (s.padding !== undefined && s.padding !== '') { c.push('padding:' + parseInt(s.padding, 10) + 'px'); }
+      if (s.margin !== undefined && s.margin !== '') { c.push('margin:' + parseInt(s.margin, 10) + 'px'); }
+      if (s.radius) { c.push('border-radius:' + parseInt(s.radius, 10) + 'px'); }
+      if (s.max_width) { c.push('max-width:' + parseInt(s.max_width, 10) + 'px'); }
+      if (s.align) { c.push('text-align:' + s.align); }
+      return c.join(';');
+    }
+    function applyDesign() { var vis = item.querySelector('.blk-node-visual'); if (vis) { vis.setAttribute('style', cssStr(cssFromStyle())); } }
+    function addCtl(label, key, type, opts) {
+      var el = stInput(key); var cur = el ? el.value : '';
+      var w = document.createElement('div'); w.className = 'field';
+      var lb = document.createElement('label'); lb.textContent = label; w.appendChild(lb);
+      var inp;
+      if (type === 'select') {
+        inp = document.createElement('select');
+        (opts || []).forEach(function (o) { var op = document.createElement('option'); op.value = o[0]; op.textContent = o[1]; if (String(cur) === String(o[0])) { op.selected = true; } inp.appendChild(op); });
+      } else {
+        inp = document.createElement('input'); inp.type = (type === 'color') ? 'color' : (type === 'number' ? 'number' : 'text'); inp.value = cur;
+      }
+      inp.style.width = '100%';
+      inp.addEventListener('input', function () { if (el) { el.value = inp.value; } applyDesign(); });
+      inp.addEventListener('change', function () { if (el) { el.value = inp.value; } applyDesign(); });
+      w.appendChild(inp); propsBody.appendChild(w);
+    }
+    var dTitle = document.createElement('div'); dTitle.className = 'blk-props-title'; dTitle.textContent = '设计'; propsBody.appendChild(dTitle);
+    addCtl('背景色', 'bg', 'color');
+    addCtl('文字色', 'color', 'color');
+    addCtl('字号(px)', 'font_size', 'number');
+    addCtl('字体', 'font_family', 'select', [['', '默认'], ['sans', '无衬线'], ['serif', '衬线'], ['mono', '等宽']]);
+    addCtl('行高(x10,15=1.5)', 'line_height', 'number');
+    addCtl('内边距(px)', 'padding', 'number');
+    addCtl('外边距(px)', 'margin', 'number');
+    addCtl('圆角(px)', 'radius', 'number');
+    addCtl('最大宽度(px)', 'max_width', 'number');
+    addCtl('对齐', 'align', 'select', [['', '默认'], ['left', '左'], ['center', '中'], ['right', '右']]);
+
     var vTitle = document.createElement('div');
     vTitle.className = 'blk-props-title';
     vTitle.textContent = '该块分身';
@@ -422,6 +475,9 @@ window.__blkWireNode = wire;
     var uid = 'k' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
     var data = block.data || {};
     var body = '<div class="blk-item-body"><input type="hidden" name="blocks[' + uid + '][id]" value="' + esc(block.id || '') + '"><input type="hidden" name="blocks[' + uid + '][type]" value="' + esc(block.type || '') + '">';
+    ['bg', 'color', 'font_size', 'font_family', 'line_height', 'padding', 'margin', 'radius', 'max_width', 'align'].forEach(function (sk) {
+      body += '<input type="hidden" name="blocks[' + uid + '][style][' + sk + ']" value="">';
+    });
     if (fieldsHtml) {
       body += String(fieldsHtml).split('__UID__').join(uid);
     } else {
