@@ -83,6 +83,7 @@
   }
 
   Array.prototype.forEach.call(list.querySelectorAll('.blk-item'), wire);
+window.__blkWireNode = wire;
 
   Array.prototype.forEach.call(document.querySelectorAll('[data-add]'), function (btn) {
     btn.addEventListener('click', function () {
@@ -187,6 +188,8 @@
   function esc(s) { var d = document.createElement('div'); d.textContent = s == null ? '' : String(s); return d.innerHTML; }
 
   function quickAdd(ref) {
+    var wrap = document.createElement('div');
+    wrap.className = 'blk-quickadd';
     var a = document.createElement('a');
     a.className = 'btn btn-sm btn-outline';
     a.href = '#block-variants';
@@ -195,7 +198,55 @@
       var f = document.querySelector('#block-variants input[name="target_ref"], #block-variants select[name="target_ref"], #block-variants input[name="ref"]');
       if (f) { try { f.value = ref; } catch (e) {} }
     });
-    return a;
+    wrap.appendChild(a);
+    if (window.__BLK && window.__BLK.suggestUrl && window.__BLK.saveUrl && ref) {
+      var ai = document.createElement('button');
+      ai.type = 'button';
+      ai.className = 'btn btn-sm btn-outline';
+      ai.textContent = 'AI 建议并采用';
+      ai.addEventListener('click', function () { adoptVariant(ref, ai); });
+      wrap.appendChild(ai);
+    }
+    return wrap;
+  }
+
+  function adoptVariant(ref, btn) {
+    var B = window.__BLK || {};
+    if (!B.suggestUrl || !B.saveUrl) { return; }
+    var fd = new FormData();
+    fd.append('_csrf', B.csrf || '');
+    fd.append('entry_id', B.entryId || '');
+    fd.append('ref', ref);
+    fd.append('prompt', '');
+    btn.disabled = true; btn.textContent = '建议中…';
+    fetch(B.suggestUrl, { method: 'POST', body: fd, credentials: 'same-origin', headers: { 'Accept': 'application/json' } })
+      .then(function (r) { return r.json(); })
+      .then(function (d) {
+        if (!d.ok) { window.alert(d.error || '建议失败'); return; }
+        var f = document.createElement('form');
+        f.method = 'POST'; f.action = B.saveUrl; f.style.display = 'none';
+        function hid(n, v) { var i = document.createElement('input'); i.type = 'hidden'; i.name = n; i.value = v == null ? '' : v; f.appendChild(i); }
+        hid('_csrf', B.csrf || '');
+        hid('entry_id', B.entryId || '');
+        hid('back', '/entries/' + (B.entryId || '') + '/blocks');
+        hid('target_ref', ref);
+        hid('name', d.name || ('AI 建议 ' + ref));
+        hid('status', 'active');
+        hid('priority', '100');
+        var conds = Array.isArray(d.conditions) ? d.conditions : [];
+        conds.forEach(function (c, i) {
+          hid('cond[' + i + '][field]', c.field || 'country');
+          hid('cond[' + i + '][op]', c.op || 'in');
+          var v = c.value; if (Array.isArray(v)) { v = v.join(','); }
+          hid('cond[' + i + '][value]', v || '');
+        });
+        var lines = []; var pl = d.payload || {};
+        Object.keys(pl).forEach(function (k) { lines.push(k + '=' + pl[k]); });
+        hid('payload_text', lines.join('\n'));
+        document.body.appendChild(f); f.submit();
+      })
+      .catch(function () { window.alert('建议请求失败'); })
+      .then(function () { btn.disabled = false; btn.textContent = 'AI 建议并采用'; });
   }
 
   function renderProps(item) {
@@ -302,17 +353,19 @@
     });
   }
 
+  function mountNode(item) {
+    var head = item.querySelector('.blk-item-head');
+    if (head) {
+      head.addEventListener('click', function (e) {
+        if (e.target.closest('[data-act]') || e.target.closest('button') || e.target.closest('a')) { return; }
+        select(item);
+      });
+    }
+    enableDrag(item);
+  }
+  window.__blkMountNode = mountNode;
   if (list) {
-    Array.prototype.forEach.call(list.querySelectorAll('.blk-item'), function (item) {
-      var head = item.querySelector('.blk-item-head');
-      if (head) {
-        head.addEventListener('click', function (e) {
-          if (e.target.closest('[data-act]') || e.target.closest('button') || e.target.closest('a')) { return; }
-          select(item);
-        });
-      }
-      enableDrag(item);
-    });
+    Array.prototype.forEach.call(list.querySelectorAll('.blk-item'), mountNode);
   }
 })();
 
@@ -378,12 +431,17 @@
     art.setAttribute('data-type', block.type || '');
     art.setAttribute('data-uid', uid);
     art.setAttribute('data-ref', block.id || '');
-    art.innerHTML = '<header class="blk-item-head"><span class="blk-item-type">AI 生成</span><span class="blk-item-actions"><button type="button" class="btn btn-sm btn-outline blk-danger" data-act="remove">删除</button></span></header>'
+    art.innerHTML = '<header class="blk-item-head"><span class="blk-item-type">AI 生成</span><span class="blk-item-actions">'
+      + '<button type="button" class="btn btn-sm btn-outline blk-drag-handle" data-drag="1" title="拖动排序">⠿</button>'
+      + '<button type="button" class="btn btn-sm btn-outline" data-act="up" title="上移">↑</button>'
+      + '<button type="button" class="btn btn-sm btn-outline" data-act="down" title="下移">↓</button>'
+      + '<button type="button" class="btn btn-sm btn-outline blk-danger" data-act="remove" title="删除">删除</button>'
+      + '</span></header>'
       + '<div class="blk-node-visual">' + (html || '') + '</div>'
       + '<details class="blk-edit"><summary class="blk-edit-sum">编辑内容 / 属性</summary>' + body + '</details>';
     list.appendChild(art);
-    var del = art.querySelector('[data-act="remove"]');
-    if (del) { del.addEventListener('click', function () { art.remove(); }); }
+    if (window.__blkWireNode) { window.__blkWireNode(art); }
+    if (window.__blkMountNode) { window.__blkMountNode(art); }
   }
 
   // AI 建议分身

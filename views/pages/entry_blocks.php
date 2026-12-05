@@ -440,7 +440,8 @@ window.__BLK = {
   entryId: <?= json_encode($entryId, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>,
   csrf: <?= json_encode(Auth::csrf(), JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>,
   generateUrl: <?= json_encode($base . '/entries/' . rawurlencode($entryId) . '/blocks/ai/generate', JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>,
-  suggestUrl: <?= json_encode($base . '/blocks/variants/ai-suggest', JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>
+  suggestUrl: <?= json_encode($base . '/blocks/variants/ai-suggest', JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>,
+  saveUrl: <?= json_encode($base . '/blocks/variants/save', JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>
 };
 </script>
 <script src="<?= Str::h(Str::asset('/assets/blocks.js')) ?>"></script>

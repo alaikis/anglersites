@@ -31,6 +31,10 @@ ok('组件分身区无说明性文案', !str_contains($view, '选一个块，说
 ok('blocks.js 含预览切换', str_contains($js, 'blk-preview-wrap'));
 ok('blocks.js 含 AI 生成 fetch', str_contains($js, 'generateUrl') && str_contains($js, 'insertNode'));
 ok('blocks.js 含 AI 建议分身', str_contains($js, 'suggestUrl'));
+ok('blocks.js 生成节点接入挂载(__blkWireNode/__blkMountNode)', str_contains($js, '__blkWireNode') && str_contains($js, '__blkMountNode'));
+ok('blocks.js 生成节点含拖拽/上下移', str_contains($js, 'data-drag="1"') && str_contains($js, 'data-act="up"'));
+ok('右栏 AI 建议一键采用 adoptVariant', str_contains($js, 'AI 建议并采用') && str_contains($js, 'function adoptVariant'));
+ok('window.__BLK 含 saveUrl', str_contains($view, 'saveUrl'));
 
 ok('路由 /blocks/ai/generate 已注册', str_contains($index, '/blocks/ai/generate'));
 ok('路由 /blocks/variants/ai-suggest 已注册', str_contains($index, '/blocks/variants/ai-suggest'));
