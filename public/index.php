@@ -157,6 +157,8 @@ $r->post('/admin/s/{site}/ai/runs/{id}/discard', [Admin::class, 'aiRunDiscard'])
 $r->post('/admin/s/{site}/entries/{id}/blocks/ai', [Admin::class, 'entryBlocksAi']);
 $r->post('/admin/s/{site}/blocks/ai/rewrite', [Admin::class, 'blockAiRewrite']);
 $r->post('/admin/s/{site}/blocks/ai/apply', [Admin::class, 'blockAiApply']);
+$r->post('/admin/s/{site}/entries/{id}/blocks/ai/generate', [Admin::class, 'blockAiGenerate']);
+$r->post('/admin/s/{site}/blocks/variants/ai-suggest', [Admin::class, 'blockVariantAiSuggest']);
 $r->post('/admin/s/{site}/entries/{id}/outline', [Admin::class, 'entryOutline']);
 $r->post('/admin/s/{site}/templates/{id}/ai/style', [Admin::class, 'templateAiStyle']);
 $r->post('/admin/s/{site}/templates/{id}/ai/apply', [Admin::class, 'templateAiApply']);

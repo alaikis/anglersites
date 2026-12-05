@@ -1,0 +1,14 @@
+{
+  "change": "block-editor-wysiwyg",
+  "phase": "design",
+  "mode": "compact",
+  "canonical_spec": "openspec",
+  "generated_by": "impetus-handoff.sh",
+  "context_hash": "a3dfcd7f4a3c41f905ce52b78800ffc6aea729dcc023f08d0880cc8f86d70bdb",
+  "files": [
+    { "path": "openspec/changes/block-editor-wysiwyg/proposal.md", "sha256": "2cc50ce373c6a22c71e5b295fb221f56e9b2c19f5f64f41e7b9014e6849a1627" },
+    { "path": "openspec/changes/block-editor-wysiwyg/design.md", "sha256": "17d73a2f47a6ef04fa226583d980f67f024d49736bb72265ce693f2b37bd319e" },
+    { "path": "openspec/changes/block-editor-wysiwyg/tasks.md", "sha256": "9e2d0a44e829c6ccd6a3275684d33c58bda1ee309cd7283cc3e57e970495ecbf" },
+    { "path": "openspec/changes/block-editor-wysiwyg/specs/block-editor-wysiwyg/spec.md", "sha256": "7e5d877e767ac250492e43b472b7b30a000f63bc844a4f302309ebdd21686253" }
+  ]
+}

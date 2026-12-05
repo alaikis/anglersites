@@ -7,6 +7,14 @@ $entryId = (string) $entry['id'];
 $saveUrl = $base . '/entries/' . rawurlencode($entryId) . '/blocks';
 $editUrl = $base . '/entries/' . rawurlencode($entryId);
 $publicUrl = '/s/' . $site['slug'] . '/' . rawurlencode((string) $collection['slug']) . '/' . rawurlencode((string) $entry['slug']);
+$entryPath = '/post/' . rawurlencode((string) $entry['slug']);
+$__pat = (string) ($collection['url_pattern'] ?? '');
+if ($__pat !== '' && str_contains($__pat, '{slug}')) {
+    $entryPath = str_replace('{slug}', rawurlencode((string) $entry['slug']), $__pat);
+} elseif ((string) ($collection['slug'] ?? '') === 'pages') {
+    $entryPath = '/p/' . rawurlencode((string) $entry['slug']);
+}
+$previewSrc = '/preview/' . rawurlencode((string) $site['slug']) . $entryPath;
 $varByRef = [];
 $varMeta = [];
 foreach ($variants as $v) {
@@ -29,6 +37,7 @@ foreach ($variants as $v) {
     </div>
     <div class="row" style="gap:var(--s2)">
       <a class="btn btn-outline btn-sm" href="<?= Str::h($editUrl) ?>">常规字段</a>
+      <button class="btn btn-outline btn-sm" type="button" data-toggle-preview>预览</button>
       <a class="btn btn-outline btn-sm" href="<?= Str::h($publicUrl) ?>" target="_blank" rel="noopener">看前台</a>
       <a class="btn btn-outline btn-sm" href="#block-variants">组件分身</a>
     </div>
@@ -148,6 +157,17 @@ $aiMaterials = $aiMaterials ?? [];
   </div>
 </section>
 
+<div class="card" style="margin-bottom:var(--s4)">
+  <div class="row" style="gap:8px;align-items:center;flex-wrap:wrap">
+    <strong style="font-size:13px">AI 生成块</strong>
+    <select id="blk-ai-type" style="flex:0 0 170px">
+      <?php foreach ($blockOptions as $opt): ?><option value="<?= Str::h((string) $opt['id']) ?>"><?= Str::h((string) $opt['label']) ?></option><?php endforeach; ?>
+    </select>
+    <input id="blk-ai-prompt" placeholder="描述想要的这个块，如：新品首发主视觉" style="flex:1 1 240px">
+    <button type="button" class="btn btn-sm btn-primary" id="blk-ai-generate">生成并插入</button>
+  </div>
+</div>
+
 <div class="blk-editor">
   <aside class="card blk-picker">
     <h3 style="margin-top:0">加个组件</h3>
@@ -197,7 +217,10 @@ $aiMaterials = $aiMaterials ?? [];
                 <button type="button" class="btn btn-sm btn-outline blk-danger" data-act="remove" title="删掉这一块">删除</button>
               </span>
             </header>
-            <div class="blk-item-body">
+            <div class="blk-node-visual"><?= Blocks::renderBlock($block, []) ?></div>
+            <details class="blk-edit">
+              <summary class="blk-edit-sum">编辑内容 / 属性</summary>
+              <div class="blk-item-body">
               <input type="hidden" name="blocks[<?= Str::h($uid) ?>][id]" value="<?= Str::h($ref) ?>">
               <input type="hidden" name="blocks[<?= Str::h($uid) ?>][type]" value="<?= Str::h((string) $block['type']) ?>">
               <?php foreach ((array) ($def['fields'] ?? []) as $f): ?>
@@ -225,7 +248,8 @@ $aiMaterials = $aiMaterials ?? [];
                   <p class="hint" style="margin:var(--s1) 0 0">点了只出建议，不直接改你的页面，回来这里确认。</p>
                 </details>
               <?php endif; ?>
-            </div>
+              </div>
+            </details>
           </article>
         <?php endforeach; ?>
       </div>
@@ -286,10 +310,6 @@ $aiMaterials = $aiMaterials ?? [];
 
 <div class="card" id="block-variants" style="margin-top:var(--s4)">
   <h2 style="margin-top:0">组件分身</h2>
-  <p class="muted">
-    选一个块，说清「什么访客看」「换成什么」。命中就换掉这一块，没命中的访客看到的还是原样。
-    暂停一个分身，它引用的块立刻回到原内容。
-  </p>
 
   <?php if ($variants !== []): ?>
     <div class="table-wrap">
@@ -338,8 +358,6 @@ $aiMaterials = $aiMaterials ?? [];
         </tbody>
       </table>
     </div>
-  <?php else: ?>
-    <p class="muted">这个页面还没有组件分身。</p>
   <?php endif; ?>
 
   <?php if ($blockOptions !== []): ?>
@@ -365,7 +383,6 @@ $aiMaterials = $aiMaterials ?? [];
       </div>
 
       <h4 style="margin:var(--s3) 0 var(--s1)">什么条件下命中</h4>
-      <p class="muted" style="font-size:12px;margin:0 0 var(--s2)">全都留空 = 所有访客都看到这个分身。</p>
       <div class="row cond-row" style="gap:var(--s2);flex-wrap:wrap;margin-top:var(--s2)">
         <select name="cond[0][field]" style="flex:1 1 200px">
           <?php foreach (array_keys($sampleFields) as $fk): ?>
@@ -381,10 +398,6 @@ $aiMaterials = $aiMaterials ?? [];
       </div>
 
       <h4 style="margin:var(--s3) 0 var(--s1)">换成什么内容</h4>
-      <p class="muted" style="font-size:12px;margin:0 0 var(--s2)">
-        一行一个「字段名=值」，只写要改的字段；写 <code>type=cta</code> 可以把这一块整块换成别的组件。
-        字段名看上面块里填过的那些，比如 title / text / subtitle。
-      </p>
       <textarea name="payload_text" rows="4" spellcheck="false" placeholder="title=限时五折&#10;text=本周下单，周末前发走"></textarea>
 
       <div class="grid-2" style="gap:var(--s3);margin-top:var(--s3)">
@@ -402,19 +415,32 @@ $aiMaterials = $aiMaterials ?? [];
         </label>
       </div>
 
+      <div class="row" style="gap:8px;margin-top:var(--s2)">
+        <input id="blk-var-ai-prompt" placeholder="AI 建议：描述受众/目标（可空）" style="flex:1 1 240px">
+        <button type="button" class="btn btn-sm" id="blk-var-ai">AI 建议分身</button>
+      </div>
+
       <div class="row" style="margin-top:var(--s3)">
         <button class="btn" type="submit">创建分身</button>
       </div>
     </form>
-  <?php else: ?>
-    <p class="muted" style="margin-top:var(--s3)">先把块加到页面并保存，再来配分身。</p>
   <?php endif; ?>
+</div>
+
+<div class="blk-preview-wrap" id="blk-preview-wrap">
+  <button class="btn btn-sm blk-preview-close" type="button" data-toggle-preview>关闭预览</button>
+  <iframe class="blk-preview-frame" id="blk-preview-frame" data-src="<?= Str::h($previewSrc) ?>" loading="lazy" title="整页预览"></iframe>
 </div>
 
 <script>
 window.__BLK = {
   previewUrl: <?= json_encode($base . '/blocks/variants/preview', JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>,
-  variants: <?= json_encode($varMeta, JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>
+  variants: <?= json_encode($varMeta, JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>,
+  site: <?= json_encode((string) $site['slug'], JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>,
+  entryId: <?= json_encode($entryId, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>,
+  csrf: <?= json_encode(Auth::csrf(), JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>,
+  generateUrl: <?= json_encode($base . '/entries/' . rawurlencode($entryId) . '/blocks/ai/generate', JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>,
+  suggestUrl: <?= json_encode($base . '/blocks/variants/ai-suggest', JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>
 };
 </script>
 <script src="<?= Str::h(Str::asset('/assets/blocks.js')) ?>"></script>

@@ -1,0 +1,14 @@
+{
+  "change": "block-editor-wysiwyg",
+  "language": "php",
+  "files": [
+    "entry_blocks.php",
+    "blocks.js",
+    "app.css",
+    "Ai.php",
+    "AiAdmin.php",
+    "index.php",
+    "tests/blocks_wysiwyg_test.php"
+  ],
+  "note": "PHP 人工评审"
+}

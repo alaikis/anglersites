@@ -315,3 +315,117 @@
     });
   }
 })();
+
+/* WYSIWYG：整页预览 + AI 生成块 + AI 建议分身（block-editor-wysiwyg） */
+(function () {
+  var blk = window.__BLK || {};
+
+  function esc(s) { var d = document.createElement('div'); d.textContent = s == null ? '' : String(s); return d.innerHTML; }
+
+  // 整页预览
+  Array.prototype.forEach.call(document.querySelectorAll('[data-toggle-preview]'), function (btn) {
+    btn.addEventListener('click', function () {
+      var wrap = document.getElementById('blk-preview-wrap');
+      var frame = document.getElementById('blk-preview-frame');
+      if (!wrap) { return; }
+      if (!wrap.classList.contains('open')) {
+        if (frame && !frame.getAttribute('src')) { frame.setAttribute('src', frame.getAttribute('data-src') || ''); }
+        wrap.classList.add('open');
+      } else {
+        wrap.classList.remove('open');
+      }
+    });
+  });
+
+  // AI 生成块
+  var genBtn = document.getElementById('blk-ai-generate');
+  if (genBtn && blk.generateUrl) {
+    genBtn.addEventListener('click', function () {
+      var promptEl = document.getElementById('blk-ai-prompt');
+      var typeEl = document.getElementById('blk-ai-type');
+      var prompt = promptEl ? promptEl.value.trim() : '';
+      if (!prompt) { window.alert('请填写提示'); return; }
+      var fd = new FormData();
+      fd.append('_csrf', blk.csrf || '');
+      fd.append('entry_id', blk.entryId || '');
+      fd.append('type', typeEl ? typeEl.value : 'hero');
+      fd.append('prompt', prompt);
+      genBtn.disabled = true; genBtn.textContent = '生成中…';
+      fetch(blk.generateUrl, { method: 'POST', body: fd, credentials: 'same-origin', headers: { 'Accept': 'application/json' } })
+        .then(function (r) { return r.json(); })
+        .then(function (d) {
+          if (!d.ok) { window.alert(d.error || '生成失败'); return; }
+          insertNode(d.block, d.html);
+          if (promptEl) { promptEl.value = ''; }
+        })
+        .catch(function () { window.alert('生成请求失败'); })
+        .then(function () { genBtn.disabled = false; genBtn.textContent = '生成并插入'; });
+    });
+  }
+
+  function insertNode(block, html) {
+    var list = document.getElementById('block-list');
+    if (!list || !block) { return; }
+    var uid = 'k' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+    var data = block.data || {};
+    var body = '<div class="blk-item-body"><input type="hidden" name="blocks[' + uid + '][id]" value="' + esc(block.id || '') + '"><input type="hidden" name="blocks[' + uid + '][type]" value="' + esc(block.type || '') + '">';
+    Object.keys(data).forEach(function (k) {
+      body += '<input type="hidden" name="blocks[' + uid + '][data][' + k + ']" value="' + esc(data[k]) + '">';
+    });
+    body += '</div>';
+    var art = document.createElement('article');
+    art.className = 'card blk-item';
+    art.setAttribute('data-type', block.type || '');
+    art.setAttribute('data-uid', uid);
+    art.setAttribute('data-ref', block.id || '');
+    art.innerHTML = '<header class="blk-item-head"><span class="blk-item-type">AI 生成</span><span class="blk-item-actions"><button type="button" class="btn btn-sm btn-outline blk-danger" data-act="remove">删除</button></span></header>'
+      + '<div class="blk-node-visual">' + (html || '') + '</div>'
+      + '<details class="blk-edit"><summary class="blk-edit-sum">编辑内容 / 属性</summary>' + body + '</details>';
+    list.appendChild(art);
+    var del = art.querySelector('[data-act="remove"]');
+    if (del) { del.addEventListener('click', function () { art.remove(); }); }
+  }
+
+  // AI 建议分身
+  var varAi = document.getElementById('blk-var-ai');
+  if (varAi && blk.suggestUrl) {
+    varAi.addEventListener('click', function () {
+      var form = varAi.closest('form');
+      if (!form) { return; }
+      var refEl = form.querySelector('[name="target_ref"]');
+      var ref = refEl ? refEl.value : '';
+      if (!ref) { window.alert('先选一个块'); return; }
+      var promptEl = document.getElementById('blk-var-ai-prompt');
+      var fd = new FormData();
+      fd.append('_csrf', blk.csrf || '');
+      fd.append('entry_id', blk.entryId || '');
+      fd.append('ref', ref);
+      fd.append('prompt', promptEl ? promptEl.value : '');
+      varAi.disabled = true; varAi.textContent = '建议中…';
+      fetch(blk.suggestUrl, { method: 'POST', body: fd, credentials: 'same-origin', headers: { 'Accept': 'application/json' } })
+        .then(function (r) { return r.json(); })
+        .then(function (d) {
+          if (!d.ok) { window.alert(d.error || '建议失败'); return; }
+          var nameEl = form.querySelector('[name="name"]');
+          if (nameEl && d.name) { nameEl.value = d.name; }
+          var c = (d.conditions && d.conditions[0]) || null;
+          if (c) {
+            var f = form.querySelector('[name="cond[0][field]"]');
+            var o = form.querySelector('[name="cond[0][op]"]');
+            var v = form.querySelector('[name="cond[0][value]"]');
+            if (f && c.field) { f.value = c.field; }
+            if (o && c.op) { o.value = c.op; }
+            if (v) { v.value = Array.isArray(c.value) ? c.value.join(',') : (c.value || ''); }
+          }
+          var ta = form.querySelector('[name="payload_text"]');
+          if (ta && d.payload) {
+            var lines = [];
+            Object.keys(d.payload).forEach(function (k) { lines.push(k + '=' + d.payload[k]); });
+            ta.value = lines.join('\n');
+          }
+        })
+        .catch(function () { window.alert('建议请求失败'); })
+        .then(function () { varAi.disabled = false; varAi.textContent = 'AI 建议分身'; });
+    });
+  }
+})();

@@ -337,6 +337,72 @@ trait AiAdminTrait
         self::go((string) $c['site']['slug'], $back, '改写好了，往下看建议卡，确认没问题再采纳');
     }
 
+    /** AI 生成整块：返回 {ok, block, html}（不落库） */
+    public static function blockAiGenerate(array $args): void
+    {
+        $c = self::ctx((string) $args['site'], 'entries');
+        Auth::assertCsrf();
+        $sid = (string) $c['site']['id'];
+        $in = Req::body();
+        $type = trim((string) ($in['type'] ?? 'hero'));
+        $res = Ai::generateBlock($sid, (string) ($in['prompt'] ?? ''), $type, [
+            'entry_id' => trim((string) ($in['entry_id'] ?? '')),
+            'user_id' => (string) $c['user']['id'],
+            'context' => ['site' => $c['site']],
+        ]);
+        header('Content-Type: application/json; charset=utf-8');
+        if (!$res['ok']) {
+            echo json_encode(['ok' => false, 'error' => (string) ($res['error'] ?? '生成失败')], JSON_UNESCAPED_UNICODE);
+            return;
+        }
+        $block = ['id' => Blocks::newId(), 'type' => (string) $res['type'], 'data' => (array) $res['data']];
+        $html = Blocks::renderBlock($block, ['site' => $c['site']]);
+        echo json_encode(['ok' => true, 'block' => $block, 'html' => $html], JSON_UNESCAPED_UNICODE);
+    }
+
+    /** AI 建议分身：返回 {ok, name, conditions, payload}（不落库） */
+    public static function blockVariantAiSuggest(array $args): void
+    {
+        $c = self::ctx((string) $args['site'], 'entries');
+        Auth::assertCsrf();
+        $sid = (string) $c['site']['id'];
+        $in = Req::body();
+        $entryId = trim((string) ($in['entry_id'] ?? ''));
+        $ref = trim((string) ($in['ref'] ?? ''));
+        $entry = $entryId !== '' ? Entries::get($sid, $entryId) : null;
+        header('Content-Type: application/json; charset=utf-8');
+        if ($entry === null) {
+            echo json_encode(['ok' => false, 'error' => '内容不存在'], JSON_UNESCAPED_UNICODE);
+            return;
+        }
+        $block = null;
+        foreach (Blocks::documentOf($entry) as $b) {
+            if ((string) ($b['id'] ?? '') === $ref) {
+                $block = $b;
+                break;
+            }
+        }
+        if ($block === null) {
+            echo json_encode(['ok' => false, 'error' => '块不存在'], JSON_UNESCAPED_UNICODE);
+            return;
+        }
+        $res = Ai::suggestVariant($sid, $block, (string) ($in['prompt'] ?? ''), [
+            'entry_id' => $entryId,
+            'user_id' => (string) $c['user']['id'],
+            'context' => ['site' => $c['site'], 'entry' => $entry],
+        ]);
+        if (!$res['ok']) {
+            echo json_encode(['ok' => false, 'error' => (string) ($res['error'] ?? '建议失败')], JSON_UNESCAPED_UNICODE);
+            return;
+        }
+        echo json_encode([
+            'ok' => true,
+            'name' => (string) $res['name'],
+            'conditions' => $res['conditions'],
+            'payload' => $res['payload'],
+        ], JSON_UNESCAPED_UNICODE);
+    }
+
     /** 采纳建议：把 run 里的 text 写回该块的主文本字段 */
     public static function blockAiApply(array $args): void
     {

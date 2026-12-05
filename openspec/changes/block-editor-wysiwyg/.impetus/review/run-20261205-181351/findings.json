@@ -1,0 +1,17 @@
+{
+  "gate": "PASS",
+  "profile": "standard",
+  "change": "block-editor-wysiwyg",
+  "language": "php",
+  "summary": "PHP 人工评审。画布真实渲染/折叠编辑/预览 iframe/内联分身去文案/AI 生成与建议端点+前端。blocks_wysiwyg 19/19，回归全绿。已知边界：AI 插入节点未接拖拽；AI 测试为源码级。无 high/critical。",
+  "issues": [
+    {
+      "id": "ux-1",
+      "severity": "low",
+      "rule": "ux",
+      "finding": "AI 生成插入节点未接拖拽/上下移交互（MVP）。",
+      "recommendation": "后续补交互动线。非阻塞。",
+      "blocking": false
+    }
+  ]
+}

@@ -1203,6 +1203,77 @@ final class Ai
         return implode("\n", $parts);
     }
 
+    /** AI 生成整块内容：按提示词产出某类型块的字段（经 cleanPayload 净化） */
+    public static function generateBlock(string $siteId, string $prompt, string $type, array $opt = []): array
+    {
+        $prompt = trim($prompt);
+        if ($prompt === '') {
+            return ['ok' => false, 'error' => '请填写生成提示'];
+        }
+        $def = Blocks::def($type);
+        if ($def === null) {
+            return ['ok' => false, 'error' => '不支持的组件类型：' . $type];
+        }
+        $fields = [];
+        foreach ((array) ($def['fields'] ?? []) as $f) {
+            $fields[] = (string) ($f['key'] ?? '') . '(' . (string) ($f['type'] ?? 'text') . ')';
+        }
+        $subject = "任务：为组件类型 {$type} 生成一份可直接使用的字段内容。\n"
+            . "提示：{$prompt}\n"
+            . '需要返回的字段：' . implode(', ', $fields) . "\n"
+            . '只返回 JSON，键为字段名。';
+        $res = self::run($siteId, 'writer', [
+            'action' => 'block_generate',
+            'entry_id' => $opt['entry_id'] ?? null,
+            'target_ref' => $type,
+            'user_id' => $opt['user_id'] ?? null,
+            'subject' => $subject,
+            'context' => $opt['context'] ?? [],
+            'json' => true,
+        ]);
+        if (!$res['ok']) {
+            return $res;
+        }
+        $payload = Blocks::cleanPayload((array) ($res['json'] ?? []), $type);
+        return ['ok' => true, 'run_id' => $res['run_id'], 'type' => $type, 'data' => $payload];
+    }
+
+    /** AI 建议分身：为某块产出条件与替换内容（不落库） */
+    public static function suggestVariant(string $siteId, array $block, string $prompt, array $opt = []): array
+    {
+        $type = (string) ($block['type'] ?? '');
+        $subject = "任务：为页面里的一个「{$type}」块设计一个分身（按访客条件替换内容）。\n"
+            . "块的现有内容：\n" . self::blockText($block) . "\n"
+            . (trim($prompt) !== '' ? "受众/目标提示：{$prompt}\n" : '')
+            . '返回 JSON：{"name":string,"conditions":[{"field":string,"op":string,"value":string|array}],"payload":{字段:值}}。'
+            . 'conditions 为空数组表示所有访客。';
+        $res = self::run($siteId, 'writer', [
+            'action' => 'variant_suggest',
+            'entry_id' => $opt['entry_id'] ?? null,
+            'target_ref' => (string) ($block['id'] ?? ''),
+            'user_id' => $opt['user_id'] ?? null,
+            'subject' => $subject,
+            'context' => $opt['context'] ?? [],
+            'json' => true,
+        ]);
+        if (!$res['ok']) {
+            return $res;
+        }
+        $json = (array) ($res['json'] ?? []);
+        $conds = $json['conditions'] ?? [];
+        if (!is_array($conds)) {
+            $conds = [];
+        }
+        $payload = Blocks::cleanPayload((array) ($json['payload'] ?? []), $type);
+        return [
+            'ok' => true,
+            'run_id' => $res['run_id'],
+            'name' => (string) ($json['name'] ?? 'AI 建议分身'),
+            'conditions' => $conds,
+            'payload' => $payload,
+        ];
+    }
+
     /** 皮肤建议 */
     public static function style(string $siteId, array $opt): array
     {
