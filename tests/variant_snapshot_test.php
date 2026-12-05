@@ -51,6 +51,11 @@ $ev = (string) file_get_contents($root . '/views/pages/entry_variants.php');
 ok('块变体保存支持快照 checkbox', str_contains($admin, 'snapshot') && str_contains($eb, 'name="snapshot"'));
 ok('组件版本术语', str_contains($eb, '组件版本'));
 ok('入口版本预览链接', str_contains($ev, '预览前台'));
+$idx = (string) file_get_contents($root . '/public/index.php');
+ok('块版本编辑路由', str_contains($idx, 'blockVariantEdit'));
+ok('Admin 块版本编辑控制器', str_contains($admin, 'function blockVariantEdit(') && str_contains($admin, 'function blockVariantEditSave('));
+ok('块版本编辑视图存在', is_file($root . '/views/pages/block_variant_edit.php'));
+ok('入口版本内嵌预览', str_contains($ev, '内嵌预览'));
 
 fwrite(STDOUT, "\n========================\nPASS {$pass} / FAIL {$fail}\n");
 if ($fail > 0) { foreach ($failures as $f) { fwrite(STDOUT, "  ✗ {$f}\n"); } exit(1); }

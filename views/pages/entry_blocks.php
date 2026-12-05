@@ -354,6 +354,7 @@ $aiMaterials = $aiMaterials ?? [];
               <td><?= (int) ($v['priority'] ?? 100) ?></td>
               <td><?= Views::orderBadge((string) $v['status']) ?></td>
               <td>
+                <a class="btn btn-sm btn-outline" href="<?= Str::h($base) ?>/entries/<?= Str::h($entryId) ?>/blocks/variants/<?= Str::h((string) $v['id']) ?>/edit">编辑版本</a>
                 <form method="post" action="<?= Str::h($base) ?>/blocks/variants/<?= Str::h((string) $v['id']) ?>/toggle" style="display:inline">
                   <input type="hidden" name="_csrf" value="<?= Str::h(Auth::csrf()) ?>">
                   <input type="hidden" name="back" value="/entries/<?= Str::h($entryId) ?>/blocks">

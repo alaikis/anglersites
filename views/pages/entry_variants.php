@@ -206,6 +206,10 @@ $payloadText = function (array $v): string {
     <p style="margin:var(--s2) 0">
       <a class="btn btn-sm" href="/s/<?= Str::h((string) $site['slug']) ?>/<?= Str::h((string) $collection['slug']) ?>/<?= Str::h((string) $entry['slug']) ?>" target="_blank" rel="noopener">预览前台</a>
     </p>
+    <details class="card" style="margin-bottom:var(--s3)">
+      <summary class="card-head" style="cursor:pointer;list-style:none"><h2 style="margin:0;font-size:13px">展开内嵌预览</h2></summary>
+      <iframe src="/s/<?= Str::h((string) $site['slug']) ?>/<?= Str::h((string) $collection['slug']) ?>/<?= Str::h((string) $entry['slug']) ?>" style="width:100%;height:60vh;border:0" title="预览"></iframe>
+    </details>
     <h3 style="margin:var(--s4) 0 var(--s2)">这份版本的内容（快照）</h3>
     <div class="sub">基于原文预填；改了就保存为该受众看到的版本；勾「继承原文」的字段仍跟随主内容。</div>
     <div class="row" style="gap:var(--s2);flex-wrap:wrap;align-items:flex-start;margin-top:var(--s2)">

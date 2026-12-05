@@ -2322,6 +2322,75 @@ final class Admin
         self::go((string) $c['site']['slug'], $back, '组件分身已创建');
     }
 
+    public static function blockVariantEdit(array $args): void
+    {
+        $c = self::ctx((string) $args['site'], 'entries');
+        $sid = (string) $c['site']['id'];
+        $entry = Entries::get($sid, (string) $args['id']);
+        $v = Variants::get($sid, (string) $args['vid']);
+        $back = '/entries/' . rawurlencode((string) $entry['id']) . '/blocks';
+        if ($v === null || (string) ($v['target'] ?? '') !== 'block') {
+            self::go((string) $c['site']['slug'], $back, '', '版本不存在');
+            return;
+        }
+        $payload = json_decode((string) ($v['payload_json'] ?? '{}'), true) ?: [];
+        $block = null;
+        if (($payload['__mode'] ?? '') === 'snapshot' && is_array($payload['block'] ?? null)) {
+            $block = (array) $payload['block'];
+        } else {
+            foreach (Blocks::documentOf($entry) as $b) {
+                if ((string) ($b['id'] ?? '') === (string) ($v['target_ref'] ?? '')) {
+                    $block = $b;
+                    break;
+                }
+            }
+        }
+        if ($block === null) {
+            $block = ['type' => 'paragraph', 'data' => [], 'style' => []];
+        }
+        $col = Collections::get($sid, (string) $entry['collection_id']);
+        $path = '/post/' . rawurlencode((string) $entry['slug']);
+        $pat = (string) ($col['url_pattern'] ?? '');
+        if ($pat !== '' && str_contains($pat, '{slug}')) {
+            $path = str_replace('{slug}', rawurlencode((string) $entry['slug']), $pat);
+        } elseif ((string) ($col['slug'] ?? '') === 'pages') {
+            $path = '/p/' . rawurlencode((string) $entry['slug']);
+        }
+        Res::html(Views::admin('block_variant_edit', [
+            'site' => $c['site'], 'entry' => $entry, 'variant' => $v, 'block' => $block,
+            'defs' => Blocks::defs(), 'inherit' => (array) ($payload['inherit'] ?? []),
+            'previewPath' => $path,
+        ], $c, '编辑版本'));
+    }
+
+    public static function blockVariantEditSave(array $args): void
+    {
+        $c = self::ctx((string) $args['site'], 'entries');
+        Auth::assertCsrf();
+        $sid = (string) $c['site']['id'];
+        $entry = Entries::get($sid, (string) $args['id']);
+        $v = Variants::get($sid, (string) $args['vid']);
+        $back = '/entries/' . rawurlencode((string) $entry['id']) . '/blocks';
+        if ($v === null) {
+            self::go((string) $c['site']['slug'], $back, '', '版本不存在');
+            return;
+        }
+        $in = Req::body();
+        $type = (string) ($in['type'] ?? 'paragraph');
+        if (Blocks::def($type) === null) {
+            self::go((string) $c['site']['slug'], $back, '', '未知组件类型');
+            return;
+        }
+        $data = Blocks::cleanPayload(is_array($in['data'] ?? null) ? (array) $in['data'] : [], $type);
+        $style = Blocks::cleanStyle(is_array($in['style'] ?? null) ? (array) $in['style'] : []);
+        $inheritIn = is_array($in['inherit'] ?? null) ? $in['inherit'] : [];
+        $inherit = array_values(array_map('strval', array_keys(array_filter($inheritIn))));
+        $payload = ['__mode' => 'snapshot', 'block' => ['type' => $type, 'data' => $data, 'style' => $style], 'inherit' => $inherit];
+        Variants::update($sid, (string) $v['id'], ['payload_json' => json_encode($payload, JSON_UNESCAPED_UNICODE)]);
+        Audit::log('variant.snapshot.update', $sid, 'variant', (string) $v['id'], ['type' => $type]);
+        self::go((string) $c['site']['slug'], $back, '版本已保存（快照）');
+    }
+
     public static function blockVariantToggle(array $args): void
     {
         $c = self::ctx((string) $args['site'], 'entries');

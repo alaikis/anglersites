@@ -138,6 +138,8 @@ $r->get('/admin/s/{site}/entries/{id}/variants', [Admin::class, 'entryVariants']
 $r->get('/admin/s/{site}/entries/{id}/blocks', [Admin::class, 'entryBlocks']);
 $r->post('/admin/s/{site}/entries/{id}/blocks', [Admin::class, 'entryBlocksSave']);
 $r->get('/admin/s/{site}/blocks/variants/preview', [Admin::class, 'blockVarPreview']);
+$r->get('/admin/s/{site}/entries/{id}/blocks/variants/{vid}/edit', [Admin::class, 'blockVariantEdit']);
+$r->post('/admin/s/{site}/entries/{id}/blocks/variants/{vid}/edit', [Admin::class, 'blockVariantEditSave']);
 $r->post('/admin/s/{site}/blocks/variants/save', [Admin::class, 'blockVariantSave']);
 $r->post('/admin/s/{site}/blocks/variants/{id}/toggle', [Admin::class, 'blockVariantToggle']);
 $r->post('/admin/s/{site}/blocks/variants/{id}/delete', [Admin::class, 'blockVariantDelete']);
