@@ -2,6 +2,8 @@
 impetus_change: fill-test-gaps
 role: technical-design
 canonical_spec: openspec
+archived-with: 2026-12-05-fill-test-gaps
+status: final
 ---
 
 # 技术设计：分身分层体系条件测试面板（前台内嵌）

@@ -2,6 +2,7 @@
 change: fill-test-gaps
 design-doc: docs/superpowers/specs/2026-12-05-soul-test-panel-design.md
 base-ref: 131f15c75e9609c03a46d76c5b16aeb5c05e8e3f
+archived-with: 2026-12-05-fill-test-gaps
 ---
 
 # 分身分层体系条件测试面板（前台内嵌）Implementation Plan
@@ -33,6 +34,7 @@ base-ref: 131f15c75e9609c03a46d76c5b16aeb5c05e8e3f
 - 注入位置：是否 `<body>` 后注入、与底部 banner 共存不冲突 → Task 3/7。
 - 编辑链接边界：非 post 页是否不显示、post 页是否指向正确条目 → Task 5/7。
 
+archived-with: 2026-12-05-fill-test-gaps
 ---
 
 ### Task 1: 扩展 `Preview::diagnose()` 覆盖完整链路
@@ -185,6 +187,7 @@ Expected: 全 PASS
 Run: `php tests/variant_test.php` 与 `php tests/p3_test.php`（含预览/banner 用例者）
 Expected: 全 PASS
 
+archived-with: 2026-12-05-fill-test-gaps
 ---
 
 ## 提交策略（Impetus 覆盖 Superpowers 默认）
