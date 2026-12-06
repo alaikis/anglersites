@@ -63,6 +63,7 @@ final class Templates
     <article class="as-card"><h3>开放 MCP</h3><p>智能体用 Token 或账号密码接入，建模板、编辑模板文件、管内容。</p></article>
   </div>
 </div></section>
+<section class="as-article"><div class="as-wrap">[[field:body]]</div></section>
 <section class="as-sec as-alt"><div class="as-wrap">
   <h2>最新动态</h2>
   [[list:posts limit=3]]
@@ -79,6 +80,7 @@ HTML;
 .as-hero h1{font-size:44px;line-height:1.15;margin:0 0 16px}
 .as-sub{color:var(--t-muted);font-size:18px;max-width:720px;margin:0 auto 26px;line-height:1.7}
 .as-cta a{margin:0 6px}
+.as-article{padding:8px 0}
 .as-sec{padding:64px 0}
 .as-sec h2{font-size:26px;text-align:center;margin:0 0 6px}
 .as-alt{background:#f8fafc}
@@ -254,8 +256,8 @@ CSS;
             'key' => 'default',
             'name' => '内置默认',
             'tokens' => self::defaults(),
-            'css' => '',
-            'body' => '',
+            'css' => self::demo()['css'],
+            'body' => self::demo()['body'],
             'format' => self::FORMAT,
             'builtin' => true,
         ];
