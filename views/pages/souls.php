@@ -88,6 +88,7 @@ foreach ($variants as $v) {
           <td><?= $active ? '<span class="badge badge-success">生效中</span>' : '<span class="badge badge-warn">已暂停</span>' ?></td>
           <td style="text-align:right">
             <div class="row" style="gap:var(--s2);justify-content:flex-end">
+              <a class="btn btn-sm" href="<?= Str::h($base) ?>/souls/<?= Str::h($sid) ?>">编辑</a>
               <form method="post" action="<?= Str::h($base) ?>/souls/<?= Str::h($sid) ?>/toggle">
                 <input type="hidden" name="_csrf" value="<?= Str::h(Auth::csrf()) ?>">
                 <input type="hidden" name="back" value="<?= Str::h($back) ?>">

@@ -70,7 +70,9 @@ $footerText = (string) ($tokens['footer_text'] ?? '');
 <main class="site-body">
 <?php if (($theme_body ?? '') !== ''): ?>
 <?= $theme_body ?>
-<?php elseif ($view === 'post' && $entry): ?>
+<?php else: ?>
+<div class="site-card">
+<?php if ($view === 'post' && $entry): ?>
   <article>
     <div class="post-meta"><?= Views::time((string) ($entry['published_at'] ?? $entry['updated_at'])) ?></div>
     <h1 class="article-title"><?= Str::h((string) ($entry['data']['title'] ?? $entry['slug'] ?? '')) ?></h1>
@@ -110,6 +112,8 @@ $footerText = (string) ($tokens['footer_text'] ?? '');
       <?php endforeach; ?>
     </div>
   <?php endif; ?>
+<?php endif; ?>
+</div>
 <?php endif; ?>
 </main>
 

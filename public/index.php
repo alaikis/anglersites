@@ -171,6 +171,8 @@ $r->post('/admin/s/{site}/variants/{id}/toggle', [Admin::class, 'variantToggle']
 $r->post('/admin/s/{site}/variants/{id}/delete', [Admin::class, 'variantDelete']);
 $r->get('/admin/s/{site}/souls', [Admin::class, 'soulsPage']);
 $r->post('/admin/s/{site}/souls', [Admin::class, 'soulCreate']);
+$r->get('/admin/s/{site}/souls/{id}', [Admin::class, 'soulEdit']);
+$r->post('/admin/s/{site}/souls/{id}', [Admin::class, 'soulUpdate']);
 $r->post('/admin/s/{site}/souls/{id}/toggle', [Admin::class, 'soulToggle']);
 $r->post('/admin/s/{site}/souls/{id}/delete', [Admin::class, 'soulDelete']);
 $r->get('/admin/s/{site}/media', [Admin::class, 'media']);

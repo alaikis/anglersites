@@ -280,9 +280,7 @@ final class Variants
         }
 
         // 引用了灵魂：条件是灵魂的事，这里传什么条件都不留
-        if ($soulId !== null) {
-            $conds = self::soulTakesOver($siteId, $soulId, $conds);
-        }
+        // 复合模式：保留变体自身条件，渲染时与受众组(Soul)条件 AND（见 conditionsFor）
 
         $row = [
             'id' => Str::shortuuid(),
@@ -413,7 +411,9 @@ final class Variants
         if ($soul === null) {
             return [null, 'soul_unavailable'];
         }
-        return [$soul, 'soul'];
+        $own = self::conditions($row);
+        $merged = ['all' => array_merge((array) ($soul['all'] ?? []), (array) ($own['all'] ?? []))];
+        return [$merged, 'soul_self'];
     }
 
     /**

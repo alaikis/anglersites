@@ -2097,6 +2097,51 @@ final class Admin
         self::go((string) $c['site']['slug'], $back, '灵魂已创建');
     }
 
+    public static function soulEdit(array $args): void
+    {
+        $c = self::ctx((string) $args['site'], 'entries');
+        $sid = (string) $c['site']['id'];
+        $soul = Souls::get($sid, (string) $args['id']);
+        if ($soul === null) {
+            self::go((string) $c['site']['slug'], '/souls', '', '受众不存在');
+            return;
+        }
+        $opLabels = [
+            'eq' => '等于', 'neq' => '不等于', 'in' => '属于其中之一', 'not_in' => '不属于',
+            'contains' => '包含', 'starts_with' => '开头是', 'ends_with' => '结尾是',
+            'between' => '在两个值之间', 'gt' => '大于', 'gte' => '不小于',
+            'lt' => '小于', 'lte' => '不大于', 'exists' => '存在',
+            'is_true' => '为真', 'is_false' => '为假',
+        ];
+        Res::html(Views::admin('soul_edit', [
+            'site' => $c['site'], 'soul' => $soul, 'opLabels' => $opLabels, 'fields' => Context::FIELDS,
+        ], $c, '编辑受众'));
+    }
+
+    public static function soulUpdate(array $args): void
+    {
+        $c = self::ctx((string) $args['site'], 'entries');
+        Auth::assertCsrf();
+        $sid = (string) $c['site']['id'];
+        $in = Req::body();
+        $id = (string) $args['id'];
+        try {
+            $conds = ['all' => []];
+            if (is_array($in['cond'] ?? null)) {
+                $conds = Variants::conditionsFromRows((array) $in['cond']);
+            }
+            Souls::update($sid, $id, [
+                'name' => (string) ($in['name'] ?? ''),
+                'conditions_json' => json_encode($conds, JSON_UNESCAPED_UNICODE),
+                'status' => (string) ($in['status'] ?? 'active'),
+            ]);
+        } catch (HttpError | ConditionsException $e) {
+            self::go((string) $c['site']['slug'], '/souls/' . rawurlencode($id), '', $e->getMessage());
+            return;
+        }
+        self::go((string) $c['site']['slug'], '/souls', '受众已更新');
+    }
+
     public static function soulToggle(array $args): void
     {
         $c = self::ctx((string) $args['site'], 'entries');
@@ -2359,6 +2404,7 @@ final class Admin
         Res::html(Views::admin('block_variant_edit', [
             'site' => $c['site'], 'entry' => $entry, 'variant' => $v, 'block' => $block,
             'defs' => Blocks::defs(), 'inherit' => (array) ($payload['inherit'] ?? []),
+            'souls' => Souls::listOf($sid), 'soul_id' => (string) ($v['soul_id'] ?? ''),
             'previewPath' => $path,
         ], $c, '编辑版本'));
     }
@@ -2386,7 +2432,8 @@ final class Admin
         $inheritIn = is_array($in['inherit'] ?? null) ? $in['inherit'] : [];
         $inherit = array_values(array_map('strval', array_keys(array_filter($inheritIn))));
         $payload = ['__mode' => 'snapshot', 'block' => ['type' => $type, 'data' => $data, 'style' => $style], 'inherit' => $inherit];
-        Variants::update($sid, (string) $v['id'], ['payload_json' => json_encode($payload, JSON_UNESCAPED_UNICODE)]);
+        $soulId = trim((string) ($in['soul_id'] ?? ''));
+        Variants::update($sid, (string) $v['id'], ['payload_json' => json_encode($payload, JSON_UNESCAPED_UNICODE), 'soul_id' => $soulId !== '' ? $soulId : null]);
         Audit::log('variant.snapshot.update', $sid, 'variant', (string) $v['id'], ['type' => $type]);
         self::go((string) $c['site']['slug'], $back, '版本已保存（快照）');
     }

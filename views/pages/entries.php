@@ -62,7 +62,6 @@ foreach ($variants as $v) {
         <tr>
           <th style="text-align:left">内容</th>
           <th style="text-align:left">状态</th>
-          <th style="text-align:left">版本</th>
           <th style="text-align:left">更新</th>
           <th style="text-align:right">操作</th>
         </tr>
@@ -90,9 +89,6 @@ foreach ($variants as $v) {
               <span class="badge badge-warn">草稿</span>
             <?php endif; ?>
             <?php if ($pending): ?><span class="badge badge-warn">有未发布改动</span><?php endif; ?>
-          </td>
-          <td>
-            <a class="btn btn-sm" href="<?= Str::h($base) ?>/entries/<?= Str::h($eid) ?>/variants"><?= $vc > 0 ? '版本 ' . $vc : '配版本' ?></a>
           </td>
           <td class="muted mono" style="font-size:12px"><?= Str::h((string) ($e['updated_at'] ?? '')) ?></td>
           <td style="text-align:right">
@@ -128,6 +124,7 @@ foreach ($variants as $v) {
                   <button class="btn btn-sm" type="submit">设首页</button>
                 </form>
               <?php endif; ?>
+              <a class="btn btn-sm" href="<?= Str::h($base) ?>/entries/<?= Str::h($eid) ?>/variants"><?= $vc > 0 ? '版本 ' . $vc : '配版本' ?></a>
             </div>
           </td>
         </tr>
