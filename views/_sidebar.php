@@ -21,6 +21,7 @@
       ?>
       <div class="nav-group<?= $groupActive ? ' has-active' : '' ?>" data-group="<?= Str::h($g['key']) ?>">
         <button class="nav-group-head" type="button" aria-expanded="true" title="<?= Str::h($g['label']) ?>">
+          <svg class="nav-icon nav-group-icon" aria-hidden="true" focusable="false"><use href="#i-<?= Str::h($g['icon'] ?? 'file') ?>"></use></svg>
           <span class="nav-group-label"><?= Str::h($g['label']) ?></span>
           <span class="nav-group-chev" aria-hidden="true">▾</span>
         </button>

@@ -22,6 +22,7 @@ $navTop = [
 $navGroups = [
     [
         'key' => 'content',
+        'icon' => 'file',
         'label' => '内容',
         'items' => [
             ['key' => 'ai',          'label' => 'AI 助手',   'icon' => 'sparkles', 'href' => $base . '/ai'],
@@ -33,6 +34,7 @@ $navGroups = [
     ],
     [
         'key' => 'ops',
+        'icon' => 'branch',
         'label' => '运营',
         'items' => [
             ['key' => 'responses', 'label' => '响应池',   'icon' => 'chat',   'href' => $base . '/responses'],
@@ -44,6 +46,7 @@ $navGroups = [
     ],
     [
         'key' => 'look',
+        'icon' => 'palette',
         'label' => '外观',
         'items' => [
             ['key' => 'templates', 'label' => '模板外观', 'icon' => 'palette', 'href' => $base . '/templates'],
@@ -52,6 +55,7 @@ $navGroups = [
     ],
     [
         'key' => 'system',
+        'icon' => 'settings',
         'label' => '系统',
         'items' => [
             ['key' => 'settings', 'label' => '设置与令牌', 'icon' => 'settings', 'href' => $base . '/settings'],
