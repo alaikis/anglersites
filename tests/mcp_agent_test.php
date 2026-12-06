@@ -24,6 +24,11 @@ ok('内置官方Demo模板 demo()', str_contains($tpl, 'function demo()') && str
 ok('Demo 含官网骨架 as-hero/as-grid', str_contains($tpl, 'as-hero') && str_contains($tpl, 'as-grid'));
 ok('Demo 含动态列表标签 [[list:posts]]', str_contains($tpl, '[[list:posts'));
 ok('active() 支持 official-demo', str_contains($tpl, "if (\$key === 'official-demo')"));
+ok('内置常规主题 token 预设 tokenPresets()', str_contains($tpl, 'function tokenPresets') && str_contains($tpl, "'tech'") && str_contains($tpl, "'magazine'"));
+ok('MCP theme_presets 工具', str_contains($mcp, "'name' => 'theme_presets'") && str_contains($mcp, "case 'theme_presets'"));
+ok('skills 含「模板设计 SOP」', str_contains($mcp, '模板设计 SOP'));
+ok('skills 含「内容 AI 生成 SOP」', str_contains($mcp, '内容 AI 生成 SOP'));
+ok('skills 强制单选/多选 + 录入决策', str_contains($mcp, '单选') && str_contains($mcp, '多选') && str_contains($mcp, '录入'));
 
 fwrite(STDOUT, "\n========================\nPASS {$pass} / FAIL {$fail}\n");
 if ($fail > 0) { foreach ($failures as $f) { fwrite(STDOUT, "  ✗ {$f}\n"); } exit(1); }

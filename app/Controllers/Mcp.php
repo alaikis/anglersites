@@ -187,6 +187,30 @@ mcp:
 3. `template_apply` 启用；不满意就 `template_update` 微调，或 `template_delete` 回内置默认。
 4. 需要上面没覆盖的细节时，`template_create`/`template_update` 的 `css` 参数可写补充样式（会过滤 `@import`、脚本、外链 url）。
 
+## 5.1 决策方式（强制：单选/多选 + 录入）
+
+做模板或内容前，凡需用户选择处，必须用「单选 / 多选 + 录入(填空)」让用户拍板，禁止只抛开放式文字问答：
+- 选项明确 → 单选（风格 tech/business/minimal/magazine、是否启用模板、首页用哪条）
+- 可多个 → 多选（需要哪些页面/区块/字段）
+- 需具体值 → 录入（品牌名、主色、文案、域名）
+一次问清关键项；可给推荐项，但由用户决定。
+
+## 5.2 模板设计 SOP（内置常规主题 token 预设）
+
+内置预设：tech / business / minimal / magazine（用 theme_presets 工具获取，或直接采用）。
+步骤：
+1. theme_presets 取预设（让用户在单选里选风格）。
+2. template_create：tokens 采用该预设；name 用用户命名；body 可留空（默认外观）或给页面骨架。
+3. template_apply 启用；不满意用 template_update 调 tokens/css/body。
+4. 预览：/admin/s/{site}/templates/preview 。
+
+## 5.3 内容 AI 生成 SOP
+
+1. collections_list 确认集合（缺则 collection_create）。
+2. 生成内容：text 字段写富文本 HTML；或 portableText 写块数组（paragraph/h1..h3/quote/code/ul/ol/image/hr）。
+3. entry_create（publish=true 直接上线）；首页用 home_set 设置。
+4. entry_update 迭代；entry_publish / entry_unpublish 控制上线。
+
 ## 6. 错误码
 
 - `UNAUTHENTICATED`：令牌没带上或已失效。
@@ -226,6 +250,12 @@ MD;
         $bool = static fn(string $desc): array => ['type' => 'boolean', 'description' => $desc];
 
         return [
+            [
+                'name' => 'theme_presets',
+                'description' => '内置常规主题 token 预设（tech/business/minimal/magazine）+ 默认 tokens，用于 template_create/update 的 tokens',
+                'scope' => 'site:read',
+                'inputSchema' => $obj(),
+            ],
             [
                 'name' => 'site_info',
                 'description' => '站点概况：站点标识、主域名、集合清单',
@@ -440,6 +470,9 @@ MD;
     private static function dispatch(string $name, array $in, string $sid, array $site): array
     {
         switch ($name) {
+            case 'theme_presets':
+                return ['defaults' => Templates::defaults(), 'presets' => Templates::tokenPresets()];
+
             case 'site_info':
                 $cols = [];
                 foreach (Collections::listOf($sid) as $col) {

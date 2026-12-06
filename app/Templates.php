@@ -105,6 +105,17 @@ CSS;
         ];
     }
 
+    /** 内置常规主题 token 预设（覆盖 defaults 的子集）：tech/business/minimal/magazine */
+    public static function tokenPresets(): array
+    {
+        return [
+            'tech' => ['accent' => '#4f46e5', 'bg' => '#ffffff', 'fg' => '#0f172a', 'muted' => '#64748b', 'radius' => 14, 'width' => 1120, 'font_size' => 16, 'font_family' => 'sans', 'header_style' => 'split', 'list_style' => 'card', 'hero_title' => '用 AI 构建你的数字产品', 'footer_text' => '© 2026 你的公司'],
+            'business' => ['accent' => '#0f6f5c', 'bg' => '#ffffff', 'fg' => '#111827', 'muted' => '#6b7280', 'radius' => 8, 'width' => 1080, 'font_size' => 16, 'font_family' => 'sans', 'header_style' => 'plain', 'list_style' => 'plain', 'hero_title' => '可信赖的企业级解决方案', 'footer_text' => '© 2026 你的公司'],
+            'minimal' => ['accent' => '#111827', 'bg' => '#ffffff', 'fg' => '#111827', 'muted' => '#9ca3af', 'radius' => 2, 'width' => 760, 'font_size' => 17, 'font_family' => 'serif', 'header_style' => 'minimal', 'list_style' => 'plain', 'hero_title' => '少即是多', 'footer_text' => ''],
+            'magazine' => ['accent' => '#c2410c', 'bg' => '#fffbf5', 'fg' => '#1c1917', 'muted' => '#78716c', 'radius' => 6, 'width' => 1000, 'font_size' => 17, 'font_family' => 'serif', 'header_style' => 'center', 'list_style' => 'card', 'hero_title' => '故事与洞察', 'footer_text' => ''],
+        ];
+    }
+
     public static function sanitize(array $in, array $base = []): array
     {
         $out = array_merge(self::defaults(), $base);
