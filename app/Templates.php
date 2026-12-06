@@ -42,6 +42,67 @@ final class Templates
     }
 
     /** 清洗外部传入的 token，任何非法值回落默认，防止 CSS 注入 */
+    /** 内置官方 Demo 模板：渔夫建站官网（科技风，可一键启用） */
+    public static function demo(): array
+    {
+        $body = <<<'HTML'
+<section class="as-hero"><div class="as-wrap">
+  <p class="as-badge">AnglerSites · AI 多站点内容云</p>
+  <h1>用 AI 把官网、内容与多语言一起长出来</h1>
+  <p class="as-sub">一套后台管理多站点：可视化建站、内容分层（受众→版本）、内置 SEO，开放 MCP 让智能体直接建模板、写内容、管内容。</p>
+  <p class="as-cta"><a class="btn btn-primary" href="/admin">进入后台</a> <a class="btn" href="/skills.md">智能体接入</a></p>
+</div></section>
+<section class="as-sec"><div class="as-wrap">
+  <h2>核心能力</h2>
+  <div class="as-grid">
+    <article class="as-card"><h3>多站点 · 多域名</h3><p>一个账号管理多个站点、绑定多域名，各自独立内容与外观。</p></article>
+    <article class="as-card"><h3>可视化块编辑器</h3><p>拖拽搭页面、逐块设计样式，所见即所得。</p></article>
+    <article class="as-card"><h3>受众 → 版本</h3><p>按地区/设备/来源/新老访客/AB，给不同访客不同版本。</p></article>
+    <article class="as-card"><h3>内容模型</h3><p>自定义集合与字段，内容与模板解耦。</p></article>
+    <article class="as-card"><h3>内置 SEO</h3><p>canonical / OG / JSON-LD / sitemap / robots 开箱即用。</p></article>
+    <article class="as-card"><h3>开放 MCP</h3><p>智能体用 Token 或账号密码接入，建模板、编辑模板文件、管内容。</p></article>
+  </div>
+</div></section>
+<section class="as-sec as-alt"><div class="as-wrap">
+  <h2>最新动态</h2>
+  [[list:posts limit=3]]
+</div></section>
+<section class="as-cta-sec"><div class="as-wrap">
+  <h2>开始在渔夫建站上搭建你的官网</h2>
+  <p><a class="btn btn-primary" href="/admin">立即开始</a></p>
+</div></section>
+HTML;
+        $css = <<<'CSS'
+.as-wrap{max-width:var(--t-wrap);margin:0 auto;padding:0 20px}
+.as-hero{padding:92px 0 64px;text-align:center}
+.as-badge{display:inline-block;font-size:13px;color:var(--t-accent);border:1px solid currentColor;border-radius:999px;padding:4px 12px;margin:0 0 18px}
+.as-hero h1{font-size:44px;line-height:1.15;margin:0 0 16px}
+.as-sub{color:var(--t-muted);font-size:18px;max-width:720px;margin:0 auto 26px;line-height:1.7}
+.as-cta a{margin:0 6px}
+.as-sec{padding:64px 0}
+.as-sec h2{font-size:26px;text-align:center;margin:0 0 6px}
+.as-alt{background:#f8fafc}
+.as-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:18px;margin-top:26px}
+.as-card{border:1px solid #e5e7eb;border-radius:var(--t-radius);padding:22px;background:#fff}
+.as-card h3{margin:0 0 8px;font-size:17px;color:var(--t-fg)}
+.as-card p{margin:0;color:var(--t-muted);line-height:1.7}
+.as-cta-sec{padding:72px 0;text-align:center;background:var(--t-accent);color:#fff}
+.as-cta-sec h2{color:#fff;margin:0 0 18px}
+.as-cta-sec .btn-primary{background:#fff;color:var(--t-accent);border-color:#fff}
+@media(max-width:640px){.as-hero{padding:64px 0 40px}.as-hero h1{font-size:30px}}
+CSS;
+        return [
+            'id' => '',
+            'key' => 'official-demo',
+            'name' => '渔夫建站官网 Demo（内置）',
+            'tokens' => self::defaults(),
+            'css' => $css,
+            'body' => $body,
+            'format' => self::FORMAT,
+            'builtin' => true,
+        ];
+    }
+
     public static function sanitize(array $in, array $base = []): array
     {
         $out = array_merge(self::defaults(), $base);
@@ -160,6 +221,11 @@ final class Templates
 
     public static function apply(string $siteId, string $idOrKey): array
     {
+        if ($idOrKey === 'official-demo') {
+            Settings::set($siteId, self::ACTIVE_KEY, 'official-demo');
+            Audit::log('template.apply', $siteId, 'template', '', ['key' => 'official-demo']);
+            return self::demo();
+        }
         $tpl = self::find($siteId, $idOrKey);
         if (!$tpl) {
             throw new HttpError('模板不存在', 404, 'TEMPLATE_NOT_FOUND');
@@ -174,6 +240,9 @@ final class Templates
     {
         $settings = Settings::all($siteId);
         $key = (string) ($settings[self::ACTIVE_KEY] ?? '');
+        if ($key === 'official-demo') {
+            return self::demo();
+        }
         if ($key !== '') {
             $tpl = self::find($siteId, $key);
             if ($tpl) {

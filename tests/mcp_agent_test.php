@@ -20,6 +20,10 @@ ok('template_create 传 body(编辑模板文件)', str_contains($mcp, "\$in['bod
 ok('shapeTemplate 返回 body', str_contains($mcp, "'body' => (string) (\$tpl['body']"));
 ok('内置默认主色改科技风 #4f46e5', str_contains($tpl, "'default' => '#4f46e5'"));
 ok('内置默认内容宽度 1040', str_contains($tpl, "'default' => 1040"));
+ok('内置官方Demo模板 demo()', str_contains($tpl, 'function demo()') && str_contains($tpl, "'official-demo'"));
+ok('Demo 含官网骨架 as-hero/as-grid', str_contains($tpl, 'as-hero') && str_contains($tpl, 'as-grid'));
+ok('Demo 含动态列表标签 [[list:posts]]', str_contains($tpl, '[[list:posts'));
+ok('active() 支持 official-demo', str_contains($tpl, "if (\$key === 'official-demo')"));
 
 fwrite(STDOUT, "\n========================\nPASS {$pass} / FAIL {$fail}\n");
 if ($fail > 0) { foreach ($failures as $f) { fwrite(STDOUT, "  ✗ {$f}\n"); } exit(1); }

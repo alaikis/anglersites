@@ -23,6 +23,30 @@
   </div>
 </div>
 
+<div class="card tpl-card" style="margin-bottom:var(--s4)">
+  <div class="tpl-swatch" style="background:#ffffff;border-color:#4f46e5">
+    <span class="tpl-dot" style="background:#4f46e5"></span>
+    <span class="tpl-bar" style="background:#0f172a"></span>
+    <span class="tpl-bar short" style="background:#64748b"></span>
+  </div>
+  <div class="row" style="justify-content:space-between;align-items:center;gap:8px">
+    <div style="font-weight:600">渔夫建站官网 Demo（内置）</div>
+    <?php if ((string) $activeKey === 'official-demo'): ?><span class="badge badge-success"><span class="dot"></span>使用中</span><?php endif; ?>
+  </div>
+  <div class="muted" style="font-size:12px;margin-top:4px">科技风 · 多区块官网骨架（hero / 核心能力 / 动态 / CTA）· key: official-demo</div>
+  <div class="row" style="gap:8px;margin-top:14px;flex-wrap:wrap">
+    <?php if ((string) $activeKey !== 'official-demo'): ?>
+      <form method="post" action="/admin/s/<?= Str::h($site['slug']) ?>/templates/apply" style="margin:0">
+        <input type="hidden" name="_csrf" value="<?= Str::h(Auth::csrf()) ?>">
+        <input type="hidden" name="id" value="official-demo">
+        <button class="btn btn-sm btn-primary" type="submit">启用官网 Demo</button>
+      </form>
+    <?php else: ?>
+      <span class="badge badge-success"><span class="dot"></span>当前生效</span>
+    <?php endif; ?>
+  </div>
+</div>
+
 <?php if (!$templates): ?>
   <div class="card" style="text-align:center;padding:36px 20px">
     <div style="font-size:15px;font-weight:600;margin-bottom:8px">还没有自定义模板</div>
