@@ -133,11 +133,3 @@ foreach ($variants as $v) {
     </table>
   <?php endif; ?>
 </div>
-
-<div class="card" style="margin-top:var(--s3)">
-  <div class="sub">
-    版本、受众这些配置不放在这一页了，免得列表被撑乱：点每条内容右边的「版本」进入它自己的版本页；
-    多个内容共用的条件组合在 <a href="<?= Str::h($base) ?>/souls">受众条件组</a>；跨条目的粘性版本池在
-    <a href="<?= Str::h($base) ?>/responses">响应池</a>。
-  </div>
-</div>
