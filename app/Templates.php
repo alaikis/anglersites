@@ -256,8 +256,8 @@ CSS;
             'key' => 'default',
             'name' => '内置默认',
             'tokens' => self::defaults(),
-            'css' => self::demo()['css'],
-            'body' => self::demo()['body'],
+            'css' => '',
+            'body' => '',
             'format' => self::FORMAT,
             'builtin' => true,
         ];
