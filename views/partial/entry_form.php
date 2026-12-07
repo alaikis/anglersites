@@ -40,9 +40,17 @@ $inlineMeta = $inline_meta ?? $partial;
       $opts = json_decode((string) $f['options_json'], true) ?: [];
       $req = (int) $f['required'] === 1;
     ?>
-    <?php if (!$req && !$__optOpen): $__optOpen = true; ?>
-      <details class="card" style="margin:var(--s3) 0"><summary class="card-head" style="cursor:pointer;list-style:none"><h2 style="margin:0;font-size:14px">更多字段（可选，可后补）</h2></summary><div class="card-pad">
-    <?php endif; ?>
+    <?php
+      $__primary = $req || ($f['slug'] === 'body');
+      if ($__primary && $__optOpen) {
+          $__optOpen = false;
+          echo '</div></details>';
+      }
+      if (!$__primary && !$__optOpen) {
+          $__optOpen = true;
+          echo '<details class="card" style="margin:var(--s3) 0"><summary class="card-head" style="cursor:pointer;list-style:none"><h2 style="margin:0;font-size:14px">更多字段（可选，可后补）</h2></summary><div class="card-pad">';
+      }
+    ?>
     <div class="field<?= ($f['slug'] === 'title') ? ' field-title' : '' ?>">
       <label for="<?= Str::h($name) ?>">
         <?= Str::h($f['label']) ?>

@@ -9,17 +9,15 @@ $entryTitle = $isNew
     : '编辑 · ' . (string) ($entry['data']['title'] ?? ($entry['draft']['title'] ?? $entry['slug'] ?? $entry['id']));
 $rev = $isNew ? 0 : (int) $entry['rev'];
 ?>
-<div class="page-head">
-  <div>
-    <div class="muted" style="font-size:12px;margin-bottom:4px"><a href="<?= Str::h($listUrl) ?>">← 返回列表</a></div>
-    <h1><?= Str::h($entryTitle) ?></h1>
-    <div class="sub">集合 <?= Str::h((string) $collection['name']) ?></div>
+<div class="page-head" style="margin-bottom:var(--s3);align-items:center">
+  <div class="row" style="gap:var(--s2);align-items:center">
+    <a class="btn btn-sm" href="<?= Str::h($listUrl) ?>">← 返回列表</a>
+    <span class="muted" style="font-size:12.5px">集合 <?= Str::h((string) $collection['name']) ?></span>
   </div>
   <div class="row" style="gap:var(--s2)">
     <?php if (!$isNew): ?>
-      <a class="btn btn-outline" href="<?= Str::h($base . '/entries/' . rawurlencode((string) $entry['id']) . '/blocks') ?>">页面编辑（块）</a>
+      <a class="btn btn-sm btn-outline" href="<?= Str::h($base . '/entries/' . rawurlencode((string) $entry['id']) . '/blocks') ?>">页面编辑（块）</a>
     <?php endif; ?>
-    <a class="btn" href="<?= Str::h($listUrl) ?>">返回列表</a>
   </div>
 </div>
 

@@ -632,3 +632,7 @@ body.side-collapsed .topbar .brand-text { display: none; }
 .entry-edit .edit-main .block-editor,
 .entry-edit .edit-main .prose-editor,
 .entry-edit .edit-main .rt-editor { min-height: 360px; }
+
+/* 编辑页：缩小标题字段/页头占用，给正文更多空间 */
+.entry-edit .field-title label { font-size: 13px; }
+.entry-edit .field-title input[type="text"], .entry-edit .field-title textarea { font-size: 16px; font-weight: 500; padding: 8px 10px; }
