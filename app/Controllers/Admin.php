@@ -1020,6 +1020,62 @@ final class Admin
         self::go((string) $c['site']['slug'], '/domains', '域名已解绑');
     }
 
+    /* ---------------- 多语言 ---------------- */
+
+    public static function languages(array $args): void
+    {
+        $c = self::ctx((string) $args['site'], 'i18n');
+        $sid = (string) $c['site']['id'];
+        Res::html(Views::admin('languages', [
+            'site' => $c['site'],
+            'languages' => Sites::languages($sid),
+            'defaultTag' => Sites::defaultTag($sid),
+        ], $c, '多语言'));
+    }
+
+    public static function languageCreate(array $args): void
+    {
+        Auth::assertCsrf();
+        $c = self::ctx((string) $args['site'], 'i18n');
+        $sid = (string) $c['site']['id'];
+        $b = Req::body();
+        try {
+            Sites::upsertLanguage($sid, (string) ($b['tag'] ?? ''), (string) ($b['label'] ?? ''), !empty($b['is_default']));
+            Audit::log('site.language.create', $sid, 'language', null, ['tag' => (string) ($b['tag'] ?? '')]);
+        } catch (HttpError $e) {
+            $c['flash'] = ['ok' => '', 'err' => $e->getMessage()];
+            Res::html(Views::admin('languages', [
+                'site' => $c['site'],
+                'languages' => Sites::languages($sid),
+                'defaultTag' => Sites::defaultTag($sid),
+            ], $c, '多语言'), $e->status >= 400 && $e->status < 500 ? $e->status : 400);
+            return;
+        }
+        self::go((string) $c['site']['slug'], '/languages', '语言已添加');
+    }
+
+    public static function languageDelete(array $args): void
+    {
+        Auth::assertCsrf();
+        $c = self::ctx((string) $args['site'], 'i18n');
+        $sid = (string) $c['site']['id'];
+        $tag = (string) (Req::body()['tag'] ?? '');
+        Sites::deleteLanguage($sid, $tag);
+        Audit::log('site.language.delete', $sid, 'language', $tag, []);
+        self::go((string) $c['site']['slug'], '/languages', '语言已移除');
+    }
+
+    public static function languageDefault(array $args): void
+    {
+        Auth::assertCsrf();
+        $c = self::ctx((string) $args['site'], 'i18n');
+        $sid = (string) $c['site']['id'];
+        $tag = (string) (Req::body()['tag'] ?? '');
+        Sites::setDefaultLanguage($sid, $tag);
+        Audit::log('site.language.default', $sid, 'language', $tag, []);
+        self::go((string) $c['site']['slug'], '/languages', '默认语言已切换为 ' . $tag);
+    }
+
     /* ---------------- 设置与令牌 ---------------- */
 
     public static function settings(array $args): void

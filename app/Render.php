@@ -259,7 +259,7 @@ final class Render
     }
 
     /** 站点级 SEO：站点名 / 设置里的 seo_title / 词条标题三级兜底；合并条目级覆盖（seo） */
-    public static function seo(array $site, array $settings, ?array $entry = null, string $collectionSlug = '', array $entrySeo = [], string $urlPattern = ''): array
+    public static function seo(array $site, array $settings, ?array $entry = null, string $collectionSlug = '', array $entrySeo = [], string $urlPattern = '', ?string $lang = null): array
     {
         $base = self::baseUrl($site, $settings);
         $siteTitle = trim((string) ($settings['seo_title'] ?? '')) ?: (string) $site['name'];
@@ -300,6 +300,11 @@ final class Render
         $locale = (string) ($settings['locale'] ?? $site['locale'] ?? 'zh-CN');
         $jsonld = self::jsonld($site, $entry, $title, $desc, $canonical, $ogImage, $base, $type);
 
+        // 多语言 hreflang：仅当指定语言且该条目有 ≥2 个语言版本时输出（含 x-default）
+        $hreflang = [];
+        if ($lang !== null && $entry !== null && $collectionSlug !== '') {
+            $hreflang = I18n::hreflang((string) $site['id'], $collectionSlug, (string) ($entry['slug'] ?? ''), $base !== '' ? $base : '', $locale);
+        }
         return [
             'title' => $title,
             'description' => $desc,
@@ -316,6 +321,8 @@ final class Render
             'twitter_image' => $ogImage,
             'indexable' => $indexable,
             'locale' => $locale,
+            'html_lang' => $lang ?? $locale,
+            'hreflang' => $hreflang,
             'jsonld' => $jsonld,
             'collection' => $collectionSlug,
         ];

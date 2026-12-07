@@ -1,0 +1,15 @@
+{
+  "change": "i18n-multilingual",
+  "phase": "design",
+  "mode": "beta",
+  "context_compression": "beta",
+  "canonical_spec": "openspec",
+  "generated_by": "impetus-handoff.sh",
+  "context_hash": "f5d7bedfa70770ffb764b862ce6629982b573540647479ae706a9bec4e15e3a3",
+  "files": [
+    { "path": "openspec/changes/i18n-multilingual/proposal.md", "role": "proposal", "sha256": "abf2e4e6ba8de8d0f37bf4d42becc09b48886a7872b08ca90ff0255b898ce5b8", "lines": 43 },
+    { "path": "openspec/changes/i18n-multilingual/design.md", "role": "open-design-notes", "sha256": "4a937087f3c3a1125fc2e967671e822998796229def12a516d902114d6025dd5", "lines": 53 },
+    { "path": "openspec/changes/i18n-multilingual/tasks.md", "role": "tasks", "sha256": "ae3134dfe2f1796ee8e39376f151777e431c0721606b1ca01669e3ba2a909a91", "lines": 32 },
+    { "path": "openspec/changes/i18n-multilingual/specs/i18n-multilingual/spec.md", "role": "delta-spec", "sha256": "9cd1f7b563ef9239bdd401f4ce59214fdaa3f130eaff01b9641983753ed6fef0", "lines": 73 }
+  ]
+}

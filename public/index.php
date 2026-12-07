@@ -184,6 +184,11 @@ $r->post('/admin/s/{site}/domains', [Admin::class, 'domainAdd']);
 $r->post('/admin/s/{site}/domains/{id}/primary', [Admin::class, 'domainPrimary']);
 $r->post('/admin/s/{site}/domains/{id}/verify', [Admin::class, 'domainVerify']);
 $r->post('/admin/s/{site}/domains/{id}/delete', [Admin::class, 'domainDelete']);
+// 多语言（languages）
+$r->get('/admin/s/{site}/languages', [Admin::class, 'languages']);
+$r->post('/admin/s/{site}/languages', [Admin::class, 'languageCreate']);
+$r->post('/admin/s/{site}/languages/delete', [Admin::class, 'languageDelete']);
+$r->post('/admin/s/{site}/languages/default', [Admin::class, 'languageDefault']);
 $r->get('/admin/s/{site}/settings', [Admin::class, 'settings']);
 $r->post('/admin/s/{site}/settings', [Admin::class, 'settingsSave']);
 $r->post('/admin/s/{site}/settings/tokens', [Admin::class, 'tokenCreate']);
@@ -395,7 +400,40 @@ if (!$isReserved) {
         if (preg_match('#^/go/([A-Za-z0-9._-]{1,64})/?$#', $path, $m)) {
             Routes::dispatch($site, $m[1]);
         }
-        PublicSite::render($site, $path);
+        // 多语言：消费 /{lang}/ 前缀 + ?lang，解析访客语言（cookie → Accept-Language → 站点默认）。
+        // 零变化门禁：仅当「站点注册了语言」或「本次显式带了 ?lang / 语言前缀」时才走 i18n，否则按原路径原样渲染。
+        $siteId = (string) $site['id'];
+        $registered = array_map(static fn(array $r): string => (string) $r['tag'], Sites::languages($siteId));
+        $queryLang = isset($_GET['lang']) ? (string) $_GET['lang'] : '';
+        $prefix = I18n::routeLang($registered, $path);
+        $engage = ($registered !== []) || ($queryLang !== '') || ($prefix !== null);
+        if (!$engage) {
+            PublicSite::render($site, $path);
+        } else {
+            $rest = $path;
+            if ($prefix !== null) {
+                $rest = '/' . ltrim(substr($path, strlen($prefix) + 1), '/');
+            }
+            [$lang, $writePref] = I18n::resolveLang(
+                $site,
+                (string) (Req::cookie('lang_pref') ?? ''),
+                (string) (Req::header('accept-language') ?? ''),
+                $queryLang !== '' ? $queryLang : ($prefix ?? null),
+                Sites::defaultTag($siteId)
+            );
+            if ($writePref) {
+                I18n::writePrefCookie($lang);
+            }
+            if ($queryLang !== '') {
+                // 显式 ?lang：写 cookie 后 303 回不带 lang 的同页（记住选择）
+                http_response_code(303);
+                Res::securityHeaders();
+                Res::header('Cache-Control', 'no-store');
+                Res::header('Location', $rest);
+                exit;
+            }
+            PublicSite::render($site, $rest, false, $lang);
+        }
     }
     if ($path === '/') {
         // 主域名根路径：已登录直接进控制台（保持老习惯）；其余访客看产品落地页。

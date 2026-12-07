@@ -8,7 +8,7 @@ declare(strict_types=1);
 final class PublicSite
 {
     /** @param array $site 由 SiteContext::byHost 解析出的站点 */
-    public static function render(array $site, string $path, bool $preview = false): void
+    public static function render(array $site, string $path, bool $preview = false, ?string $lang = null): void
     {
         // SEO 站点维度：sitemap.xml / robots.txt（免登录，按 Host 定位站点）
         if (!$preview && ($path === '/sitemap.xml' || $path === '/robots.txt')) {
@@ -41,7 +41,7 @@ final class PublicSite
             Res::securityHeaders();
             Res::html($out['html'], $out['status']);
         }
-        $out = self::build($site, $path);
+        $out = self::build($site, $path, null, $lang);
         $out['html'] = Shortcodes::render($out['html'], $site);
         if ($preview && Preview::isActive()) {
             $out['html'] = Preview::injectAll($out['html'], $site, $path);
@@ -55,7 +55,7 @@ final class PublicSite
      * @param ?array $template 预览时传入临时模板，覆盖站点当前生效模板
      * @return array{status:int,html:string}
      */
-    public static function build(array $site, string $path, ?array $template = null): array
+    public static function build(array $site, string $path, ?array $template = null, ?string $lang = null): array
     {
         $siteId = (string) $site['id'];
         $settings = Settings::all($siteId);
@@ -147,6 +147,17 @@ final class PublicSite
             ];
         }
 
+        // 多语言：指定语言时按 slug 重选该语言版本的条目（命中→默认(NULL)→唯一兜底）。
+        // 未配置语言 / $lang 为空时不触发，旧站点零变化。
+        if ($lang !== null && $entry !== null && $activeCollection !== null) {
+            $colSlug = (string) ($activeCollection['slug'] ?? '');
+            $entrySlug = (string) ($entry['slug'] ?? '');
+            $picked = I18n::pickEntryVersion($siteId, $colSlug, $entrySlug, $lang, Sites::defaultTag($siteId));
+            if ($picked !== null) {
+                $entry = $picked;
+            }
+        }
+
         // 条目级合规门禁：条目评级（继承站点）+ 条目级地理规则。预览（$template !== null）不拦。
         if ($template === null && $entry) {
             $d = Gate::forEntry($site, $entry);
@@ -183,7 +194,7 @@ final class PublicSite
             }, Entries::publicList($siteId, $collectionMap['pages'], 9, 0));
         }
 
-            $seo = Render::seo($site, $settings, $entry, (string) ($activeCollection['slug'] ?? ''), (array) ($entry['seo'] ?? []), (string) ($activeCollection['url_pattern'] ?? ''));
+            $seo = Render::seo($site, $settings, $entry, (string) ($activeCollection['slug'] ?? ''), (array) ($entry['seo'] ?? []), (string) ($activeCollection['url_pattern'] ?? ''), $lang);
         $menu = Render::menu($site, $pages);
 
         $theme = $template ?? Templates::active($siteId);

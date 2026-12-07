@@ -10,7 +10,7 @@ $heroTitle = (string) ($tokens['hero_title'] ?? '');
 $footerText = (string) ($tokens['footer_text'] ?? '');
 ?>
 <!doctype html>
-<html lang="<?= Str::h((string) ($seo['locale'] ?? 'zh-CN')) ?>">
+<html lang="<?= Str::h((string) ($seo['html_lang'] ?? $seo['locale'] ?? 'zh-CN')) ?>">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
@@ -20,6 +20,15 @@ $footerText = (string) ($tokens['footer_text'] ?? '');
 <?php endif; ?>
 <?php if (!empty($seo['canonical'])): ?>
 <link rel="canonical" href="<?= Str::h((string) $seo['canonical']) ?>">
+<?php endif; ?>
+<?php if (!empty($seo['hreflang'])): ?>
+    <?php foreach ((array) $seo['hreflang'] as $hl): ?>
+        <?php if (!empty($hl['xDefault'])): ?>
+            <link rel="alternate" hreflang="x-default" href="<?= Str::h((string) $hl['href']) ?>">
+        <?php else: ?>
+            <link rel="alternate" hreflang="<?= Str::h((string) $hl['lang']) ?>" href="<?= Str::h((string) $hl['href']) ?>">
+        <?php endif; ?>
+    <?php endforeach; ?>
 <?php endif; ?>
 <?php if (isset($seo['indexable']) && $seo['indexable'] === false): ?>
 <meta name="robots" content="noindex,nofollow">

@@ -132,16 +132,24 @@ final class Context
         };
     }
 
-    /** 只按 Accept-Language 首选 tag，不猜、不做指纹 */
+    /**
+     * 访客语言：cookie lang_pref（若合法）优先，否则 Accept-Language 首选 tag，否则 ''。
+     * 不引入站点默认（默认语言在已知站点的渲染层 /I18n::resolveLang 处套用，保持 Context 无副作用、
+     * 未配置多语言的站点行为不变）。机器判定字段不参与，保证非 cloaking。
+     */
     public static function language(): string
     {
+        $cookie = (string) (Req::cookie('lang_pref') ?? '');
+        if (preg_match('/^[a-z]{2,3}(-[a-z]{2,8})?$/i', $cookie)) {
+            return strtolower($cookie);
+        }
         $raw = (string) (Req::header('accept-language') ?? '');
         if (trim($raw) === '') {
             return '';
         }
         $first = strtolower(trim(explode(',', $raw)[0]));
         $first = (string) preg_split('/;\s*q=/', $first)[0];
-        return preg_match('/^[a-z]{2,3}(-[a-z0-9]{2,8})?$/', $first) === 1 ? $first : '';
+        return preg_match('/^[a-z]{2,3}(-[a-z]{2,8})?$/', $first) === 1 ? $first : '';
     }
 
     public static function referrerHost(): string

@@ -1,6 +1,8 @@
 <?php
 declare(strict_types=1);
 
+require_once __DIR__ . '/I18n.php';
+
 /* ============================================================
  * 仓储层：站点 / 集合 / 内容 / 媒体 / 域名
  * 铁律：所有内容侧查询必须带 site_id
@@ -43,6 +45,75 @@ final class Sites
             Db::update('sites', $allowed, 'id = :id', ['id' => $siteId]);
         }
         return Db::one('SELECT * FROM sites WHERE id = ?', [$siteId]);
+    }
+
+    /* ---------------- 多语言（languages 注册表） ---------------- */
+
+    /** 站点已注册（未删）语言；默认语言置顶 */
+    public static function languages(string $siteId): array
+    {
+        return Db::all('SELECT * FROM languages WHERE site_id = ? AND deleted_at IS NULL ORDER BY is_default DESC, tag ASC', [$siteId]);
+    }
+
+    /** 站点默认语言 tag：languages.is_default 覆盖 sites.locale，未设回落 zh-CN */
+    public static function defaultTag(string $siteId): string
+    {
+        $d = Db::val('SELECT tag FROM languages WHERE site_id = ? AND is_default = 1 AND deleted_at IS NULL LIMIT 1', [$siteId]);
+        if (is_string($d) && $d !== '') {
+            return $d;
+        }
+        $loc = (string) (Db::val('SELECT locale FROM sites WHERE id = ?', [$siteId]) ?: '');
+        return $loc !== '' ? $loc : 'zh-CN';
+    }
+
+    /** 新增/更新一条语言（同 tag 幂等）；isDefault=1 时把该站其余默认清零 */
+    public static function upsertLanguage(string $siteId, string $tag, string $label = '', bool $isDefault = false): array
+    {
+        $tag = strtolower(trim($tag));
+        if ($tag === '') {
+            throw new HttpError('语言 tag 不能为空', 422, 'INVALID_LANG');
+        }
+        if (preg_match('/^[a-z]{2,3}(-[a-z]{2,8})?$/i', $tag) !== 1) {
+            throw new HttpError('语言 tag 格式不正确', 422, 'INVALID_LANG');
+        }
+        $now = Str::now();
+        $cur = Db::one('SELECT * FROM languages WHERE site_id = ? AND lower(tag) = ? AND deleted_at IS NULL', [$siteId, $tag]);
+        if ($cur) {
+            $set = ['label' => $label !== '' ? $label : (string) ($cur['label'] ?? ''), 'updated_at' => $now];
+            if ($isDefault) {
+                $set['is_default'] = 1;
+            }
+            Db::update('languages', $set, 'id = :id', ['id' => $cur['id']]);
+            if ($isDefault) {
+                self::setDefaultLanguage($siteId, $tag);
+            }
+            return Db::one('SELECT * FROM languages WHERE id = ?', [$cur['id']]);
+        }
+        $id = Str::shortuuid();
+        Db::insert('languages', [
+            'id' => $id, 'site_id' => $siteId, 'tag' => $tag, 'label' => $label,
+            'is_default' => $isDefault ? 1 : 0, 'created_at' => $now, 'updated_at' => $now,
+        ]);
+        if ($isDefault) {
+            self::setDefaultLanguage($siteId, $tag);
+        }
+        return Db::one('SELECT * FROM languages WHERE id = ?', [$id]);
+    }
+
+    /** 软删一条语言 */
+    public static function deleteLanguage(string $siteId, string $tag): void
+    {
+        $row = Db::one('SELECT * FROM languages WHERE site_id = ? AND lower(tag) = ? AND deleted_at IS NULL', [$siteId, strtolower(trim($tag))]);
+        if ($row) {
+            Db::update('languages', ['deleted_at' => Str::now(), 'updated_at' => Str::now()], 'id = :id', ['id' => $row['id']]);
+        }
+    }
+
+    /** 设某语言为站点默认（其余默认清零，原子） */
+    public static function setDefaultLanguage(string $siteId, string $tag): void
+    {
+        Db::q('UPDATE languages SET is_default = 0, updated_at = ? WHERE site_id = ?', [Str::now(), $siteId]);
+        Db::q('UPDATE languages SET is_default = 1, updated_at = ? WHERE site_id = ? AND lower(tag) = ? AND deleted_at IS NULL', [Str::now(), $siteId, strtolower(trim($tag))]);
     }
 
     /**
@@ -316,6 +387,10 @@ final class Entries
     /** 草稿与线上双版本：data_json=线上，draft_json=未上线改动 */
     public static function create(string $siteId, array $collection, array $data, string $status = 'draft', array $seo = []): array
     {
+        // 语言版本：locale 是「条目维度」的特殊键（非集合字段）。空/非法 → NULL（站点默认版）；合法 tag → 小写 tag（该语言版本）
+        $locale = I18n::normalizeTag((string) ($data['locale'] ?? ''));
+        $locale = $locale !== '' ? $locale : null;
+        unset($data['locale']);
         $__rawSlug = trim((string) ($data['slug'] ?? ''));
         $__ss = Settings::all($siteId);
         $slug = $__rawSlug !== '' ? $__rawSlug : Str::slugOf(
@@ -324,7 +399,7 @@ final class Entries
             ($__ss['slug_lowercase'] ?? '1') !== '0',
             (int) ($__ss['slug_max_length'] ?? 80)
         );
-        $slug = self::uniqueSlug($siteId, $collection['id'], $slug);
+        $slug = self::uniqueSlug($siteId, $collection['id'], $slug, null, $locale);
         $data['slug'] = $slug;
         $judged = self::validate($collection, $data);
         $id = Str::shortuuid();
@@ -336,7 +411,7 @@ final class Entries
             'id' => $id,
             'site_id' => $siteId,
             'collection_id' => $collection['id'],
-            'locale' => 'zh-CN',
+            'locale' => $locale,
             'slug' => $slug,
             'status' => $status,
             'data_json' => json_encode($status === 'published' ? $judged : []),
@@ -546,20 +621,27 @@ final class Entries
         return $v;
     }
 
-    public static function uniqueSlug(string $siteId, string $collectionId, string $slug, ?string $exceptId = null): string
+    public static function uniqueSlug(string $siteId, string $collectionId, string $slug, ?string $exceptId = null, ?string $locale = null): string
     {
         $base = $slug === '' ? 'entry' : $slug;
         $try = $base;
         $i = 1;
+        $sql = 'SELECT id FROM entries WHERE site_id = ? AND collection_id = ? AND slug = ? AND deleted_at IS NULL';
+        $args = [$siteId, $collectionId, $try];
+        if ($locale !== null && $locale !== '') {
+            $sql .= ' AND lower(locale) = ?';
+            $args[] = strtolower($locale);
+        }
         while (true) {
-            $row = Db::one(
-                'SELECT id FROM entries WHERE site_id = ? AND collection_id = ? AND slug = ? AND deleted_at IS NULL',
-                [$siteId, $collectionId, $try]
-            );
+            $row = Db::one($sql, $args);
             if (!$row || $row['id'] === $exceptId) {
                 return $try;
             }
             $try = $base . '-' . (++$i);
+            $args = [$siteId, $collectionId, $try];
+            if ($locale !== null && $locale !== '') {
+                $args[] = strtolower($locale);
+            }
         }
     }
 

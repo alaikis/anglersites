@@ -59,6 +59,7 @@ $navGroups = [
         'label' => '系统',
         'items' => [
             ['key' => 'settings', 'label' => '设置与令牌', 'icon' => 'settings', 'href' => $base . '/settings'],
+            ['key' => 'i18n',     'label' => '多语言',     'icon' => 'globe',    'href' => $base . '/languages'],
             ['key' => 'access',   'label' => '访问控制',   'icon' => 'key',      'href' => $base . '/access'],
             ['key' => 'tokens',   'label' => 'API 令牌',   'icon' => 'key',      'href' => $base . '/settings#tokens'],
             ['key' => 'docs',     'label' => '使用文档',   'icon' => 'book',     'href' => $base . '/docs'],
