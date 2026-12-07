@@ -1,0 +1,7 @@
+{
+  "gate": "PASS",
+  "profile": "standard",
+  "summary": "当前改动均为 PHP/JS/CSS/Markdown，JVM/Java 规则集未命中任何可审查文件，按 impetus-review 规则生成空 PASS 报告。",
+  "conclusion": "无阻塞问题。实现正确性已由 PHP 块测试（blocks_test/blocks_render_test/blocks_editor_test/blocks_wysiwyg_test/blocks_design_test，全部 FAIL 0）与 php -l 语法检查覆盖。",
+  "issues": []
+}

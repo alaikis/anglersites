@@ -568,23 +568,9 @@ body.side-collapsed .sidebar .nav-group .nav-group-body{display:flex}
 .blk-edit-sum::-webkit-details-marker { display: none; }
 .blk-item-head { position: sticky; top: 0; z-index: 5; background: #fff; }
 .blk-item:hover .blk-item-head { box-shadow: 0 4px 14px rgba(0,0,0,.10); border-radius: 8px; }
-.blk-preview-wrap { position: fixed; inset: 0; z-index: 2147483000; background: rgba(0,0,0,.5); display: none; }
-.blk-preview-wrap.open { display: block; }
-.blk-preview-frame { position: absolute; inset: 24px; width: calc(100% - 48px); height: calc(100% - 48px); border: 0; border-radius: 8px; background: #fff; }
-.blk-preview-close { position: absolute; top: 32px; right: 40px; z-index: 1; }
 .blk-ai-gen { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 8px; }
 
 .blk-quickadd { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 8px; }
-
-/* 沉浸画布 + 设计（block-editor-design-mode） */
-body.blk-immersive .sidebar, body.blk-immersive .topbar { display: none !important; }
-body.blk-immersive .shell { min-height: 100vh; }
-body.blk-immersive .main { padding: 0; }
-.blk-site-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 14px 24px; border-bottom: 1px solid #e5e7eb; background: #fff; position: sticky; top: 0; z-index: 20; }
-.blk-site-head .brand { display: flex; align-items: center; gap: 8px; font-weight: 600; text-decoration: none; color: inherit; }
-.blk-site-head .brand-mark { display: inline-flex; width: 26px; height: 26px; align-items: center; justify-content: center; border-radius: 6px; background: #2f6fed; color: #fff; }
-.blk-site-foot { padding: 24px; border-top: 1px solid #e5e7eb; color: #6b7280; font-size: 13px; text-align: center; }
-.blk-immersive .blk-props .blk-props-title { margin-top: 14px; }
 
 /* 内容新增/编辑页：主操作吸附 + 可选字段折叠 */
 .entry-edit .save-bar { position: sticky; bottom: 0; z-index: 6; background: var(--c-surface); border-top: 1px solid var(--c-border); }

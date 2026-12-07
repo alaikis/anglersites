@@ -1,0 +1,65 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <title>代码评审报告</title>
+  <style>
+    :root { --bg:#E0F2FE; --card:#FFFFFF; --primary:#0284C7; --border:#BAE6FD;
+            --high:#DC2626; --med:#D97706; --low:#059669;
+            --code-bg:#1E293B; --code-fg:#E2E8F0; --text:#1E293B; }
+    * { box-sizing: border-box; }
+    body { margin:0; background:var(--bg); color:var(--text);
+           font:14px/1.6 -apple-system,"Segoe UI",Helvetica,Arial,sans-serif; padding:24px; }
+    .wrap { max-width: 960px; margin: 0 auto; }
+    h1 { font-size:24px; font-weight:700; color:var(--primary); margin:0 0 16px; }
+    .card { background:var(--card); border:1px solid var(--border); border-radius:8px;
+            padding:16px 20px; margin-bottom:16px; box-shadow:0 1px 3px rgba(0,0,0,.05); }
+    .card h2 { font-size:18px; font-weight:600; color:var(--primary); margin:0 0 12px; }
+    dl { margin:0; } dt { font-weight:600; } dd { margin:0 0 6px 0; }
+    .badge { display:inline-block; padding:2px 8px; border-radius:10px; font-size:12px; font-weight:600;
+             background:var(--primary); color:#fff; margin-right:6px; }
+    .badge.pass { background:var(--low); }
+    .badge.none { background:var(--border); color:var(--text); }
+    .stats { display:flex; flex-wrap:wrap; gap:8px 16px; }
+    code { background:#f1f5f9; padding:1px 5px; border-radius:4px; font-size:12px;
+           font-family:Consolas,Menlo,monospace; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <h1>代码评审报告</h1>
+
+    <div class="card">
+      <h2>1. 基础信息</h2>
+      <dl>
+        <dt>基准</dt><dd><code>662961d4</code>（plan base-ref）</dd>
+        <dt>目标</dt><dd><code>ai/administrator/block-editor-page-refactor</code> @ <code>HEAD</code></dd>
+        <dt>生成时间</dt><dd>2026-12-07 11:34:03</dd>
+        <dt>模式</dt><dd>local</dd>
+        <dt>OpenSpec 规格目录</dt><dd><code>openspec/changes/block-editor-page-refactor/specs</code></dd>
+      </dl>
+    </div>
+
+    <div class="card">
+      <h2>2. 改动统计</h2>
+      <div class="stats">
+        <span class="badge pass">PASS</span>
+        <span class="badge none">0 问题（HIGH 0 · MEDIUM 0 · LOW 0）</span>
+        <span class="badge none">6 变更文件 · 0 可审查</span>
+        <span class="badge none">+199 / -323</span>
+      </div>
+      <p style="margin:12px 0 0">说明：改动均为 PHP/JS/CSS/Markdown，JVM/Java 规则集未命中任何可审查文件，按 impetus-review 规则生成空 PASS 报告。实现正确性由 5 个 PHP 块测试（全部 FAIL 0）与 <code>php -l</code> 兜底。</p>
+    </div>
+
+    <div class="card">
+      <h2>3. 问题列表</h2>
+      <p>无。</p>
+    </div>
+
+    <div class="card">
+      <h2>4. 结论</h2>
+      <p>无阻塞问题，可进入归档。实现层风险点（旧标记残留、CSS/JS 误删、测试断言写反）已在构建阶段用全仓 grep 与 5 个块测试验证通过。</p>
+    </div>
+  </div>
+</body>
+</html>

@@ -1,6 +1,7 @@
 # block-editor-wysiwyg delta spec
 
 ## Requirements
+
 ### Requirement: 块编辑器以真实渲染画布呈现
 块编辑器 SHALL 在编辑画布中以真实块外观呈现每个块（服务端 `renderBlock`），每个块容器 MUST 携带其块 ref（`data-ref`）；块的增删改排序 MUST 保存后与前台一致。
 
@@ -25,11 +26,16 @@
 - **THEN** 该块提交数据同步更新，保存生效
 
 ### Requirement: 整页预览
-块编辑器 SHALL 提供整页预览，在真实主题下展示当前内容（通过签名预览 iframe）。
+块编辑器 SHALL 提供整页预览，在真实主题下展示当前内容；预览 MUST 通过页面顶部「整页预览」入口（`data-open-canvas`）打开整页浮层（`#blk-fp`），浮层内 iframe（`#blk-fp-frame`）加载签名预览地址。旧的侧边 iframe 切换入口（`data-toggle-preview`）MUST NOT 再作为预览入口。
 
-#### Scenario: 切换到整页预览
-- **WHEN** 点击预览
-- **THEN** 在 iframe 中展示真实主题下的页面
+#### Scenario: 打开整页预览
+- **WHEN** 点击「整页预览」
+- **THEN** 打开 `#blk-fp` 浮层，`#blk-fp-frame` 展示真实主题下的页面
+- **AND** 浮层可关闭并返回编辑画布
+
+#### Scenario: 不再使用旧侧边预览
+- **WHEN** 打开块编辑器页面
+- **THEN** 页面不包含 `data-toggle-preview` 入口与 `#blk-preview-frame` 元素
 
 ### Requirement: 内联组件分身配置
 块编辑器 SHALL 在选中块时就地配置其分身（条件 + 替换内容 + 命中预览），并 MUST NOT 以说明性文字/空态提示代替功能。
