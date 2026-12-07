@@ -1,0 +1,14 @@
+{
+  "change": "block-editor-immersive-canvas",
+  "phase": "design",
+  "mode": "compact",
+  "canonical_spec": "openspec",
+  "generated_by": "impetus-handoff.sh",
+  "context_hash": "43618dab26e5c6eb0b7fe3c8197734df490baa7f07c9dc6edf0ac5452bb3abee",
+  "files": [
+    { "path": "openspec/changes/block-editor-immersive-canvas/proposal.md", "sha256": "8e18474bc07c515a42ff67818e63d71e5ac0fafe4373e7895f3b2684934fda2a" },
+    { "path": "openspec/changes/block-editor-immersive-canvas/design.md", "sha256": "555ae4b34ad5414dea97213600a1ae0ebdfa54ce136a0634533616507b1c42eb" },
+    { "path": "openspec/changes/block-editor-immersive-canvas/tasks.md", "sha256": "85ebf48163c2e1513156b099dc16beb0e82f30e538953b4aa34a6dac9c7b4dd3" },
+    { "path": "openspec/changes/block-editor-immersive-canvas/specs/block-canvas-layout/spec.md", "sha256": "7aad9a8cabe585f2d15ba3e97536a1fb6a959ef266e2e52d74f755b7148a259a" }
+  ]
+}

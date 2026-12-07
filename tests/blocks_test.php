@@ -71,6 +71,36 @@ $doc = Blocks::normalizeDocument([
 ]);
 ok(count($doc) === 2, '整份文档里非法块被跳过');
 
+echo "== layout 清洗 ==\n";
+$l1 = Blocks::cleanLayout(['mode' => 'free', 'x' => 10, 'y' => 20, 'w' => 300, 'h' => 40, 'z' => 5, 'unknown_key' => 'drop']);
+ok($l1 === ['mode' => 'free', 'x' => 10, 'y' => 20, 'w' => 300, 'h' => 40, 'z' => 5], 'cleanLayout 合法值全保留且丢弃未知键');
+$l2 = Blocks::cleanLayout(['mode' => 'free', 'x' => 99999, 'y' => -5, 'w' => 0, 'h' => 100000, 'z' => 999]);
+ok($l2['x'] === 99999 && $l2['y'] === 0 && $l2['w'] === 0 && $l2['h'] === 99999 && $l2['z'] === 999, 'cleanLayout 越界值被裁剪到 [0,99999]（z 上限 999）');
+$l3 = Blocks::cleanLayout(['mode' => 'weird', 'x' => 3]);
+ok($l3['mode'] === 'flow', 'cleanLayout 非法 mode 归 flow');
+$l4 = Blocks::cleanLayout([]);
+ok($l4 === [], 'cleanLayout 空输入返回空数组');
+// 全默认/空输入（编辑器无条件提交的空字符串 → 归零 + flow）视为无布局，必须返回空数组，
+// 保证 legacy 块保存后 normalize 不写 layout 键（无 layout 不写 / 旧数据字节级不变）
+$l5a = Blocks::cleanLayout(['mode' => '', 'x' => '', 'y' => '', 'w' => '', 'h' => '', 'z' => '']);
+ok($l5a === [], 'cleanLayout 全默认/空输入返回空数组（无布局，legacy 块保持无该键）');
+// 缺键的零值 flow 输入（等价于编辑器未填写任何坐标）同样视为无布局
+$l5b = Blocks::cleanLayout(['x' => 0, 'y' => 0, 'w' => 0, 'h' => 0, 'z' => 0]);
+ok($l5b === [], 'cleanLayout flow + 全零坐标视为无布局');
+// free 模式（即使坐标全零）是真实布局意图，必须保留 layout（非空）
+$l5c = Blocks::cleanLayout(['mode' => 'free']);
+ok($l5c === ['mode' => 'free', 'x' => 0, 'y' => 0, 'w' => 0, 'h' => 0, 'z' => 0], 'cleanLayout free 模式（含全零坐标）保留为真实布局');
+// 任一非零坐标（即便 mode=flow）携带定位信息 → 保留 layout
+$l5d = Blocks::cleanLayout(['mode' => 'flow', 'x' => 100]);
+ok(is_array($l5d) && $l5d !== [], 'cleanLayout 非零坐标（flow 亦）保留 layout');
+// 真实 free 块（合法值全保留）：与 l1 同一断言，确认「合法保留」基线不回归
+ok(Blocks::cleanLayout(['mode' => 'free', 'x' => 10, 'y' => 20, 'w' => 300, 'h' => 40, 'z' => 5, 'unknown_key' => 'drop'])
+    === ['mode' => 'free', 'x' => 10, 'y' => 20, 'w' => 300, 'h' => 40, 'z' => 5], 'cleanLayout 真实 free 块坐标全保留且丢弃未知键');
+$bl = Blocks::normalize(['id' => 'blk_lay01', 'type' => 'heading', 'data' => ['text' => 'A'], 'layout' => ['mode' => 'free', 'x' => 1, 'y' => 2]]);
+ok(is_array($bl) && $bl['layout'] === ['mode' => 'free', 'x' => 1, 'y' => 2, 'w' => 0, 'h' => 0, 'z' => 0], 'normalize 带 layout 时写入清洗后的坐标');
+$bl2 = Blocks::normalize(['id' => 'blk_lay02', 'type' => 'heading', 'data' => ['text' => 'A']]);
+ok(is_array($bl2) && !isset($bl2['layout']), 'normalize 无 layout 时不写该键（legacy 数据字节不变）');
+
 echo "== 渲染 ==\n";
 $entry = ['id' => 'e1', 'site_id' => 's1', 'data' => ['_blocks' => $doc]];
 ok(count(Blocks::documentOf($entry)) === 2, 'documentOf 从 data._blocks 读出块');

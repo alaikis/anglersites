@@ -60,6 +60,25 @@ $css = (string) file_get_contents($root . '/public/assets/app.css');
 ok('CSS 已移除旧预览规则', !str_contains($css, '.blk-preview-wrap'));
 ok('CSS 已移除沉浸规则', !str_contains($css, 'blk-immersive'));
 
+// Task 4：全屏沉浸（开关 + 悬浮工具条 + sessionStorage + #blk-fp 浮层可用）
+ok('视图含「全屏」按钮 data-fullscreen-toggle', str_contains($view, 'data-fullscreen-toggle') && str_contains($view, '全屏'));
+ok('视图含 body.blk-fullscreen 切换标记（退出/返回）', str_contains($view, 'blk-fullscreen') && str_contains($view, '退出全屏') && str_contains($view, '返回编辑'));
+ok('视图含悬浮工具条 .blk-fs-toolbar（返回/保存/退出全屏标记）', str_contains($view, 'blk-fs-toolbar') && str_contains($view, 'data-fs-back') && str_contains($view, 'data-fs-save') && str_contains($view, 'data-fs-exit'));
+ok('视图悬浮工具条含缩放控制 [data-zoom-in] / [data-zoom-out]', str_contains($view, 'data-zoom-in') && str_contains($view, 'data-zoom-out'));
+ok('视图 #blk-fp 整页预览浮层仍可参考（id+frame）', str_contains($view, 'id="blk-fp"') && str_contains($view, 'blk-fp-frame'));
+
+ok('blocks.js 含全屏切换 body.blk-fullscreen classList', str_contains($js, "body.classList.toggle('blk-fullscreen'") && str_contains($js, 'sessionStorage'));
+ok('blocks.js 含 sessionStorage 记忆 blk_fullscreen', str_contains($js, 'sessionStorage') && str_contains($js, 'blk_fullscreen'));
+ok('blocks.js 含全屏工具条绑定 data-fs-back / data-fs-exit', str_contains($js, 'data-fs-back') && str_contains($js, 'data-fs-exit') && str_contains($js, 'data-fullscreen-toggle'));
+ok('blocks.js 含 退出全屏 标记', str_contains($js, '退出全屏'));
+
+ok('app.css 含 body.blk-fullscreen 规则', str_contains($css, 'body.blk-fullscreen'));
+ok('app.css 全屏隐藏 .topbar', str_contains($css, 'body.blk-fullscreen .topbar'));
+ok('app.css 全屏隐藏 .sidebar', str_contains($css, 'body.blk-fullscreen .sidebar'));
+ok('app.css 全屏画布占满视口（.blk-canvas-viewport 全屏规则）', str_contains($css, 'body.blk-fullscreen .blk-canvas-viewport'));
+ok('app.css 全屏悬浮工具条 .blk-fs-toolbar + z-index', str_contains($css, '.blk-fs-toolbar') && str_contains($css, 'body.blk-fullscreen .blk-fs-toolbar'));
+ok('app.css #blk-fp 浮层 z-index 高于全屏工具条（浮层可盖住）', str_contains($css, '#blk-fp') && (int) preg_match('/#blk-fp\s*\{[^}]*z-index\s*:\s*(\d+)/', $css, $m) > 0 ? (int) $m[1] > 1000 : false);
+
 fwrite(STDOUT, "\n========================\nPASS {$pass} / FAIL {$fail}\n");
 if ($fail > 0) { foreach ($failures as $f) { fwrite(STDOUT, "  ✗ {$f}\n"); } exit(1); }
 exit(0);

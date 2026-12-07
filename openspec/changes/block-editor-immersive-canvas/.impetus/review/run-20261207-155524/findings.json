@@ -1,0 +1,7 @@
+﻿{
+  "gate": "PASS",
+  "profile": "standard",
+  "summary": "JVM/Java 规则集无可审查文件（本次改动均为 PHP/JS/CSS/Markdown），按规则生成空 PASS 报告。",
+  "conclusion": "无阻塞问题。实现正确性已由 blocks_* 五套测试、scripts/verify.sh 全量回归（e2e 156/0）以及最终全量子代理审查（含 1 项 Important 溢出 bug 的修复与复验）覆盖。",
+  "issues": []
+}

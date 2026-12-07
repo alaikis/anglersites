@@ -37,6 +37,9 @@ ok('右栏 AI 建议一键采用 adoptVariant', str_contains($js, 'AI 建议并�
 ok('window.__BLK 含 saveUrl', str_contains($view, 'saveUrl'));
 ok('AI 生成返回 fields_html（可见可编辑字段）', str_contains($aiAdmin, 'fields_html') && str_contains($js, 'fieldsHtml') && str_contains($js, '__UID__'));
 
+// Task 3：AI 生成节点含隐藏 layout 输入
+ok('AI 生成节点含隐藏 blocks[uid][layout][mode] 输入', str_contains($js, "[layout][mode]"));
+
 ok('路由 /blocks/ai/generate 已注册', str_contains($index, '/blocks/ai/generate'));
 ok('路由 /blocks/variants/ai-suggest 已注册', str_contains($index, '/blocks/variants/ai-suggest'));
 ok('Ai::generateBlock 存在', str_contains($ai, 'function generateBlock('));

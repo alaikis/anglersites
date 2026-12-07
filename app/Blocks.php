@@ -286,7 +286,38 @@ final class Blocks
         if ($note !== '') {
             $block['note'] = mb_substr(strip_tags($note), 0, 120);
         }
+        // 自由布局坐标：清洗后非空才写，无布局的 legacy 块保持原样（不写该键）
+        $layout = self::cleanLayout(is_array($raw['layout'] ?? null) ? $raw['layout'] : []);
+        if ($layout !== []) {
+            $block['layout'] = $layout;
+        }
         return $block;
+    }
+
+    /**
+     * 自由布局坐标清洗（Wix 式自由画布）：
+     *   mode 白名单 flow/free（非法归 flow），x/y/w/h 钳到 [0,99999]，z 钳到 [0,999]；
+     *   未知键一律丢弃，全空输入返回空数组（调用方据此决定是否写该键）。
+     */
+    public static function cleanLayout(array $in): array
+    {
+        // 全空输入视为无布局：返回空数组，调用方（normalize）据此不写 layout 键
+        if ($in === []) {
+            return [];
+        }
+        $mode = in_array((string) ($in['mode'] ?? ''), ['flow', 'free'], true) ? (string) $in['mode'] : 'flow';
+        $out = ['mode' => $mode];
+        foreach (['x', 'y', 'w', 'h'] as $k) {
+            $out[$k] = isset($in[$k]) ? max(0, min(99999, (int) $in[$k])) : 0;
+        }
+        $out['z'] = isset($in['z']) ? max(0, min(999, (int) $in['z'])) : 0;
+        // flow + 全零坐标 = 无定位信息（legacy 块编辑器无条件提交空串即此形态）→ 返回空数组，
+        // normalize 据此不写 layout 键，保证「无 layout 不写 / 旧数据字节级不变」。
+        // free 模式或任一非零坐标携带定位信息，必须保留 layout。
+        if ($out['mode'] === 'flow' && $out['x'] === 0 && $out['y'] === 0 && $out['w'] === 0 && $out['h'] === 0 && $out['z'] === 0) {
+            return [];
+        }
+        return $out;
     }
 
     /**
@@ -512,29 +543,130 @@ final class Blocks
     /* ---------------- 渲染 ---------------- */
 
     /**
+     * 自由布局画布基线宽（设计单位）：画布按 1200 设计单位宽排版，
+     * 横坐标 x/w 按 (值/1200*100)% 百分比换算，纵坐标 y/h 直接取 px。
+     * 窄屏降级钩子由 .blk-doc--free 承载（见 app.css 媒体查询）。
+     */
+    public const CANVAS_W = 1200;
+    /** 自由布局容器高度在最大 (y+h) 之上预留的边距（px） */
+    public const FREE_MARGIN = 24;
+    /**
+     * 自由块 h=0（auto 高度）时容器高度计算所用的单块高度下限（设计单位 = px）。
+     * h=0 是新建 free 块的默认形态：cleanLayout 默认 h=0，编辑器切 free / applyFreePos 均不写 h，
+     * 此时块 absolute 定位、高度由内容撑开；绝对定位子元素不撑高父容器，
+     * 若按 y+h=0 计算容器 min-height 会近乎塌缩，内容溢出容器底部与后续内容重叠。
+     * 故取一个典型内容块的下限（约 120px，覆盖标题/短段落）作为 headroom。
+     */
+    public const FREE_BLOCK_MIN_H = 120;
+
+    /**
+     * 自由布局坐标→CSS 片段：x/w 走 1200 基线百分比，y/h 走 px。
+     * 数值一律取整 + Str::h 转义，防 CSS 注入；越界由上游 cleanLayout 钳制。
+     */
+    private static function freeCss(array $layout): string
+    {
+        // 坐标取整后再走 1200 基线百分比 / px，Str::h 转义防注入；越界由 cleanLayout 钳制
+        $x = max(0, min(99999, (int) ($layout['x'] ?? 0)));
+        $y = max(0, min(99999, (int) ($layout['y'] ?? 0)));
+        $w = max(0, min(99999, (int) ($layout['w'] ?? 0)));
+        $z = max(0, min(999, (int) ($layout['z'] ?? 0)));
+        $pct = static fn(int $v): string => Str::h((int) round($v * 100 / self::CANVAS_W)) . '%';
+        $css = ['position:absolute'];
+        $css[] = 'left:' . $pct($x);
+        $css[] = 'top:' . Str::h($y) . 'px';
+        $css[] = 'width:' . $pct($w);
+        if ($z > 0) {
+            $css[] = 'z-index:' . Str::h($z);
+        }
+        return implode(';', $css);
+    }
+
+    /**
+     * 自由布局文档容器高度：取所有 free 块 (y+h) 最大值 + 边距，钳到 [0,99999]。
+     * h=0 视为 auto 高度（编辑器新建 free 块的默认形态，cleanLayout / applyFreePos 均不写 h）：
+     * 块 absolute 定位、高度由内容撑开，而绝对定位子元素不撑高父容器，若按 y+0 计算容器会塌缩、
+     * 内容溢出底部与后续内容重叠。故 h=0 的块按 FREE_BLOCK_MIN_H 下限预留 headroom，
+     * 保证容器至少容纳一个典型内容块的高度（详见 FREE_BLOCK_MIN_H 常量说明）。
+     */
+    private static function freeDocHeight(array $blocks): int
+    {
+        $max = 0;
+        foreach ($blocks as $block) {
+            if (!is_array($block)) {
+                continue;
+            }
+            $layout = is_array($block['layout'] ?? null) ? $block['layout'] : [];
+            if ((string) ($layout['mode'] ?? '') !== 'free') {
+                continue;
+            }
+            $y = max(0, min(99999, (int) ($layout['y'] ?? 0)));
+            $h = max(0, min(99999, (int) ($layout['h'] ?? 0)));
+            // h=0 = auto 高度：用 FREE_BLOCK_MIN_H 下限兜底，避免容器塌缩导致内容溢出
+            $effectiveH = $h > 0 ? $h : self::FREE_BLOCK_MIN_H;
+            $max = max($max, $y + $effectiveH);
+        }
+        return $max === 0 ? 0 : min(99999, $max + self::FREE_MARGIN);
+    }
+
+    /**
      * 整份文档渲染，含组件级分身。
      * 分身在 Variants 表，target=block + target_ref=块 id；命中即覆盖该块。
+     * 任一块 layout.mode=free 时切换为画布模式：容器 .blk-doc--free
+     * （position:relative + 计算高度），free 块绝对定位，flow 块保持堆叠。
      */
     public static function renderDocument(array $blocks, array $ctx, ?string $siteId = null, ?string $entryId = null): string
     {
         if ($blocks === []) {
             return '';
         }
-        $out = [];
+        // 先解析每个块：渲染 + 判定布局模式（变体保留块自身 layout，只覆盖内容/字段）
+        $parsed = [];
+        $hasFree = false;
         foreach ($blocks as $block) {
             if (!is_array($block) || !is_string($block['type'] ?? null)) {
                 continue;
             }
             $block = self::applyVariant($block, $siteId, $entryId, $ctx);
             $html = self::renderBlock($block, $ctx);
-            if (trim($html) !== '') {
-                $ref = (string) ($block['id'] ?? '');
-                $css = self::styleToCss(is_array($block['style'] ?? null) ? $block['style'] : []);
-                $attr = $css !== '' ? ' style="' . htmlspecialchars($css, ENT_QUOTES) . '"' : '';
-                $out[] = '<div class="blk-wrap" data-blkref="' . htmlspecialchars($ref, ENT_QUOTES) . '"' . $attr . '>' . $html . '</div>';
+            if (trim($html) === '') {
+                continue;
             }
+            $layout = is_array($block['layout'] ?? null) ? $block['layout'] : [];
+            $mode = (string) ($layout['mode'] ?? 'flow');
+            if ($mode === 'free') {
+                $hasFree = true;
+            }
+            $parsed[] = ['block' => $block, 'html' => $html, 'layout' => $layout, 'mode' => $mode];
         }
-        return $out === [] ? '' : '<div class="blk-doc">' . implode("\n", $out) . '</div>';
+        if ($parsed === []) {
+            return '';
+        }
+        if (!$hasFree) {
+            // 回归基线：无自由布局 → 旧 .blk-doc 顺序输出，字节级不变
+            $out = [];
+            foreach ($parsed as $p) {
+                $ref = (string) ($p['block']['id'] ?? '');
+                $css = self::styleToCss(is_array($p['block']['style'] ?? null) ? $p['block']['style'] : []);
+                $attr = $css !== '' ? ' style="' . htmlspecialchars($css, ENT_QUOTES) . '"' : '';
+                $out[] = '<div class="blk-wrap" data-blkref="' . htmlspecialchars($ref, ENT_QUOTES) . '"' . $attr . '>' . $p['html'] . '</div>';
+            }
+            return '<div class="blk-doc">' . implode("\n", $out) . '</div>';
+        }
+        // 画布模式：free 块绝对定位，flow 块块级堆叠（窄屏由 CSS 降级）
+        $height = self::freeDocHeight(array_map(static fn($p) => $p['block'], $parsed));
+        $docStyle = ' position:relative;min-height:' . Str::h($height) . 'px;';
+        $lines = [];
+        foreach ($parsed as $p) {
+            $ref = (string) ($p['block']['id'] ?? '');
+            $style = self::styleToCss(is_array($p['block']['style'] ?? null) ? $p['block']['style'] : []);
+            if ($p['mode'] === 'free') {
+                $style = $style !== '' ? $style . ';' . self::freeCss($p['layout']) : self::freeCss($p['layout']);
+            }
+            $attr = $style !== '' ? ' style="' . htmlspecialchars($style, ENT_QUOTES) . '"' : '';
+            $lines[] = '<div class="blk-wrap" data-blkref="' . htmlspecialchars($ref, ENT_QUOTES) . '"' . $attr . '>' . $p['html'] . '</div>';
+        }
+        return '<div class="blk-doc blk-doc--free"' . ($docStyle !== '' ? ' style="' . htmlspecialchars(trim($docStyle, ' ;'), ENT_QUOTES) . '"' : '') . '>'
+            . implode("\n", $lines) . '</div>';
     }
 
     /** 组件级分身：命中就用 payload 覆盖本块字段；payload 里的 type 可以整块换组件 */
@@ -625,13 +757,18 @@ final class Blocks
                         $sdata[$k] = $orig[$k];
                     }
                 }
-                return [
+                $result = [
                     'id' => $block['id'],
                     'type' => $stype,
                     'data' => self::cleanFields($sdef['fields'], $sdata),
                     'style' => is_array($snap['style'] ?? null) ? $snap['style'] : (is_array($block['style'] ?? null) ? $block['style'] : []),
                     '_variant' => (string) ($variant['name'] ?? ''),
                 ];
+                // 变体只覆盖内容/字段，不覆盖块自身的布局定位：原 layout 原样带回
+                if (is_array($block['layout'] ?? null)) {
+                    $result['layout'] = $block['layout'];
+                }
+                return $result;
             }
         }
         $type = (string) ($payload['type'] ?? $block['type']);
@@ -642,12 +779,17 @@ final class Blocks
         $data = is_array($block['data'] ?? null) ? $block['data'] : [];
         $merged = $type === $block['type'] ? array_merge($data, $payload) : $payload;
         $clean = self::cleanFields($def['fields'], $merged);
-        return [
+        $result = [
             'id' => $block['id'],
             'type' => $type,
             'data' => $clean,
             '_variant' => (string) ($variant['name'] ?? ''),
         ];
+        // 变体只覆盖内容/字段，不覆盖块自身的布局定位：原 layout 原样带回
+        if (is_array($block['layout'] ?? null)) {
+            $result['layout'] = $block['layout'];
+        }
+        return $result;
     }
 
     /** 单块渲染 */

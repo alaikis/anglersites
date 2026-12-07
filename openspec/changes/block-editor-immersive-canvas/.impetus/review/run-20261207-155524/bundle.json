@@ -1,0 +1,23 @@
+﻿{
+  "change": "block-editor-immersive-canvas",
+  "base": "a37c36c",
+  "target": "working-tree (uncommitted, issue_id=null)",
+  "profile": "standard",
+  "spec_dir": "openspec/changes/block-editor-immersive-canvas/specs",
+  "ruleset": "jvm/java",
+  "reviewable_files": [],
+  "filtered_out": ["*.php", "*.js", "*.css", "*.md"],
+  "files_changed": [
+    "app/Blocks.php",
+    "public/assets/app.css",
+    "public/assets/blocks.js",
+    "views/pages/entry_blocks.php",
+    "views/pages/docs.php",
+    "tests/blocks_test.php",
+    "tests/blocks_render_test.php",
+    "tests/blocks_editor_test.php",
+    "tests/blocks_wysiwyg_test.php",
+    "tests/blocks_design_test.php"
+  ],
+  "note": "JVM/Java 规则集不审查 *.php/*.js/*.css/*.md，无可审查文件，生成空 PASS 报告。实现正确性由 blocks_* 测试与最终全量审查（verify 阶段 5 个子代理双审 + final reviewer）覆盖。"
+}

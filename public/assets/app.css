@@ -409,6 +409,21 @@ body.side-collapsed .sidebar .nav-group .nav-group-body{display:flex}
 .blk-picker-btn{text-align:left;padding:7px 10px;border:1px solid var(--c-line);border-radius:8px;background:#fff;cursor:pointer;font-size:13px}
 .blk-picker-btn:hover{border-color:var(--c-accent);color:var(--c-accent)}
 .blk-canvas{min-width:0}
+/* 沉浸画布（task-3）：缩放视口 + 承载层 + 工具条 + 平移光标 + 自由拖放高亮 */
+.blk-canvas-viewport{overflow:auto;max-height:72vh;border:1px solid #e5e7eb;border-radius:10px;background:#f6f7f8;padding:0;cursor:grab}
+.blk-canvas-viewport.is-panning{cursor:grabbing}
+.blk-canvas-surface{transform-origin:0 0;will-change:transform}
+.blk-canvas-surface .blk-list{padding:var(--s3);min-width:100%}
+.blk-canvas-toolbar{padding:0 2px}
+.blk-canvas-toolbar [data-zoom-in],.blk-canvas-toolbar [data-zoom-out]{min-width:30px}
+.blk-canvas-toolbar .is-active{background:var(--c-primary-soft,#eef2ff);border-color:var(--c-primary,#4f46e5);color:var(--c-primary,#4f46e5);font-weight:600}
+/* 自由模式：块的视觉节点可绝对定位（编辑器画布，前台用 .blk-doc--free） */
+.blk-canvas-surface .blk-item.is-free-dragging{outline:2px solid #4f46e5;outline-offset:2px;box-shadow:0 8px 24px rgba(79,70,229,.25);z-index:5}
+.blk-canvas-surface .blk-item[data-blk-mode="free"] .blk-node-visual{transition:none}
+@media (max-width:900px){
+  .blk-canvas-viewport{max-height:50vh}
+  .blk-canvas-toolbar{flex-wrap:wrap}
+}
 .blk-list{display:flex;flex-direction:column;gap:var(--s3)}
 .blk-empty{padding:var(--s5);text-align:center}
 .blk-item{padding:0;overflow:hidden}
@@ -435,6 +450,17 @@ body.side-collapsed .sidebar .nav-group .nav-group-body{display:flex}
 
 /* ---------- 块渲染（前台） ---------- */
 .blk-doc>*+*{margin-top:var(--s4)}
+/* 自由布局画布：.blk-doc--free 承载绝对定位 + 窄屏降级钩子 */
+.blk-doc--free{position:relative;overflow:visible}
+.blk-doc--free .blk-wrap{position:absolute;min-height:24px}
+/* 窄屏降级：自由块回退为文档流堆叠，避免绝对定位小屏溢出/不可读 */
+/* freeCss 给自由块内联 style（left/top/width），内联样式优先级高于普通选择器，
+   故降级必须用 !important 压住内联宽度，窄屏才能真正堆叠 */
+@media (max-width:640px){
+  .blk-doc--free{position:static !important;min-height:0 !important}
+  .blk-doc--free .blk-wrap{position:static !important;left:auto !important;top:auto !important;width:auto !important;z-index:auto !important}
+  .blk-doc--free>*+*{margin-top:var(--s4)}
+}
 .blk-heading{margin:0;line-height:1.3}
 .blk-hero{position:relative;border-radius:var(--r-lg,14px);overflow:hidden;background-size:cover;background-position:center;
   background-color:#f4f6f7;padding:var(--s6) var(--s5)}
@@ -641,3 +667,24 @@ body.side-collapsed .topbar .brand-text { display: none; }
 .blk-fp-title{font-weight:600;font-size:12.5px;margin-bottom:6px;color:#374151}
 .blk-fp-frame{position:absolute;left:220px;right:240px;top:52px;bottom:10px;width:auto;border:0;border-radius:8px;background:#fff}
 @media(max-width:980px){.blk-fp-lib{display:none}.blk-fp-props{display:none}.blk-fp-frame{left:10px;right:10px}}
+
+/* 全屏沉浸（task-4）：body.blk-fullscreen 隐藏后台壳、画布占满、悬浮工具条。
+ * 作用域限定在 body.blk-fullscreen 下，不影响其它后台页。 */
+body.blk-fullscreen{overflow:hidden}
+/* 隐藏顶栏 / 侧栏 / 提示条；主区撑满视口 */
+body.blk-fullscreen .topbar{display:none}
+body.blk-fullscreen .sidebar{display:none}
+body.blk-fullscreen .side-backdrop{display:none}
+body.blk-fullscreen .page-hint{display:none}
+body.blk-fullscreen .main{padding:0}
+body.blk-fullscreen .shell{min-height:100vh}
+/* 画布视口占满（工具条悬浮在上方，留顶边距避让） */
+body.blk-fullscreen .blk-canvas-viewport{max-height:calc(100vh - 56px);border:0;border-radius:0}
+body.blk-fullscreen .blk-editor{margin-top:0}
+/* 悬浮工具条：仅全屏可见，贴顶居中，z-index 低于 #blk-fp 浮层（整页预览仍可盖住） */
+.blk-fs-toolbar{display:flex;align-items:center;gap:8px;position:fixed;top:8px;left:50%;transform:translateX(-50%);z-index:2147483000;padding:6px 10px;background:#111827;color:#e5e7eb;border-radius:10px;box-shadow:0 8px 24px rgba(0,0,0,.35);max-width:calc(100vw - 16px);flex-wrap:wrap;justify-content:center}
+.blk-fs-toolbar[hidden]{display:none}
+.blk-fs-toolbar .btn{background:#374151;color:#f9fafb;border-color:#374151}
+.blk-fs-toolbar .btn-primary{background:#4f46e5;color:#fff;border-color:#4f46e5}
+body.blk-fullscreen .blk-fs-toolbar{display:flex}
+@media(max-width:760px){body.blk-fullscreen .blk-fs-toolbar .muted{display:none}}

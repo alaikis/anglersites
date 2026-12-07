@@ -484,9 +484,15 @@ window.__blkWireNode = wire;
     var uid = 'k' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
     var data = block.data || {};
     var body = '<div class="blk-item-body"><input type="hidden" name="blocks[' + uid + '][id]" value="' + esc(block.id || '') + '"><input type="hidden" name="blocks[' + uid + '][type]" value="' + esc(block.type || '') + '">';
-    ['bg', 'color', 'font_size', 'font_family', 'line_height', 'padding', 'margin', 'radius', 'max_width', 'align'].forEach(function (sk) {
-      body += '<input type="hidden" name="blocks[' + uid + '][style][' + sk + ']" value="">';
-    });
+      ['bg', 'color', 'font_size', 'font_family', 'line_height', 'padding', 'margin', 'radius', 'max_width', 'align'].forEach(function (sk) {
+        body += '<input type="hidden" name="blocks[' + uid + '][style][' + sk + ']" value="">';
+      });
+      body += '<input type="hidden" name="blocks[' + uid + '][layout][mode]" value="flow">';
+      body += '<input type="hidden" name="blocks[' + uid + '][layout][x]" value="">';
+      body += '<input type="hidden" name="blocks[' + uid + '][layout][y]" value="">';
+      body += '<input type="hidden" name="blocks[' + uid + '][layout][w]" value="">';
+      body += '<input type="hidden" name="blocks[' + uid + '][layout][h]" value="">';
+      body += '<input type="hidden" name="blocks[' + uid + '][layout][z]" value="">';
     if (fieldsHtml) {
       body += String(fieldsHtml).split('__UID__').join(uid);
     } else {
@@ -678,4 +684,296 @@ window.__blkWireNode = wire;
       if (frame) { frame.setAttribute('src', frame.getAttribute('src') || ''); }
     });
   });
+})();
+
+/* 沉浸画布（task-3）：缩放/平移/自由拖放/堆叠↔自由模式切换。
+ * 视口 .blk-canvas-viewport 滚动，承载层 .blk-canvas-surface 用 transform:scale 缩放；
+ * 坐标换算：视口像素 → 设计单位（1200 基线），缩放只影响视图不写数据。 */
+(function () {
+  var viewport = document.getElementById('blk-canvas-viewport');
+  var surface = document.getElementById('blk-canvas-surface');
+  var list = document.getElementById('block-list');
+  var zoomLabel = document.querySelector('.blk-zoom-val');
+  if (!viewport || !surface || !list) { return; }
+
+  var ZOOM = 1;                 // 当前缩放（0.25–2）
+  var MIN_Z = 0.25, MAX_Z = 2;
+  var BASE_W = 1200;            // 设计单位基线宽（前台画布 1200）
+  var snap = 8;                 // 自由拖放 8 单位网格吸附
+  function setZoom(z) {
+    z = Math.max(MIN_Z, Math.min(MAX_Z, z));
+    ZOOM = z;
+    surface.style.transform = 'scale(' + z + ')';      // transform: scale 纯视图，不写数据
+    surface.style.transformOrigin = '0 0';
+    // 承载层撑出真实尺寸，让视口可滚动
+    var w = (parseFloat(getComputedStyle(list).maxWidth) || BASE_W);
+    surface.style.width = w + 'px';
+    surface.style.height = Math.max(1, list.scrollHeight * z) + 'px';
+    if (zoomLabel) { zoomLabel.textContent = Math.round(z * 100) + '%'; }
+  }
+  function zoomBy(d) { setZoom(ZOOM + d); }
+
+  Array.prototype.forEach.call(document.querySelectorAll('[data-zoom-in]'), function (b) {
+    b.addEventListener('click', function () { zoomBy(0.25); });
+  });
+  Array.prototype.forEach.call(document.querySelectorAll('[data-zoom-out]'), function (b) {
+    b.addEventListener('click', function () { zoomBy(-0.25); });
+  });
+
+  // Ctrl/⌘ + 滚轮 = 缩放（在指针位置处缩放，保持锚点）
+  viewport.addEventListener('wheel', function (e) {
+    if (!e.ctrlKey && !e.metaKey) { return; }
+    e.preventDefault();
+    var oldZ = ZOOM;
+    var nz = ZOOM * (e.deltaY < 0 ? 1.1 : 0.9);
+    var pr = viewport.getBoundingClientRect();
+    var px = e.clientX - pr.left, py = e.clientY - pr.top;
+    setZoom(nz);
+    // 锚定指针处内容不动
+    viewport.scrollLeft = px + viewport.scrollLeft * (nz / oldZ);
+    viewport.scrollTop = py + viewport.scrollTop * (nz / oldZ);
+  }, { passive: false });
+
+  // 平移：空格按下后拖 / 中键拖 → 滚视口（不写数据）
+  var spaceDown = false, panning = false, sx = 0, sy = 0, sl = 0, st = 0;
+  document.addEventListener('keydown', function (e) {
+    if (e.code === 'Space' && e.target === document.body) { spaceDown = true; viewport.classList.add('is-panning'); e.preventDefault(); }
+  });
+  document.addEventListener('keyup', function (e) {
+    if (e.code === 'Space') { spaceDown = false; panning = false; viewport.classList.remove('is-panning'); }
+  });
+  viewport.addEventListener('pointerdown', function (e) {
+    if (e.button === 1 || (spaceDown && e.button === 0)) {
+      e.preventDefault();
+      panning = true; sx = e.clientX; sy = e.clientY;
+      sl = viewport.scrollLeft; st = viewport.scrollTop;
+      viewport.setPointerCapture(e.pointerId);
+      viewport.classList.add('is-panning');
+    }
+  });
+  viewport.addEventListener('pointermove', function (e) {
+    if (!panning) { return; }
+    viewport.scrollLeft = sl - (e.clientX - sx);
+    viewport.scrollTop = st - (e.clientY - sy);
+  });
+  viewport.addEventListener('pointerup', function (e) {
+    if (!panning) { return; }
+    panning = false;
+    if (e.button === 1) { viewport.classList.remove('is-panning'); }
+  });
+  viewport.addEventListener('auxclick', function (e) { if (e.button === 1) { e.preventDefault(); } });
+
+  // 自由拖放：指针在块 ⠿ 手柄上按下，换算视口像素→设计单位写 layout.x/y
+  var dragging = null; // { item, uid, startX, startY, baseX, baseY }
+  Array.prototype.forEach.call(list.querySelectorAll('.blk-item'), function (item) {
+    freeDrag(item);
+  });
+  // 新增块也接上（MutationObserver 补）
+  if (window.MutationObserver) {
+    var mo2 = new MutationObserver(function (recs) {
+      Array.prototype.forEach.call(recs, function (rec) {
+        Array.prototype.forEach.call(rec.addedNodes || [], function (n) {
+          if (!n || n.nodeType !== 1) { return; }
+          if (n.classList && n.classList.contains('blk-item')) { freeDrag(n); }
+          else if (n.querySelectorAll) { Array.prototype.forEach.call(n.querySelectorAll('.blk-item'), freeDrag); }
+        });
+      });
+    });
+    mo2.observe(list, { childList: true, subtree: true });
+  }
+
+  function layoutInp(item, key) {
+    var uid = item.getAttribute('data-uid') || '';
+    // 自由画布布局输入：blocks[<uid>][layout][<key>]，key ∈ {mode,x,y,w,h,z}
+    if (key === 'mode') { return item.querySelector('input[name="blocks[' + uid + '][layout][mode]"]'); }
+    if (key === 'x') { return item.querySelector('input[name="blocks[' + uid + '][layout][x]"]'); }
+    if (key === 'y') { return item.querySelector('input[name="blocks[' + uid + '][layout][y]"]'); }
+    if (key === 'w') { return item.querySelector('input[name="blocks[' + uid + '][layout][w]"]'); }
+    if (key === 'h') { return item.querySelector('input[name="blocks[' + uid + '][layout][h]"]'); }
+    if (key === 'z') { return item.querySelector('input[name="blocks[' + uid + '][layout][z]"]'); }
+    return null;
+  }
+  function freeDrag(item) {
+    var handle = item.querySelector('[data-drag]');
+    if (!handle) { return; }
+    handle.addEventListener('pointerdown', function (e) {
+      if (e.button !== 0 || !isFreeMode(item)) { return; } // 自由模式才允许自由拖
+      e.preventDefault(); e.stopPropagation();
+      var xInp = layoutInp(item, 'x'), yInp = layoutInp(item, 'y');
+      dragging = {
+        item: item,
+        startX: e.clientX, startY: e.clientY,
+        baseX: parseInt(xInp ? xInp.value : '0', 10) || 0,
+        baseY: parseInt(yInp ? yInp.value : '0', 10) || 0
+      };
+      item.classList.add('is-free-dragging');
+      handle.setPointerCapture(e.pointerId);
+    });
+    handle.addEventListener('pointermove', function (e) {
+      if (!dragging || dragging.item !== item) { return; }
+      var dx = e.clientX - dragging.startX;
+      var dy = e.clientY - dragging.startY;
+      // 视口像素 → 设计单位：除以当前缩放，再按 1200 基线归一
+      var nx = dragging.baseX + Math.round((dx / ZOOM) / snap) * snap;
+      var ny = dragging.baseY + Math.round((dy / ZOOM) / snap) * snap;
+      var xInp = layoutInp(item, 'x'), yInp = layoutInp(item, 'y');
+      if (xInp) { xInp.value = String(Math.max(0, nx)); }
+      if (yInp) { yInp.value = String(Math.max(0, ny)); }
+      // 即时视觉反馈：把块临时按新坐标摆放
+      applyFreePos(item);
+    });
+    handle.addEventListener('pointerup', function (e) {
+      if (!dragging || dragging.item !== item) { return; }
+      item.classList.remove('is-free-dragging');
+      dragging = null;
+      try { handle.releasePointerCapture(e.pointerId); } catch (x) {}
+    });
+  }
+  function isFreeMode(item) {
+    var mode = item.getAttribute('data-blk-mode');
+    if (mode) { return mode === 'free'; }
+    var inp = item.querySelector('input[name*="[layout][mode]"]');
+    return inp ? (inp.value === 'free') : false;
+  }
+  function applyFreePos(item) {
+    var vis = item.querySelector('.blk-node-visual');
+    var xInp = layoutInp(item, 'x');
+    if (!vis || !xInp) { return; }
+    var x = parseInt(xInp.value, 10) || 0;
+    var yInp = layoutInp(item, 'y');
+    var y = parseInt(yInp ? yInp.value : '0', 10) || 0;
+    // 设计单位 → 视口像素：x 按 1200 基线转百分比，y 直接 px（与前台一致）
+    vis.style.position = 'absolute';
+    vis.style.left = Math.round(x * 100 / BASE_W) + '%';
+    vis.style.top = y + 'px';
+  }
+
+  // 堆叠/自由模式切换：写全部块的 layout[mode]，并即时摆放/还原自由定位
+  Array.prototype.forEach.call(document.querySelectorAll('[data-mode-toggle]'), function (b) {
+    b.addEventListener('click', function () {
+      var mode = b.getAttribute('data-mode-toggle') === 'free' ? 'free' : 'flow';
+      Array.prototype.forEach.call(list.querySelectorAll('.blk-item'), function (item) {
+        // 隐藏输入 blocks[<uid>][layout][mode]：整页统一切到 flow/free
+        var inp = item.querySelector('input[name*="[layout][mode]"]');
+        if (inp) { inp.value = mode; }
+        item.setAttribute('data-blk-mode', mode);
+        if (mode === 'free') { applyFreePos(item); }
+        else {
+          var vis = item.querySelector('.blk-node-visual');
+          if (vis) { vis.style.position = ''; vis.style.left = ''; vis.style.top = ''; }
+        }
+      });
+      Array.prototype.forEach.call(document.querySelectorAll('[data-mode-toggle]'), function (x) {
+        x.classList.toggle('is-active', x.getAttribute('data-mode-toggle') === mode);
+      });
+    });
+  });
+
+  setZoom(1);
+})();
+
+/* 属性面板「布局」标签（task-3）：选中块后在右栏补 x/y/w/h/z 数字 + mode 开关，
+ * 绑定到该块的隐藏 layout 输入。 */
+(function () {
+  var propsBody = document.getElementById('blk-props-body');
+  var list = document.getElementById('block-list');
+  if (!propsBody || !list) { return; }
+  var origSelect = window.__blkSelect;
+  window.__blkSelect = function (item) {
+    if (origSelect) { origSelect(item); } else { item.classList.add('is-selected'); }
+    addLayoutTab(item);
+  };
+  function layoutInp(item, key) {
+    var uid = item.getAttribute('data-uid') || '';
+    // 属性面板布局输入：blocks[<uid>][layout][<key>]
+    if (key === 'mode') { return item.querySelector('input[name="blocks[' + uid + '][layout][mode]"]'); }
+    if (key === 'x') { return item.querySelector('input[name="blocks[' + uid + '][layout][x]"]'); }
+    if (key === 'y') { return item.querySelector('input[name="blocks[' + uid + '][layout][y]"]'); }
+    if (key === 'w') { return item.querySelector('input[name="blocks[' + uid + '][layout][w]"]'); }
+    if (key === 'h') { return item.querySelector('input[name="blocks[' + uid + '][layout][h]"]'); }
+    if (key === 'z') { return item.querySelector('input[name="blocks[' + uid + '][layout][z]"]'); }
+    return null;
+  }
+  function addLayoutTab(item) {
+    if (!item) { return; }
+    var uid = item.getAttribute('data-uid') || '';
+    // 清掉旧的布局标签
+    var old = document.getElementById('blk-props-layout');
+    if (old && old.parentNode) { old.parentNode.removeChild(old); }
+    var wrap = document.createElement('div');
+    wrap.id = 'blk-props-layout';
+    wrap.className = 'blk-props-title';
+    wrap.textContent = '布局';
+    propsBody.appendChild(wrap);
+
+    function num(label, key, min) {
+      var src = layoutInp(item, key);
+      var w = document.createElement('div'); w.className = 'field';
+      var lb = document.createElement('label'); lb.textContent = label; w.appendChild(lb);
+      var inp = document.createElement('input');
+      inp.type = 'number';
+      inp.min = min;
+      inp.value = src ? src.value : '';
+      inp.style.width = '100%';
+      inp.addEventListener('input', function () { if (src) { src.value = inp.value; } });
+      inp.addEventListener('change', function () { if (src) { src.value = inp.value; } });
+      w.appendChild(inp); wrap.appendChild(w);
+    }
+    num('X（设计单位）', 'x', 0);
+    num('Y（设计单位）', 'y', 0);
+    num('宽 W', 'w', 0);
+    num('高 H', 'h', 0);
+    num('层级 Z', 'z', 0);
+    // mode 开关
+    var modeSrc = layoutInp(item, 'mode');
+    var mw = document.createElement('div'); mw.className = 'field';
+    var mlb = document.createElement('label'); mlb.textContent = '布局模式'; mw.appendChild(mlb);
+    var msel = document.createElement('select');
+    ['flow', 'free'].forEach(function (m) {
+      var o = document.createElement('option');
+      o.value = m;
+      o.textContent = m === 'free' ? '自由（绝对定位）' : '堆叠（文档流）';
+      if (modeSrc && modeSrc.value === m) { o.selected = true; }
+      msel.appendChild(o);
+    });
+    msel.addEventListener('change', function () { if (modeSrc) { modeSrc.value = msel.value; item.setAttribute('data-blk-mode', msel.value); } });
+    mw.appendChild(msel); wrap.appendChild(mw);
+  }
+})();
+
+/* 全屏沉浸（task-4）：body.blk-fullscreen 隐藏后台壳、画布占满视口、悬浮工具条。
+ * 默认关；sessionStorage.blk_fullscreen 记忆偏好，下次进入自动进全屏。
+ * #blk-fp 整页预览浮层 z-index 高于全屏工具条，全屏下仍可打开。 */
+(function () {
+  'use strict';
+  var body = document.body;
+  if (!body) { return; }
+  var toggle = document.querySelector('[data-fullscreen-toggle]');
+  var toolbar = document.getElementById('blk-fs-toolbar');
+  var back = document.querySelector('[data-fs-back]');
+  var save = document.querySelector('[data-fs-save]');
+  var exit = document.querySelector('[data-fs-exit]');
+  var KEY = 'blk_fullscreen';
+  var zoomBtns = document.querySelectorAll('.blk-fs-toolbar [data-zoom-in], .blk-fs-toolbar [data-zoom-out]');
+
+  function setFS(on) {
+    body.classList.toggle('blk-fullscreen', !!on);
+    try {
+      if (on) { sessionStorage.setItem(KEY, '1'); } else { sessionStorage.removeItem(KEY); }
+    } catch (e) {}
+    if (toolbar) { toolbar.hidden = !on; }
+    if (toggle) { toggle.textContent = on ? '退出全屏' : '全屏'; toggle.setAttribute('aria-pressed', on ? 'true' : 'false'); }
+  }
+  function toggleFS() { setFS(!body.classList.contains('blk-fullscreen')); }
+
+  if (toggle) { toggle.addEventListener('click', toggleFS); }
+  if (exit) { exit.addEventListener('click', function () { setFS(false); }); }
+  if (back) { /* 返回编辑：原生 <a> 跳转，无需 JS */ }
+  if (save) { /* 保存：原生 <button type=submit form=blocks-form>，无需 JS */ }
+  // 工具条内缩放按钮复用 task-3 的全局 [data-zoom-in/out] 处理，这里不重复绑定
+
+  // sessionStorage 记忆：载入时若上次是全屏，自动进全屏
+  try {
+    if (sessionStorage.getItem(KEY) === '1') { setFS(true); }
+  } catch (e) {}
 })();

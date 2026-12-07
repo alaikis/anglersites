@@ -45,8 +45,22 @@ $entryTitle = (string) ($entry['data']['title'] ?? $entry['slug']);
     </span>
     <button class="btn btn-sm btn-outline" type="button" data-open-canvas>整页预览</button>
     <a class="btn btn-sm btn-outline" href="<?= Str::h($publicUrl) ?>" target="_blank" rel="noopener">看前台</a>
+    <button class="btn btn-sm btn-outline" type="button" data-fullscreen-toggle title="全屏沉浸编辑（隐藏后台壳）">全屏</button>
     <button class="btn btn-sm btn-primary" type="submit" form="blocks-form">保存页面</button>
   </div>
+</div>
+
+<!-- 全屏沉浸工具条（仅 body.blk-fullscreen 时显示）：返回 / 保存 / 退出全屏 / 缩放 -->
+<div class="blk-fs-toolbar" id="blk-fs-toolbar" hidden>
+  <a class="btn btn-sm" href="<?= Str::h($editUrl) ?>" data-fs-back>← 返回编辑</a>
+  <button class="btn btn-sm btn-primary" type="submit" form="blocks-form" data-fs-save>保存</button>
+  <button class="btn btn-sm btn-outline" type="button" data-fs-exit>退出全屏</button>
+  <span class="row" style="gap:4px;align-items:center" role="group" aria-label="画布缩放（全屏） [data-zoom-in] [data-zoom-out]">
+    <button class="btn btn-sm btn-outline" type="button" data-zoom-out title="缩小（Ctrl+滚轮）">−</button>
+    <span class="muted blk-zoom-val fs-zoom-val" style="font-size:12px;min-width:40px;text-align:center">100%</span>
+    <button class="btn btn-sm btn-outline" type="button" data-zoom-in title="放大（Ctrl+滚轮）">＋</button>
+  </span>
+  <span class="muted" style="font-size:11px">整页预览可用 · <button class="btn btn-sm btn-outline" type="button" data-open-canvas>整页预览</button></span>
 </div>
 
 <details class="card" id="ai-panel" style="margin-bottom:var(--s3)">
@@ -132,6 +146,21 @@ $entryTitle = (string) ($entry['data']['title'] ?? $entry['slug']);
   </aside>
 
   <section class="blk-canvas">
+    <div class="row blk-canvas-toolbar" style="gap:6px;align-items:center;margin-bottom:var(--s2)">
+      <span class="row" style="gap:4px" role="group" aria-label="画布缩放 [data-zoom-in] [data-zoom-out]">
+        <button class="btn btn-sm btn-outline blk-canvas-toolbar" type="button" data-zoom-out title="缩小（Ctrl+滚轮）">−</button>
+        <span class="muted blk-zoom-val" style="font-size:12px;min-width:40px;text-align:center">100%</span>
+        <button class="btn btn-sm btn-outline blk-canvas-toolbar" type="button" data-zoom-in title="放大（Ctrl+滚轮）">＋</button>
+      </span>
+      <span class="row" style="gap:4px" role="group" aria-label="布局模式 [data-mode-toggle] 堆叠/自由">
+        <button class="btn btn-sm btn-outline blk-canvas-toolbar" type="button" data-mode-toggle="flow" title="堆叠：块按文档流从上到下">堆叠</button>
+        <button class="btn btn-sm btn-outline blk-canvas-toolbar" type="button" data-mode-toggle="free" title="自由：块可自由拖到画布任意位置">自由</button>
+      </span>
+      <span class="muted" style="font-size:11px">空格/中键拖 = 平移 · Ctrl+滚轮 = 缩放 · 自由模式拖 ⠿ 手柄移动块</span>
+    </div>
+    <div class="blk-canvas-viewport" id="blk-canvas-viewport">
+      <!-- 沉浸画布：.blk-canvas-viewport 滚动视口 / .blk-canvas-surface 缩放承载层 -->
+      <div class="blk-canvas-surface" id="blk-canvas-surface">
     <form method="post" action="<?= Str::h($saveUrl) ?>" id="blocks-form">
       <input type="hidden" name="_csrf" value="<?= Str::h(Auth::csrf()) ?>">
       <div id="block-list" class="blk-list">
@@ -172,6 +201,21 @@ $entryTitle = (string) ($entry['data']['title'] ?? $entry['slug']);
                 <?php foreach (['bg', 'color', 'font_size', 'font_family', 'line_height', 'padding', 'margin', 'radius', 'max_width', 'align'] as $sk): ?>
                   <input type="hidden" name="blocks[<?= Str::h($uid) ?>][style][<?= $sk ?>]" value="<?= Str::h((string) ($__sty[$sk] ?? '')) ?>">
                 <?php endforeach; ?>
+                <?php $__lay = is_array($block['layout'] ?? null) ? $block['layout'] : []; ?>
+                <?php
+                $__lm = (string) ($__lay['mode'] ?? '');
+                $__lx = (string) ($__lay['x'] ?? '');
+                $__ly = (string) ($__lay['y'] ?? '');
+                $__lw = (string) ($__lay['w'] ?? '');
+                $__lh = (string) ($__lay['h'] ?? '');
+                $__lz = (string) ($__lay['z'] ?? '');
+                ?>
+                <input type="hidden" name="blocks[<?= Str::h($uid) ?>][layout][mode]" value="<?= Str::h($__lm) ?>">
+                <input type="hidden" name="blocks[<?= Str::h($uid) ?>][layout][x]" value="<?= Str::h($__lx) ?>">
+                <input type="hidden" name="blocks[<?= Str::h($uid) ?>][layout][y]" value="<?= Str::h($__ly) ?>">
+                <input type="hidden" name="blocks[<?= Str::h($uid) ?>][layout][w]" value="<?= Str::h($__lw) ?>">
+                <input type="hidden" name="blocks[<?= Str::h($uid) ?>][layout][h]" value="<?= Str::h($__lh) ?>">
+                <input type="hidden" name="blocks[<?= Str::h($uid) ?>][layout][z]" value="<?= Str::h($__lz) ?>">
                 <?php foreach ((array) ($def['fields'] ?? []) as $f): ?>
                   <?= Views::render('partial/block_field', [
                       'f' => $f,
@@ -205,6 +249,8 @@ $entryTitle = (string) ($entry['data']['title'] ?? $entry['slug']);
         <span class="muted" style="font-size:12px">保存后前台生效</span>
       </div>
     </form>
+      </div>
+    </div>
   </section>
 
   <aside class="card blk-props" id="blk-props">
@@ -240,6 +286,12 @@ $entryTitle = (string) ($entry['data']['title'] ?? $entry['slug']);
         <div class="blk-item-body">
           <input type="hidden" name="blocks[__UID__][id]" value="__REF__">
           <input type="hidden" name="blocks[__UID__][type]" value="<?= Str::h($item['type']) ?>">
+          <input type="hidden" name="blocks[__UID__][layout][mode]" value="flow">
+          <input type="hidden" name="blocks[__UID__][layout][x]" value="">
+          <input type="hidden" name="blocks[__UID__][layout][y]" value="">
+          <input type="hidden" name="blocks[__UID__][layout][w]" value="">
+          <input type="hidden" name="blocks[__UID__][layout][h]" value="">
+          <input type="hidden" name="blocks[__UID__][layout][z]" value="">
           <?php foreach ((array) $item['fields'] as $f): ?>
             <?= Views::render('partial/block_field', [
                 'f' => $f,
