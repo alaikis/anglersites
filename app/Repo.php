@@ -316,7 +316,14 @@ final class Entries
     /** 草稿与线上双版本：data_json=线上，draft_json=未上线改动 */
     public static function create(string $siteId, array $collection, array $data, string $status = 'draft', array $seo = []): array
     {
-        $slug = (string) ($data['slug'] ?? Str::slug((string) ($data['title'] ?? 'entry')));
+        $__rawSlug = trim((string) ($data['slug'] ?? ''));
+        $__ss = Settings::all($siteId);
+        $slug = $__rawSlug !== '' ? $__rawSlug : Str::slugOf(
+            (string) ($data['title'] ?? 'entry'),
+            (string) ($__ss['slug_separator'] ?? '-'),
+            ($__ss['slug_lowercase'] ?? '1') !== '0',
+            (int) ($__ss['slug_max_length'] ?? 80)
+        );
         $slug = self::uniqueSlug($siteId, $collection['id'], $slug);
         $data['slug'] = $slug;
         $judged = self::validate($collection, $data);

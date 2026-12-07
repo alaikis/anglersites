@@ -2,6 +2,7 @@
 /** @var array $site */ /** @var array $collection */ /** @var ?array $entry */
 /** @var array $values */ /** @var ?string $error */ /** @var bool $partial */
 $base = '/admin/s/' . $site['slug'];
+$__slug = Settings::all((string) $site['id']);
 $isNew = $entry === null;
 $action = $isNew
     ? $base . '/entries/new?collection=' . rawurlencode((string) $collection['slug'])
@@ -12,7 +13,7 @@ $inlineMeta = $inline_meta ?? $partial;
 ?>
 <?php if (!empty($error)): ?><div class="alert alert-error"><?= Str::h($error) ?></div><?php endif; ?>
 
-<form id="<?= Str::h($formId) ?>" method="post" action="<?= Str::h($action) ?>">
+<form id="<?= Str::h($formId) ?>" method="post" action="<?= Str::h($action) ?>" data-slug-sep="<?= Str::h((string) ($__slug['slug_separator'] ?? '-')) ?>" data-slug-lower="<?= (($__slug['slug_lowercase'] ?? '1') !== '0') ? '1' : '0' ?>" data-slug-max="<?= (int) ($__slug['slug_max_length'] ?? 80) ?>">
   <input type="hidden" name="_csrf" value="<?= Str::h(Auth::csrf()) ?>">
   <input type="hidden" name="_rev" value="<?= $rev ?>" data-rev="<?= $rev ?>">
   <input type="hidden" name="collection" value="<?= Str::h((string) $collection['slug']) ?>">

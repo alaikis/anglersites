@@ -191,6 +191,23 @@ $lastChecked = is_array($last) && !empty($last['checked_at']) ? (string) $last['
         <input type="text" id="s-robots-extra" name="robots_extra" value="<?= $val('robots_extra') ?>" placeholder="如 Disallow: /private">
       </div>
     </div>
+    <h3 style="font-size:14px;margin:var(--s4) 0 var(--s3)">路径 slug 规则</h3>
+    <div class="grid-2">
+      <div class="field">
+        <label for="s-slug-sep">分隔符</label>
+        <select id="s-slug-sep" name="slug_separator">
+          <option value="-" <?= ($settings['slug_separator'] ?? '-') === '-' ? 'selected' : '' ?>>连字符 -</option>
+          <option value="_" <?= ($settings['slug_separator'] ?? '-') === '_' ? 'selected' : '' ?>>下划线 _</option>
+        </select>
+      </div>
+      <div class="field">
+        <label for="s-slug-max">最大长度</label>
+        <input type="number" id="s-slug-max" name="slug_max_length" min="10" max="200" value="<?= Str::h((string) ($settings['slug_max_length'] ?? '80')) ?>">
+      </div>
+    </div>
+    <div class="field">
+      <label class="checkbox"><input type="checkbox" name="slug_lowercase" value="1" <?= ($settings['slug_lowercase'] ?? '1') !== '0' ? 'checked' : '' ?>> 转小写</label>
+    </div>
     <div class="field">
       <label class="checkbox">
         <input type="checkbox" name="indexable" value="1" <?= ($settings['indexable'] ?? '1') === '1' ? 'checked' : '' ?>>

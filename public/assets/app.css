@@ -626,3 +626,9 @@ body.side-collapsed .sidebar .nav-group:hover .nav-group-body .nav-item{justify-
 
 /* 折叠时：品牌只显示图标（隐藏文字） */
 body.side-collapsed .topbar .brand-text { display: none; }
+
+/* 内容编辑页：正文编辑器占更大空间 */
+.entry-edit .edit-main textarea[name="f_body"] { min-height: 360px; }
+.entry-edit .edit-main .block-editor,
+.entry-edit .edit-main .prose-editor,
+.entry-edit .edit-main .rt-editor { min-height: 360px; }

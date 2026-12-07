@@ -182,6 +182,32 @@ final class Str
      * URL slug：一律 ASCII，避免中文/编码造成路由与唯一性歧义。
      * 有 intl 时先做 Any-Latin 转写（中文→拼音），再收敛到 [a-z0-9-]。
      */
+    /** 按站点规则生成 slug：分隔符、是否小写、最大长度；中文经 Transliterator 转写 */
+    public static function slugOf(string $s, string $sep = '-', bool $lower = true, int $max = 80, string $fallbackPrefix = 'item'): string
+    {
+        $sep = $sep === '_' ? '_' : '-';
+        $s = trim($s);
+        if ($s !== '' && class_exists('Transliterator')) {
+            $t = \Transliterator::create('Any-Latin; Latin-ASCII');
+            if ($t) {
+                $s = (string) $t->transliterate($s);
+            }
+        }
+        if ($lower) {
+            $s = mb_strtolower($s);
+        }
+        $s = preg_replace('/[^A-Za-z0-9]+/u', $sep, $s) ?? '';
+        $s = trim($s, $sep);
+        $s = preg_replace('/' . preg_quote($sep, '/') . '{2,}/', $sep, $s) ?? '';
+        if ($max > 0 && mb_strlen($s) > $max) {
+            $s = rtrim(mb_substr($s, 0, $max), $sep);
+        }
+        if ($s === '') {
+            $s = $fallbackPrefix . '-' . substr(bin2hex(random_bytes(3)), 0, 6);
+        }
+        return $s;
+    }
+
     public static function slug(string $s, string $fallbackPrefix = 'item'): string
     {
         $s = trim($s);

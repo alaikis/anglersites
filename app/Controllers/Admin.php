@@ -1125,6 +1125,9 @@ final class Admin
             'default_og_image' => 'string',
             'twitter_site' => 'string',
             'robots_extra' => 'string',
+            'slug_separator' => 'string',
+            'slug_lowercase' => 'flag',
+            'slug_max_length' => 'string',
         ];
         foreach ($map as $k => $type) {
             if (!array_key_exists($k, $post)) {

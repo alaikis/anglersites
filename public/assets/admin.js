@@ -468,3 +468,35 @@ const AnglerSites = (() => {
   return { openDrawer, closeDrawer, uploadFile, resetFieldIndexes, initEditors };
 })();
 window.AnglerSites = AnglerSites;
+
+/* 标题 → slug 自动生成（尊重手动编辑；按站点规则：分隔符/大小写/长度） */
+(function () {
+  function slugOf(v, sep, lower, max) {
+    var s = String(v == null ? '' : v).trim();
+    s = s.replace(/[^A-Za-z0-9]+/g, sep);
+    s = s.replace(new RegExp('\\' + sep + '{2,}', 'g'), sep);
+    s = s.replace(new RegExp('^\\' + sep + '|\\' + sep + '$', 'g'), '');
+    if (lower) { s = s.toLowerCase(); }
+    if (max > 0 && s.length > max) { s = s.slice(0, max).replace(new RegExp('\\' + sep + '$'), ''); }
+    return s;
+  }
+  function init() {
+    var forms = document.querySelectorAll('form[data-slug-sep]');
+    Array.prototype.forEach.call(forms, function (f) {
+      var t = f.querySelector('input[name="f_title"]');
+      var g = f.querySelector('input[name="f_slug"]');
+      if (!t || !g) { return; }
+      var sep = f.getAttribute('data-slug-sep') || '-';
+      var lower = f.getAttribute('data-slug-lower') === '1';
+      var max = parseInt(f.getAttribute('data-slug-max') || '80', 10);
+      var manual = g.value.trim() !== '';
+      g.addEventListener('input', function () { manual = true; });
+      t.addEventListener('input', function () {
+        if (manual) { return; }
+        var v = slugOf(t.value, sep, lower, max);
+        if (v !== '') { g.value = v; }
+      });
+    });
+  }
+  if (document.readyState !== 'loading') { init(); } else { document.addEventListener('DOMContentLoaded', init); }
+})();
