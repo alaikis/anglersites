@@ -640,3 +640,8 @@ body.side-collapsed .topbar .brand-text { display: none; }
 /* Elementor 式：画布只显示真实渲染，隐藏每块原生字段编辑（改到右栏“内容”） */
 .blk-canvas .blk-edit { display: none; }
 .blk-device.is-active { background: var(--c-primary-soft, #eef2ff); border-color: var(--c-primary, #4f46e5); color: var(--c-primary, #4f46e5); font-weight: 600; }
+
+/* Elementor 式：组件库可拖拽到画布，落点高亮 */
+.blk-picker-btn { cursor: grab; }
+.blk-picker-btn:active { cursor: grabbing; }
+.blk-item.blk-drop-hl { outline: 2px dashed #4f46e5; outline-offset: 2px; }
