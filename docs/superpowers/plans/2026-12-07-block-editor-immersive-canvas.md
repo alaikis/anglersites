@@ -2,6 +2,7 @@
 change: block-editor-immersive-canvas
 design-doc: docs/superpowers/specs/2026-12-07-block-editor-immersive-canvas-design.md
 base-ref: a37c36c006ed572f633b924f89667ea388b8c71e
+archived-with: 2026-12-07-block-editor-immersive-canvas
 ---
 
 # 块编辑器全屏沉浸 + Wix 式自由定位画布 Implementation Plan
@@ -34,6 +35,7 @@ base-ref: a37c36c006ed572f633b924f89667ea388b8c71e
 - 缩放拖放坐标漂移（归一化设计单位，缩放不改存储）。
 - layout 注入（坐标非整数/负数/超大值）。
 
+archived-with: 2026-12-07-block-editor-immersive-canvas
 ---
 
 ### Task 1: 数据模型 — layout 字段
@@ -62,6 +64,7 @@ Run: `php tests/blocks_test.php`，layout 用例全 PASS。
 
 确认保存后 layout 落库可读回；`MAX_BYTES=240000` 是否够（300 块 × layout），不够则上调并加测试。
 
+archived-with: 2026-12-07-block-editor-immersive-canvas
 ---
 
 ### Task 2: 前台渲染 — 布局画布模式
@@ -92,6 +95,7 @@ Run: `php tests/blocks_render_test.php`，含「无 layout 不变」基线全 PA
 
 > 修复轮（quality review）：`applyVariant` 两条返回路径保留 `layout`；窄屏 CSS 用 `!important` 覆盖内联 width。33/0。
 
+archived-with: 2026-12-07-block-editor-immersive-canvas
 ---
 
 ### Task 3: 编辑画布 — 缩放/平移/自由拖放
@@ -132,6 +136,7 @@ Run: `php tests/blocks_editor_test.php tests/blocks_wysiwyg_test.php`，画布�
 
 > 修复轮（spec review）：`cleanLayout` 对 flow+全零/空坐标返回 `[]`，恢复「旧数据字节级不变」存储不变量（unconditional 隐藏输入提交空串不再给旧块加 layout 键）。blocks_test 33/0。
 
+archived-with: 2026-12-07-block-editor-immersive-canvas
 ---
 
 ### Task 4: 全屏沉浸
@@ -163,6 +168,7 @@ Run: `php tests/blocks_design_test.php`，全屏断言全 PASS。
 
 > 遗留 Minor（非阻塞，final review 记录）：全屏工具条 `.fs-zoom-val` 标签与主画布 zoom 标签不同步；z-index 测试断言较宽松（`>1000` 而非 `>2147483000`）。
 
+archived-with: 2026-12-07-block-editor-immersive-canvas
 ---
 
 ### Task 5: 文档与全量回归
@@ -183,6 +189,7 @@ Run: `php tests/blocks_test.php tests/blocks_render_test.php tests/blocks_editor
 
 - [x] **Step 3: php -l 改动 PHP 文件**
 
+archived-with: 2026-12-07-block-editor-immersive-canvas
 ---
 
 ## 完成后

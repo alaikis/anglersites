@@ -2,6 +2,8 @@
 impetus_change: block-editor-immersive-canvas
 role: technical-design
 canonical_spec: openspec
+archived-with: 2026-12-07-block-editor-immersive-canvas
+status: final
 ---
 
 # 技术设计：块编辑器全屏沉浸 + Wix 式自由定位画布
