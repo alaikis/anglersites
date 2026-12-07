@@ -1,4 +1,4 @@
-﻿/* AnglerSites 鍚庡彴浜や簰锛氭娊灞夊姞杞?/ 淇濆瓨鏉?/ 绔欑偣鍒囨崲 / 琛ㄦ牸绛涢€?*/
+/* AnglerSites 后台交互：抽屉加载 / 保存条 / 站点切换 / 表格筛选 */
 const AnglerSites = (() => {
   const drawer = document.getElementById('drawer');
   const backdrop = document.getElementById('backdrop');
@@ -17,8 +17,8 @@ const AnglerSites = (() => {
 
   async function openDrawer(url, label) {
     if (!drawer) { window.location.href = url; return; }
-    title.textContent = label || '缂栬緫';
-    body.innerHTML = '<div class="muted" style="padding:24px 0">杞藉叆涓€?/div>';
+    title.textContent = label || '编辑';
+    body.innerHTML = '<div class="muted" style="padding:24px 0">载入中…</div>';
     drawer.classList.add('open');
     backdrop.style.display = 'block';
     document.documentElement.style.overflow = 'hidden';
@@ -33,14 +33,14 @@ const AnglerSites = (() => {
         const btn = bar.querySelector('button[type=submit]');
         if (btn) { btn.setAttribute('form', form.id); }
         const rev = form.querySelector('[data-rev]');
-        if (meta && rev) meta.textContent = '褰撳墠鐗堟湰 rev=' + rev.getAttribute('data-rev');
-        // 琛ㄥ崟瀛楁鍙樺姩鏃舵彁绀烘湭淇濆瓨
+        if (meta && rev) meta.textContent = '当前版本 rev=' + rev.getAttribute('data-rev');
+        // 表单字段变动时提示未保存
         form.addEventListener('input', () => {
-          if (meta) meta.textContent = '鏈夋湭淇濆瓨鐨勬敼鍔?;
+          if (meta) meta.textContent = '有未保存的改动';
         });
       }
     } catch (e) {
-      body.innerHTML = '<div class="alert alert-error">鍔犺浇澶辫触锛岃閲嶈瘯鎴栧埛鏂伴〉闈€?/div>';
+      body.innerHTML = '<div class="alert alert-error">加载失败，请重试或刷新页面。</div>';
     }
   }
 
@@ -58,13 +58,14 @@ const AnglerSites = (() => {
     if (ev.key === 'Escape') closeDrawer();
   });
 
-  // 濯掍綋涓婁紶锛氫笁娈靛紡锛坆egin -> put -> complete锛?  async function uploadFile(file, siteSlug, onProgress) {
+  // 媒体上传：三段式（begin -> put -> complete）
+  async function uploadFile(file, siteSlug, onProgress) {
     const begin = await fetch('/api/media/begin', {
       method: 'POST', credentials: 'same-origin',
       headers: { 'Content-Type': 'application/json', 'X-Site-Id': siteSlug },
       body: JSON.stringify({ filename: file.name, mime: file.type || 'application/octet-stream', size: file.size })
     });
-    if (!begin.ok) throw new Error('begin 澶辫触');
+    if (!begin.ok) throw new Error('begin 失败');
     const b = await begin.json();
     if (b.reused) return b.media;
 
@@ -77,7 +78,7 @@ const AnglerSites = (() => {
         headers: { 'X-Chunk-Offset': String(offset), 'Content-Type': 'application/octet-stream' },
         body: chunk
       });
-      if (!r.ok) throw new Error('涓婁紶鍒嗙墖澶辫触');
+      if (!r.ok) throw new Error('上传分片失败');
       offset += chunkSize;
       if (onProgress) onProgress(Math.min(100, Math.round(offset / file.size * 100)));
     }
@@ -86,12 +87,12 @@ const AnglerSites = (() => {
       headers: { 'Content-Type': 'application/json', 'X-Site-Id': siteSlug },
       body: JSON.stringify({})
     });
-    if (!done.ok) throw new Error('complete 澶辫触');
+    if (!done.ok) throw new Error('complete 失败');
     return (await done.json()).media;
   }
 
 
-  /* ---------- 瀛楁缁撴瀯缂栬緫鍣紙鍐呭妯″瀷 / 鏉＄洰椤靛叡鐢級 ---------- */
+  /* ---------- 字段结构编辑器（内容模型 / 条目页共用） ---------- */
   let fieldSeq = 0;
 
   function fieldRowHtml(root) {
@@ -142,17 +143,17 @@ const AnglerSites = (() => {
     }
   });
 
-  // 鎻愪氦鍓嶇粺涓€閲嶆帓绱㈠紩锛屼繚璇?sort 椤哄簭绛変簬椤甸潰涓婄殑椤哄簭
+  // 提交前统一重排索引，保证 sort 顺序等于页面上的顺序
   document.addEventListener('submit', (ev) => {
     if (ev.target instanceof HTMLFormElement) resetFieldIndexes(ev.target);
   }, true);
 
 
-  /* ---------------- 鍖哄潡缂栬緫鍣紙鍙ょ櫥鍫″紡姝ｆ枃锛?---------------- */
+  /* ---------------- 区块编辑器（古登堡式正文） ---------------- */
   const BE_TYPES = [
-    ['paragraph', '娈佃惤'], ['h2', '浜岀骇鏍囬'], ['h3', '涓夌骇鏍囬'],
-    ['quote', '寮曠敤'], ['ul', '鏃犲簭鍒楄〃'], ['ol', '鏈夊簭鍒楄〃'],
-    ['code', '浠ｇ爜鍧?], ['image', '鍥剧墖'], ['hr', '鍒嗛殧绾?]
+    ['paragraph', '段落'], ['h2', '二级标题'], ['h3', '三级标题'],
+    ['quote', '引用'], ['ul', '无序列表'], ['ol', '有序列表'],
+    ['code', '代码块'], ['image', '图片'], ['hr', '分隔线']
   ];
   const BE_SLASH = { p: 'paragraph', h2: 'h2', h3: 'h3', quote: 'quote', ul: 'ul', ol: 'ol', code: 'code', image: 'image', hr: 'hr' };
 
@@ -200,10 +201,10 @@ const AnglerSites = (() => {
     const opts = BE_TYPES.map(([v, l]) => '<option value="' + v + '"' + (v === type ? ' selected' : '') + '>' + l + '</option>').join('');
     wrap.innerHTML = '<div class="be-gutter"><select class="be-type" data-be-type>' + opts + '</select>' +
       '<div class="be-mini">' +
-      '<button type="button" data-be-up title="涓婄Щ">鈫?/button>' +
-      '<button type="button" data-be-down title="涓嬬Щ">鈫?/button>' +
-      '<button type="button" data-be-dup title="澶嶅埗">猝?/button>' +
-      '<button type="button" data-be-del title="鍒犻櫎">脳</button>' +
+      '<button type="button" data-be-up title="上移">↑</button>' +
+      '<button type="button" data-be-down title="下移">↓</button>' +
+      '<button type="button" data-be-dup title="复制">⧉</button>' +
+      '<button type="button" data-be-del title="删除">×</button>' +
       '</div></div><div class="be-body"></div>';
     const body = wrap.querySelector('.be-body');
     if (type === 'hr') {
@@ -211,8 +212,8 @@ const AnglerSites = (() => {
       return wrap;
     }
     if (type === 'image') {
-      body.innerHTML = '<div class="be-img-row"><input type="text" data-be-media placeholder="濯掍綋 ID锛堝獟浣撳簱椤甸潰鍙鍒讹級">' +
-        '<input type="text" data-be-alt placeholder="鏇夸唬鏂囧瓧 alt锛堝彲閫夛級"></div>';
+      body.innerHTML = '<div class="be-img-row"><input type="text" data-be-media placeholder="媒体 ID（媒体库页面可复制）">' +
+        '<input type="text" data-be-alt placeholder="替代文字 alt（可选）"></div>';
       body.querySelector('[data-be-media]').value = data.media_id || data.id || '';
       body.querySelector('[data-be-alt]').value = data.alt || '';
       return wrap;
@@ -222,10 +223,10 @@ const AnglerSites = (() => {
     ta.rows = type === 'code' ? 6 : 3;
     if (type === 'ul' || type === 'ol') {
       ta.value = Array.isArray(data.items) ? data.items.join('\n') : '';
-      ta.placeholder = '涓€琛屼竴椤?;
+      ta.placeholder = '一行一项';
     } else {
       ta.value = typeof data.text === 'string' ? data.text : (typeof data.value === 'string' ? data.value : '');
-      ta.placeholder = type === 'paragraph' ? '鍐欑偣浠€涔堬紝鍥炶溅鎹㈣锛涜緭鍏?/h2 鍙垏鎴愭爣棰? : '鏍囬鍐呭';
+      ta.placeholder = type === 'paragraph' ? '写点什么，回车换行；输入 /h2 可切成标题' : '标题内容';
     }
     body.appendChild(ta);
     requestAnimationFrame(() => beGrow(ta));
@@ -344,7 +345,7 @@ const AnglerSites = (() => {
     });
   }
 
-  /* ---------------- 瀵屾枃鏈紪杈戝尯 ---------------- */
+  /* ---------------- 富文本编辑区 ---------------- */
   function initRichText(scope) {
     (scope || document).querySelectorAll('[data-rich-text]').forEach((root) => {
       if (root.dataset.rtReady === '1') { return; }
@@ -362,7 +363,7 @@ const AnglerSites = (() => {
           const cmd = btn.getAttribute('data-rt-cmd');
           body.focus();
           if (cmd === 'link') {
-            const url = window.prompt('閾炬帴鍦板潃锛坔ttps://鈥?鎴?/path锛?, 'https://');
+            const url = window.prompt('链接地址（https://… 或 /path）', 'https://');
             if (!url) { return; }
             document.execCommand('createLink', false, url);
           } else if (cmd.indexOf('formatBlock:') === 0) {
@@ -385,7 +386,7 @@ const AnglerSites = (() => {
     });
   }
 
-  /** 渚ц竟鏍忓垎缁勬姌鍙狅細鐘舵€佹寜鍒嗙粍 key 瀛樺湪 localStorage锛屽綋鍓嶉〉鎵€鍦ㄥ垎缁勫己鍒跺睍寮€ */
+  /** 侧边栏分组折叠：状态按分组 key 存在 localStorage，当前页所在分组强制展开 */
   function initNavGroups() {
     const groups = document.querySelectorAll('.sidebar .nav-group');
     if (!groups.length) { return; }
@@ -395,15 +396,15 @@ const AnglerSites = (() => {
       const head = group.querySelector('.nav-group-head');
       const hasActive = !!group.querySelector('.nav-item.active');
       let collapsed = false;
-      try { collapsed = window.localStorage.getItem(PREFIX + key) === 'collapsed'; } catch (e) { /* 闅愮妯″紡蹇界暐 */ }
-      if (hasActive) { collapsed = false; } // 涓嶅湪褰撳墠椤佃棌鎺夎嚜宸辩殑鍏ュ彛
+      try { collapsed = window.localStorage.getItem(PREFIX + key) === 'collapsed'; } catch (e) { /* 隐私模式忽略 */ }
+      if (hasActive) { collapsed = false; } // 不在当前页藏掉自己的入口
       group.classList.toggle('collapsed', collapsed);
       if (head) {
         head.setAttribute('aria-expanded', collapsed ? 'false' : 'true');
         head.addEventListener('click', () => {
           const next = group.classList.toggle('collapsed');
           head.setAttribute('aria-expanded', next ? 'false' : 'true');
-          try { window.localStorage.setItem(PREFIX + key, next ? 'collapsed' : 'open'); } catch (e) { /* 蹇界暐 */ }
+          try { window.localStorage.setItem(PREFIX + key, next ? 'collapsed' : 'open'); } catch (e) { /* 忽略 */ }
         });
       }
     });
@@ -424,7 +425,7 @@ const AnglerSites = (() => {
     try {
       const v = window.localStorage.getItem(KEY);
       if (v === 'open') { body.classList.remove('side-collapsed'); } else { body.classList.add('side-collapsed'); }
-    } catch (e) { /* 闅愮妯″紡涓嬪拷鐣?*/ }
+    } catch (e) { /* 隐私模式下忽略 */ }
     btn.addEventListener('click', () => {
       if (narrow()) {
         body.classList.toggle('side-open');
@@ -432,7 +433,7 @@ const AnglerSites = (() => {
         body.classList.toggle('side-collapsed');
         try {
           window.localStorage.setItem(KEY, body.classList.contains('side-collapsed') ? 'collapsed' : 'open');
-        } catch (e) { /* 蹇界暐 */ }
+        } catch (e) { /* 忽略 */ }
       }
       sync();
     });

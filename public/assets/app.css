@@ -623,3 +623,6 @@ body.side-collapsed .sidebar .nav-group:hover .nav-group-body .nav-item{justify-
 
 /* 卡片默认内边距：没有 .card-pad 的卡片补 padding（避免与已有 .card-pad 叠加） */
 .card:not(:has(.card-pad)) { padding: var(--s5); }
+
+/* 折叠时：品牌只显示图标（隐藏文字） */
+body.side-collapsed .topbar .brand-text { display: none; }
