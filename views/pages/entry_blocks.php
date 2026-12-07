@@ -58,6 +58,7 @@ try {
         <button class="btn btn-sm btn-outline blk-device" type="button" data-device="tablet">平板</button>
         <button class="btn btn-sm btn-outline blk-device" type="button" data-device="mobile">手机</button>
       </span>
+      <button class="btn btn-sm btn-primary" type="button" data-open-canvas>整页画布</button>
       <a class="btn btn-outline btn-sm" href="<?= Str::h($publicUrl) ?>" target="_blank" rel="noopener">看前台</a>
       <a class="btn btn-outline btn-sm" href="#block-variants">组件分身</a>
     </div>
@@ -456,6 +457,28 @@ $aiMaterials = $aiMaterials ?? [];
 </div>
 
 <div class="blk-site-foot"><?= Str::h((string) ($__tokens['footer_text'] ?? '')) ?></div>
+
+<div id="blk-fp" hidden>
+  <div class="blk-fp-bar">
+    <strong>整页画布</strong>
+    <span class="muted" style="font-size:12px">整页实时预览 · 浮层编辑</span>
+    <span style="flex:1"></span>
+    <a id="blk-fp-open" class="btn btn-sm" target="_blank" rel="noopener" href="<?= Str::h($previewSrc) ?>">新标签打开</a>
+    <button class="btn btn-sm" type="button" data-fp-close>关闭</button>
+  </div>
+  <aside class="blk-fp-lib">
+    <div class="blk-fp-title">组件库（点击添加）</div>
+    <?php foreach ($blockOptions as $opt): ?>
+      <button class="btn btn-sm btn-outline" type="button" data-fp-add="<?= Str::h((string) $opt['id']) ?>" style="width:100%;margin-bottom:6px;text-align:left"><?= Str::h((string) $opt['label']) ?></button>
+    <?php endforeach; ?>
+  </aside>
+  <iframe id="blk-fp-frame" class="blk-fp-frame" src="<?= Str::h($previewSrc) ?>" title="整页预览"></iframe>
+  <aside class="blk-fp-props">
+    <div class="blk-fp-title">块（点击选中编辑）</div>
+    <div id="blk-fp-list" style="font-size:12px"></div>
+    <div id="blk-fp-props-mount" style="margin-top:8px"></div>
+  </aside>
+</div>
 
 <div class="blk-preview-wrap" id="blk-preview-wrap">
   <button class="btn btn-sm blk-preview-close" type="button" data-toggle-preview>关闭预览</button>

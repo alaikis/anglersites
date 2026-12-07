@@ -408,6 +408,7 @@ window.__blkWireNode = wire;
     renderProps(item);
   }
 
+  window.__blkSelect = select;
   var dragged = null;
   function enableDrag(item) {
     var handle = item.querySelector('[data-drag]');
@@ -627,5 +628,69 @@ window.__blkWireNode = wire;
     }
     clearHL();
     if (window.__blkAddAt) { window.__blkAddAt(type, anchor); }
+  });
+})();
+
+/* 整页画布浮层（深链 + 浮层）：整页 iframe 预览 + 浮层组件库/属性 + #blk=ref 深链选中 */
+(function () {
+  var openBtn = document.querySelector('[data-open-canvas]');
+  var fp = document.getElementById('blk-fp');
+  var frame = document.getElementById('blk-fp-frame');
+  var list = document.getElementById('blk-fp-list');
+  var mount = document.getElementById('blk-fp-props-mount');
+  var props = document.getElementById('blk-props');
+  var propsHome = props ? props.parentNode : null;
+  var propsNext = props ? props.nextSibling : null;
+  if (!openBtn || !fp) { return; }
+  function shortRef(r) { r = String(r || ''); return r.length > 6 ? r.slice(0, 6) : r; }
+  function rebuild() {
+    if (!list) { return; }
+    var items = document.querySelectorAll('#block-list .blk-item');
+    list.innerHTML = '';
+    if (!items.length) { list.innerHTML = '<div class="muted">还没有块，点左侧组件添加。</div>'; return; }
+    Array.prototype.forEach.call(items, function (it) {
+      var b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'btn btn-sm btn-outline';
+      b.style.cssText = 'width:100%;margin-bottom:4px;text-align:left';
+      b.textContent = (it.getAttribute('data-type') || '') + ' · ' + shortRef(it.getAttribute('data-ref'));
+      b.addEventListener('click', function () {
+        if (window.__blkSelect) { window.__blkSelect(it); }
+        location.hash = 'blk=' + (it.getAttribute('data-ref') || '');
+      });
+      list.appendChild(b);
+    });
+  }
+  function selectFromHash() {
+    var m = (location.hash || '').match(/blk=([^&]+)/);
+    if (!m) { return; }
+    var ref = decodeURIComponent(m[1]);
+    var t = null;
+    Array.prototype.forEach.call(document.querySelectorAll('#block-list .blk-item'), function (it) { if (it.getAttribute('data-ref') === ref) { t = it; } });
+    if (t && window.__blkSelect) { window.__blkSelect(t); }
+  }
+  function open() {
+    fp.hidden = false;
+    if (props && mount) { mount.appendChild(props); }
+    rebuild();
+    if (frame) { frame.setAttribute('src', frame.getAttribute('src') || ''); }
+    selectFromHash();
+  }
+  function close() {
+    fp.hidden = true;
+    if (props && propsHome) {
+      if (propsNext && propsNext.parentNode === propsHome) { propsHome.insertBefore(props, propsNext); }
+      else { propsHome.appendChild(props); }
+    }
+  }
+  openBtn.addEventListener('click', open);
+  fp.addEventListener('click', function (e) { if (e.target.closest('[data-fp-close]')) { close(); } });
+  Array.prototype.forEach.call(document.querySelectorAll('[data-fp-add]'), function (b) {
+    b.addEventListener('click', function () {
+      var t = b.getAttribute('data-fp-add');
+      if (window.__blkAddAt) { window.__blkAddAt(t, null); }
+      rebuild();
+      if (frame) { frame.setAttribute('src', frame.getAttribute('src') || ''); }
+    });
   });
 })();

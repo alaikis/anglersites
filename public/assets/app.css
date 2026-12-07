@@ -645,3 +645,13 @@ body.side-collapsed .topbar .brand-text { display: none; }
 .blk-picker-btn { cursor: grab; }
 .blk-picker-btn:active { cursor: grabbing; }
 .blk-item.blk-drop-hl { outline: 2px dashed #4f46e5; outline-offset: 2px; }
+
+/* 整页画布浮层（深链+浮层） */
+#blk-fp{position:fixed;inset:0;z-index:2147483100;background:#0b1220}
+.blk-fp-bar{position:absolute;top:0;left:0;right:0;height:44px;display:flex;align-items:center;gap:10px;padding:0 12px;background:#111827;color:#e5e7eb;font:13px/1.4 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
+.blk-fp-bar .btn{background:#374151;color:#f9fafb;border-color:#374151}
+.blk-fp-lib{position:absolute;left:10px;top:52px;bottom:10px;width:200px;overflow:auto;background:#fff;border-radius:8px;padding:8px;box-shadow:0 6px 20px rgba(0,0,0,.25)}
+.blk-fp-props{position:absolute;right:10px;top:52px;bottom:10px;width:220px;overflow:auto;background:#fff;border-radius:8px;padding:8px;box-shadow:0 6px 20px rgba(0,0,0,.25)}
+.blk-fp-title{font-weight:600;font-size:12.5px;margin-bottom:6px;color:#374151}
+.blk-fp-frame{position:absolute;left:220px;right:240px;top:52px;bottom:10px;width:auto;border:0;border-radius:8px;background:#fff}
+@media(max-width:980px){.blk-fp-lib{display:none}.blk-fp-props{display:none}.blk-fp-frame{left:10px;right:10px}}
