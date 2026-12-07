@@ -8,6 +8,8 @@ $theme_css = $theme_css ?? '';
 $tokens = $theme['tokens'] ?? Templates::defaults();
 $heroTitle = (string) ($tokens['hero_title'] ?? '');
 $footerText = (string) ($tokens['footer_text'] ?? '');
+// 广告跟踪配置（同意门控）；总开关关闭时 _ads_head/_consent 直接 return
+$ads = Ads::config((string) $site['id']);
 ?>
 <!doctype html>
 <html lang="<?= Str::h((string) ($seo['html_lang'] ?? $seo['locale'] ?? 'zh-CN')) ?>">
@@ -63,8 +65,9 @@ $footerText = (string) ($tokens['footer_text'] ?? '');
 <?php if ($theme_css !== ''): ?>
 <style id="theme-css"><?= $theme_css /* 已由 Templates::css 净化 */ ?></style>
 <?php endif; ?>
+<?php require __DIR__ . '/_ads_head.php'; ?>
 </head>
-<body>
+<body data-site-id="<?= Str::h((string) ($site['id'] ?? '')) ?>">
 <header class="site-header">
   <div class="wrap">
     <a href="/" class="brand" style="color:inherit"><span class="brand-mark"><?= Str::h(mb_substr((string) $site['name'], 0, 1)) ?></span> <?= Str::h((string) $site['name']) ?></a>
@@ -129,5 +132,6 @@ $footerText = (string) ($tokens['footer_text'] ?? '');
 <footer style="border-top:1px solid var(--c-border);margin-top:var(--s7);padding:var(--s5) 0;text-align:center;font-size:12.5px;color:var(--c-muted)">
   <?php if ($footerText !== ''): ?><?= Str::h($footerText) ?><?php else: ?><?= Str::h((string) $site['name']) ?> · 由 渔夫建站 驱动<?php endif; ?>
 </footer>
+<?php require __DIR__ . '/_consent.php'; ?>
 </body>
 </html>

@@ -16,6 +16,7 @@ $root = dirname(__DIR__);
 require $root . '/app/Support.php';
 require $root . '/app/Auth.php';
 require $root . '/app/Repo.php';
+require $root . '/app/Ads.php';
 require $root . '/app/Compliance.php';
 require $root . '/app/Context.php';
 require $root . '/app/Conditions.php';
@@ -384,6 +385,10 @@ if (!$isReserved) {
         // 前台埋点
         if ($path === '/_e') {
             PublicSite::collect($site);
+        }
+        // 广告转化第一方收集：/ads/collect（门控：站点 ads_tracking_enabled 开启才收）
+        if ($path === '/ads/collect' && Req::method() === 'POST') {
+            Ads::collect($site);
         }
         // 动态暗响应：/r/{槽} 按上下文出内容；/dl/{资产} 走签名跳转，真实地址不落在页面里
         if (preg_match('#^/r/([A-Za-z0-9._-]{1,64})/?$#', $path, $m)) {

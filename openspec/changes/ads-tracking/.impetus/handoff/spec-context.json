@@ -1,0 +1,15 @@
+{
+  "change": "ads-tracking",
+  "phase": "design",
+  "mode": "beta",
+  "context_compression": "beta",
+  "canonical_spec": "openspec",
+  "generated_by": "impetus-handoff.sh",
+  "context_hash": "4d3155ae4bf3de91d8503b7d802ade90eeb40f759881af3340e1d3ef518eefc4",
+  "files": [
+    { "path": "openspec/changes/ads-tracking/proposal.md", "role": "proposal", "sha256": "38f140948e86d8af8e2ac19536c94e268a9766bc1f090e8fdfb3ba3fa202e218", "lines": 41 },
+    { "path": "openspec/changes/ads-tracking/design.md", "role": "open-design-notes", "sha256": "3cd120861cfe16464ae868aa0ead69a1a73b08eda5cb9114fd3e561bf70a1d47", "lines": 44 },
+    { "path": "openspec/changes/ads-tracking/tasks.md", "role": "tasks", "sha256": "da2c4c55065b52caa9380472991410582426e57b15ce3b270d39592909b04f81", "lines": 24 },
+    { "path": "openspec/changes/ads-tracking/specs/ads-tracking/spec.md", "role": "delta-spec", "sha256": "ee0ac9401adc289da01494f2df11d9b084377c4cc28d0932d318eba19551c9ee", "lines": 57 }
+  ]
+}

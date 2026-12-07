@@ -1195,6 +1195,32 @@ final class Admin
             Settings::set($sidCached, $k, $type === 'flag' ? '1' : (string) $post[$k]);
         }
 
+        // 广告投放跟踪配置：仅在「广告投放」表单提交时处理（避免保存基本设置时把 ads_* 复位）
+        if (array_key_exists('ads_form', $post)) {
+            $adsMap = [
+                'ads_tracking_enabled' => 'flag',
+                'ads_require_consent' => 'flag',
+                'ads_meta_pixel_id' => 'string',
+                'ads_meta_capi_token' => 'string',
+                'ads_meta_capi_enabled' => 'flag',
+                'ads_meta_test_event_code' => 'string',
+                'ads_ga4_id' => 'string',
+                'ads_ga4_api_secret' => 'string',
+                'ads_google_ads_id' => 'string',
+                'ads_google_ads_label' => 'string',
+            ];
+            foreach ($adsMap as $k => $type) {
+                if (!array_key_exists($k, $post)) {
+                    if ($type === 'flag') {
+                        Settings::set($sidCached, $k, '0');
+                    }
+                    continue;
+                }
+                Settings::set($sidCached, $k, $type === 'flag' ? '1' : (string) $post[$k]);
+            }
+            Audit::log('site.ads.update', $sidCached, 'settings', null, array_keys($adsMap));
+        }
+
         // 合规配置：分级 / 部署模式 / 地理策略。分级与部署模式组合不合法时硬拦，不静默降级。
         if (array_key_exists('rating', $post) || array_key_exists('deployment_mode', $post) || array_key_exists('geo_mode', $post)) {
             try {

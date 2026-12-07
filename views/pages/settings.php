@@ -253,6 +253,70 @@ $lastChecked = is_array($last) && !empty($last['checked_at']) ? (string) $last['
   </form>
 </div>
 
+<div class="card" id="ads" style="margin-bottom:var(--s4)">
+  <div class="card-head"><h2>广告投放</h2><span class="muted" style="font-size:12.5px">Google Ads + Meta(Facebook) 跟踪与转化回传</span></div>
+  <form method="post" action="<?= Str::h($base) ?>/settings" class="card-pad">
+    <input type="hidden" name="_csrf" value="<?= Str::h(Auth::csrf()) ?>">
+    <input type="hidden" name="ads_form" value="1">
+    <div class="field">
+      <label style="display:flex;align-items:center;gap:8px">
+        <input type="checkbox" name="ads_tracking_enabled" value="1" <?= !empty($settings['ads_tracking_enabled']) ? 'checked' : '' ?> style="width:auto">
+        启用广告跟踪（关闭后前台不加载任何像素/收集脚本）
+      </label>
+    </div>
+    <div class="field">
+      <label style="display:flex;align-items:center;gap:8px">
+        <input type="checkbox" name="ads_require_consent" value="1" <?= !empty($settings['ads_require_consent']) ? 'checked' : '' ?> style="width:auto">
+        需访客同意后加载（合规默认；关闭则直接加载，可能违反隐私法规）
+      </label>
+    </div>
+    <div class="grid-2">
+      <div class="field">
+        <label for="ads-meta-pixel">Meta Pixel ID</label>
+        <input type="text" id="ads-meta-pixel" name="ads_meta_pixel_id" value="<?= Str::h((string) ($settings['ads_meta_pixel_id'] ?? '')) ?>" placeholder="1234567890">
+      </div>
+      <div class="field">
+        <label for="ads-meta-capi">Meta Conversions API 令牌</label>
+        <input type="password" id="ads-meta-capi" name="ads_meta_capi_token" value="<?= Str::h((string) ($settings['ads_meta_capi_token'] ?? '')) ?>" placeholder="EAAG…（留空保持不变）" autocomplete="off">
+        <div class="hint">服务端转化回传用；仅哈希后传输 PII。</div>
+      </div>
+    </div>
+    <div class="grid-2">
+      <div class="field">
+        <label style="display:flex;align-items:center;gap:8px">
+          <input type="checkbox" name="ads_meta_capi_enabled" value="1" <?= !empty($settings['ads_meta_capi_enabled']) ? 'checked' : '' ?> style="width:auto">
+          启用 Meta CAPI 服务端转发
+        </label>
+      </div>
+      <div class="field">
+        <label for="ads-meta-test">Meta test_event_code（测试用，可空）</label>
+        <input type="text" id="ads-meta-test" name="ads_meta_test_event_code" value="<?= Str::h((string) ($settings['ads_meta_test_event_code'] ?? '')) ?>">
+      </div>
+    </div>
+    <div class="grid-2">
+      <div class="field">
+        <label for="ads-ga4">GA4 Measurement ID</label>
+        <input type="text" id="ads-ga4" name="ads_ga4_id" value="<?= Str::h((string) ($settings['ads_ga4_id'] ?? '')) ?>" placeholder="G-XXXXXXX">
+      </div>
+      <div class="field">
+        <label for="ads-ga4-secret">GA4 API Secret</label>
+        <input type="password" id="ads-ga4-secret" name="ads_ga4_api_secret" value="<?= Str::h((string) ($settings['ads_ga4_api_secret'] ?? '')) ?>" placeholder="（留空保持不变）" autocomplete="off">
+      </div>
+    </div>
+    <div class="grid-2">
+      <div class="field">
+        <label for="ads-aw">Google Ads 转化 ID</label>
+        <input type="text" id="ads-aw" name="ads_google_ads_id" value="<?= Str::h((string) ($settings['ads_google_ads_id'] ?? '')) ?>" placeholder="AW-123456789">
+      </div>
+      <div class="field">
+        <label for="ads-aw-label">Google Ads 转化标签</label>
+        <input type="text" id="ads-aw-label" name="ads_google_ads_label" value="<?= Str::h((string) ($settings['ads_google_ads_label'] ?? '')) ?>" placeholder="abcDEF...">
+      </div>
+    </div>
+    <button class="btn btn-primary" type="submit">保存广告设置</button>
+  </form>
+</div>
+
 <div class="card" id="tokens">
   <div class="card-head">
     <h2>API 令牌</h2>

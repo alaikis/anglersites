@@ -63,6 +63,8 @@ echo "-- 专项：template_tags_test（模板源 body/标签展开/标签分身/
 php tests/template_tags_test.php "${BASE}" || FAIL=1
 echo "-- 专项：i18n_test（多语言注册/语言解析/按语言取版本/hreflang/零变化回归）--"
 php tests/i18n_test.php "${BASE}" || FAIL=1
+echo "-- 专项：ads_test（广告配置门控/同意/CAPI+MP 载荷/event_id 去重/PII 哈希）--"
+php tests/ads_test.php "${BASE}" || FAIL=1
 echo "-- 基线：e2e --"
 php tests/e2e.php "${BASE}" || FAIL=1
 
