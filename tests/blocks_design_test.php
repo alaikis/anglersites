@@ -49,12 +49,16 @@ ok('renderDocument 含文本', str_contains($html, 'Hi'));
 // 源码断言（视图/前端）
 $view = (string) file_get_contents($root . '/views/pages/entry_blocks.php');
 $js = (string) file_get_contents($root . '/public/assets/blocks.js');
-ok('视图含沉浸 class 脚本 blk-immersive', str_contains($view, 'blk-immersive'));
-ok('视图含站点页头 .blk-site-head', str_contains($view, 'blk-site-head'));
+ok('视图含统一页面头 .page-head', str_contains($view, 'page-head'));
+ok('视图含整页浮层 #blk-fp', str_contains($view, 'id="blk-fp"') && str_contains($view, 'blk-fp-frame'));
 ok('视图含隐藏 style 输入', str_contains($view, '[style]['));
 ok('视图画布节点应用 styleToCss', str_contains($view, 'Blocks::styleToCss'));
 ok('blocks.js 含设计面板控件(cssStr/设计)', str_contains($js, 'function cssStr') && str_contains($js, "'设计'"));
 ok('Blocks 含 cleanStyle/styleToCss', str_contains((string) file_get_contents($root . '/app/Blocks.php'), 'function cleanStyle') && str_contains((string) file_get_contents($root . '/app/Blocks.php'), 'function styleToCss'));
+
+$css = (string) file_get_contents($root . '/public/assets/app.css');
+ok('CSS 已移除旧预览规则', !str_contains($css, '.blk-preview-wrap'));
+ok('CSS 已移除沉浸规则', !str_contains($css, 'blk-immersive'));
 
 fwrite(STDOUT, "\n========================\nPASS {$pass} / FAIL {$fail}\n");
 if ($fail > 0) { foreach ($failures as $f) { fwrite(STDOUT, "  ✗ {$f}\n"); } exit(1); }

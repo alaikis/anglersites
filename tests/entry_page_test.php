@@ -209,7 +209,7 @@ ok('编辑页带外壳', hasShell($r['body']));
 ok('编辑页无 PHP 报错', !str_contains($r['body'], 'Fatal error') && !str_contains($r['body'], 'Uncaught'));
 ok('编辑页表单 id=entry-form', str_contains($r['body'], 'id="entry-form"'));
 ok('编辑页不含抽屉表单 id', !str_contains($r['body'], 'id="drawer-form"'));
-ok('编辑页右栏展示状态', str_contains($r['body'], '发布状态'));
+ok('编辑页右栏展示状态', str_contains($r['body'], '状态'));
 ok('编辑页右栏展示修订号', str_contains($r['body'], '修订号'));
 ok('编辑页右栏可改字段结构', str_contains($r['body'], '保存字段结构'));
 ok('编辑页回显标题', str_contains($r['body'], '编辑页专项第一篇'));

@@ -1,0 +1,29 @@
+{
+  "title": "代码评审报告",
+  "generatedAt": "2026-12-07T11:34:03+08:00",
+  "repoPath": "E:/workspace/angaler-sites",
+  "mode": "local",
+  "baseBranch": "ai/administrator/block-editor-page-refactor",
+  "targetBranch": "ai/administrator/block-editor-page-refactor",
+  "compareRef": "662961d4...HEAD",
+  "specDir": "E:/workspace/angaler-sites/openspec/changes/block-editor-page-refactor/specs",
+  "includedGlobs": ["*.java", "*.xml", "*.yml", "*.yaml", "*.properties", "*.sql"],
+  "excludedGlobs": ["*.md", "*.txt", "docs/**", "README*"],
+  "summary": {
+    "totalChangedFiles": 6,
+    "reviewableFiles": 0,
+    "filteredOutFiles": 6,
+    "totalAdditions": 199,
+    "totalDeletions": 323
+  },
+  "files": [],
+  "ignoredFiles": [
+    { "path": "public/assets/blocks.js", "reason": "excluded-by-ruleset (JVM-only; no Java files in diff)" },
+    { "path": "public/assets/app.css", "reason": "excluded-by-ruleset (JVM-only; no Java files in diff)" },
+    { "path": "views/pages/entry_blocks.php", "reason": "excluded-by-ruleset (JVM-only; no Java files in diff)" },
+    { "path": "tests/blocks_wysiwyg_test.php", "reason": "excluded-by-ruleset (JVM-only; no Java files in diff)" },
+    { "path": "tests/blocks_design_test.php", "reason": "excluded-by-ruleset (JVM-only; no Java files in diff)" },
+    { "path": "docs/handover/2026-12-05-access-control-and-preview.md", "reason": "excluded-by-pattern (*.md)" }
+  ],
+  "note": "本次改动全部为 PHP/JS/CSS/Markdown，JVM 规则集无可审查文件，按 impetus-review 规则生成空 PASS 报告。实现已由 PHP 块测试（5 项全绿）与 php -l 验证。"
+}

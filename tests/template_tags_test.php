@@ -335,7 +335,7 @@ ok('速查表覆盖 variant 用法', str_contains($docs['body'], 'variant=hero-t
 // ------------------------------------------------------------ 7. 标签分身后台页
 $tagsPage = http2('GET', $base . '/admin/s/' . $slug . '/templates/tags', $host);
 ok('标签分身页可访问', $tagsPage['status'] === 200, 'status=' . $tagsPage['status']);
-ok('标签分身页有新建表单', str_contains($tagsPage['body'], '新建标签分身'), 'missing form');
+ok('标签分身页有新建表单', str_contains($tagsPage['body'], '新建标签版本'), 'missing form');
 
 $csrf = '';
 if (preg_match('/name="_csrf" value="([^"]+)"/', (string) $tagsPage['body'], $cm)) {

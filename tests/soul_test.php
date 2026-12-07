@@ -204,7 +204,7 @@ ok('entries 页出现「影分身池」入口', str_contains($page['body'], '/ad
 $soulPage = http2('GET', $base . '/admin/s/' . $slug . '/souls', $host);
 ok('灵魂独立页可访问', $soulPage['status'] === 200, 'status=' . $soulPage['status']);
 ok('灵魂独立页有灵魂区块', str_contains($soulPage['body'], 'id="souls"'), 'missing #souls');
-ok('灵魂独立页出现灵魂提交入口', str_contains($soulPage['body'], '保存灵魂'), 'missing 保存灵魂');
+ok('灵魂独立页出现灵魂提交入口', str_contains($soulPage['body'], '保存受众'), 'missing 保存受众');
 ok('灵魂表单指向 /souls', str_contains($soulPage['body'], '/admin/s/' . $slug . '/souls"'), 'missing souls action');
 
 if (!preg_match('/name="_csrf"\s+value="([^"]+)"/', $soulPage['body'], $m)) {

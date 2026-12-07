@@ -22,13 +22,13 @@ ok('画布用 Blocks::renderBlock 真实渲染', str_contains($view, 'Blocks::re
 ok('块节点容器 .blk-node-visual', str_contains($view, 'blk-node-visual'));
 ok('块带 data-ref', str_contains($view, 'data-ref="'));
 ok('编辑区折叠 details.blk-edit', str_contains($view, 'blk-edit'));
-ok('整页预览入口 data-toggle-preview + iframe', str_contains($view, 'data-toggle-preview') && str_contains($view, 'blk-preview-frame'));
+ok('整页预览入口 data-open-canvas + 浮层 iframe', str_contains($view, 'data-open-canvas') && str_contains($view, 'blk-fp-frame'));
 ok('注入 window.__BLK.generateUrl/suggestUrl', str_contains($view, 'generateUrl') && str_contains($view, 'suggestUrl'));
 ok('AI 生成块入口 #blk-ai-generate', str_contains($view, 'id="blk-ai-generate"'));
 ok('AI 建议分身入口 #blk-var-ai', str_contains($view, 'id="blk-var-ai"'));
 ok('组件分身区无说明性文案', !str_contains($view, '选一个块，说清') && !str_contains($view, '先把块加到页面'));
 
-ok('blocks.js 含预览切换', str_contains($js, 'blk-preview-wrap'));
+ok('blocks.js 已移除旧预览切换', !str_contains($js, 'blk-preview-wrap'));
 ok('blocks.js 含 AI 生成 fetch', str_contains($js, 'generateUrl') && str_contains($js, 'insertNode'));
 ok('blocks.js 含 AI 建议分身', str_contains($js, 'suggestUrl'));
 ok('blocks.js 生成节点接入挂载(__blkWireNode/__blkMountNode)', str_contains($js, '__blkWireNode') && str_contains($js, '__blkMountNode'));

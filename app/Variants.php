@@ -279,8 +279,8 @@ final class Variants
             throw new HttpError('灵魂不存在或不属于本站点', 404);
         }
 
-        // 引用了灵魂：条件是灵魂的事，这里传什么条件都不留
-        // 复合模式：保留变体自身条件，渲染时与受众组(Soul)条件 AND（见 conditionsFor）
+        // 引用了灵魂：条件是灵魂的事，自身条件落库统一清成空表达式（soulTakesOver），
+        // 渲染时由 conditionsFor 用灵魂条件接管。填了自身条件也不保留，避免「灵魂 AND 自身」造成不可满足。
 
         $row = [
             'id' => Str::shortuuid(),
@@ -294,7 +294,11 @@ final class Variants
             'priority' => max(-1000, min(1000, (int) ($in['priority'] ?? 100))),
             'status' => self::status((string) ($in['status'] ?? 'draft')),
             'is_fallback' => (int) ($in['is_fallback'] ?? 0) === 1 ? 1 : 0,
-            'conditions_json' => self::json($conds),
+            // 与 update 路径一致：一旦引用灵魂，自身条件落库统一清成空表达式，
+            // 渲染时由 conditionsFor 用灵魂条件接管，避免「灵魂条件 AND 自身条件」造成不可满足。
+            'conditions_json' => self::json($soulId !== null
+                ? self::soulTakesOver($siteId, (string) $soulId, $conds)
+                : $conds),
             'payload_json' => self::json($payload),
             'hit_count' => 0,
         ];
@@ -411,9 +415,9 @@ final class Variants
         if ($soul === null) {
             return [null, 'soul_unavailable'];
         }
-        $own = self::conditions($row);
-        $merged = ['all' => array_merge((array) ($soul['all'] ?? []), (array) ($own['all'] ?? []))];
-        return [$merged, 'soul_self'];
+        // 灵魂接管：只用灵魂那套条件，不 AND 分身自身条件（自身条件写入侧已被 soulTakesOver 清成空）。
+        // 这样 es 灵魂 + 自身 de 的冲突不会出现，命中完全由受众组决定。
+        return [$soul, 'soul'];
     }
 
     /**

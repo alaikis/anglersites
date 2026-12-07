@@ -446,26 +446,11 @@ window.__blkWireNode = wire;
   }
 })();
 
-/* WYSIWYG：整页预览 + AI 生成块 + AI 建议分身（block-editor-wysiwyg） */
+/* WYSIWYG：AI 生成块 + AI 建议分身（block-editor-wysiwyg） */
 (function () {
   var blk = window.__BLK || {};
 
   function esc(s) { var d = document.createElement('div'); d.textContent = s == null ? '' : String(s); return d.innerHTML; }
-
-  // 整页预览
-  Array.prototype.forEach.call(document.querySelectorAll('[data-toggle-preview]'), function (btn) {
-    btn.addEventListener('click', function () {
-      var wrap = document.getElementById('blk-preview-wrap');
-      var frame = document.getElementById('blk-preview-frame');
-      if (!wrap) { return; }
-      if (!wrap.classList.contains('open')) {
-        if (frame && !frame.getAttribute('src')) { frame.setAttribute('src', frame.getAttribute('data-src') || ''); }
-        wrap.classList.add('open');
-      } else {
-        wrap.classList.remove('open');
-      }
-    });
-  });
 
   // AI 生成块
   var genBtn = document.getElementById('blk-ai-generate');
