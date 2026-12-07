@@ -53,6 +53,11 @@ try {
     <div class="row" style="gap:var(--s2)">
       <a class="btn btn-outline btn-sm" href="<?= Str::h($editUrl) ?>">常规字段</a>
       <button class="btn btn-outline btn-sm" type="button" data-toggle-preview>预览</button>
+      <span class="row" style="gap:4px" role="group" aria-label="预览宽度">
+        <button class="btn btn-sm btn-outline blk-device is-active" type="button" data-device="desktop">桌面</button>
+        <button class="btn btn-sm btn-outline blk-device" type="button" data-device="tablet">平板</button>
+        <button class="btn btn-sm btn-outline blk-device" type="button" data-device="mobile">手机</button>
+      </span>
       <a class="btn btn-outline btn-sm" href="<?= Str::h($publicUrl) ?>" target="_blank" rel="noopener">看前台</a>
       <a class="btn btn-outline btn-sm" href="#block-variants">组件分身</a>
     </div>

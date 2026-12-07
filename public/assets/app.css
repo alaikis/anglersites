@@ -636,3 +636,7 @@ body.side-collapsed .topbar .brand-text { display: none; }
 /* 编辑页：缩小标题字段/页头占用，给正文更多空间 */
 .entry-edit .field-title label { font-size: 13px; }
 .entry-edit .field-title input[type="text"], .entry-edit .field-title textarea { font-size: 16px; font-weight: 500; padding: 8px 10px; }
+
+/* Elementor 式：画布只显示真实渲染，隐藏每块原生字段编辑（改到右栏“内容”） */
+.blk-canvas .blk-edit { display: none; }
+.blk-device.is-active { background: var(--c-primary-soft, #eef2ff); border-color: var(--c-primary, #4f46e5); color: var(--c-primary, #4f46e5); font-weight: 600; }

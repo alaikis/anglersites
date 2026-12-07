@@ -547,3 +547,21 @@ window.__blkWireNode = wire;
     });
   }
 })();
+
+/* 设备预览切换：桌面/平板/手机约束画布宽度（类 Elementor 响应式预览） */
+(function () {
+  var list = document.getElementById('block-list');
+  var btns = document.querySelectorAll('.blk-device');
+  if (!list || !btns.length) { return; }
+  var W = { desktop: '', tablet: '768px', mobile: '390px' };
+  Array.prototype.forEach.call(btns, function (b) {
+    b.addEventListener('click', function () {
+      Array.prototype.forEach.call(btns, function (x) { x.classList.remove('is-active'); });
+      b.classList.add('is-active');
+      var mw = W[b.getAttribute('data-device')] || '';
+      list.style.maxWidth = mw;
+      list.style.marginLeft = mw ? 'auto' : '';
+      list.style.marginRight = mw ? 'auto' : '';
+    });
+  });
+})();
