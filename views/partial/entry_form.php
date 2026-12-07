@@ -80,6 +80,7 @@ $inlineMeta = $inline_meta ?? $partial;
 
   <div class="hint" style="margin:var(--s2) 0">确定好内容后：保存草稿不发布；保存并发布即刻上线。</div>
 
+  <?php if (empty($external_actions)): ?>
   <?php if ($partial): ?>
     <div class="save-bar" style="margin:0 calc(var(--s5) * -1) calc(var(--s5) * -1);padding:var(--s3) var(--s5)">
       <span class="meta"><?= $isNew ? '新建后进入草稿' : 'rev=' . $rev ?></span>
@@ -95,6 +96,7 @@ $inlineMeta = $inline_meta ?? $partial;
       <button class="btn btn-primary" type="submit" name="publish_now" value="1">保存并发布</button>
       <a class="btn" href="<?= Str::h($base) ?>/entries?collection=<?= Str::h((string) $collection['slug']) ?>">返回列表</a>
     </div>
+  <?php endif; ?>
   <?php endif; ?>
 
   <?php $seoSrc = (isset($entry) && is_array($entry)) ? ($entry['seo'] ?? []) : []; ?>
