@@ -138,6 +138,11 @@ final class Ads
             if ($payload) {
                 $data['custom_data'] = $payload;
             }
+            // 按访客所在国家自动带 data_processing_options（GDPR/UK/LGPD/DPDP → LDU；CCPA → NON_LDU）
+            $dpo = Privacy::dpoForCountry(Geo::locate()['country'] ?? '');
+            if ($dpo !== []) {
+                $data['data_processing_options'] = $dpo;
+            }
             $body = ['data' => [$data]];
             if ($cfg['meta_test_event_code'] !== '') {
                 $body['test_event_code'] = $cfg['meta_test_event_code'];

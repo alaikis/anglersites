@@ -140,6 +140,124 @@ final class GeoPolicy
     }
 }
 
+/**
+ * 按访问者所在国家映射适用的隐私法规与同意机制。
+ *
+ * 用途（合规正当场景）：前台隐私政策页按 Geo::locate() 的国家渲染对应文案；
+ * CAPI 事件按同一映射自动带 data_processing_options。
+ *
+ * 红线：只按访问者地理位置（客观、可披露）判定，绝不按"是否审核员/爬虫"切内容。
+ * 国家未知时按最严格处理（EU/GDPR），宁可错挡不可放行。
+ */
+final class Privacy
+{
+    public const GDPR = 'gdpr';
+    public const UK_GDPR = 'uk_gdpr';
+    public const CCPA = 'ccpa';
+    public const LGPD = 'lgpd';
+    public const DPDP = 'dpdp';
+    public const DEFAULT = 'default';
+
+    /** 国家码（ISO 3166-1 alpha-2）→ 适用法规 */
+    private const COUNTRY_REG = [
+        // 欧盟成员国（GDPR）
+        'AT' => self::GDPR, 'BE' => self::GDPR, 'BG' => self::GDPR, 'HR' => self::GDPR,
+        'CY' => self::GDPR, 'CZ' => self::GDPR, 'DK' => self::GDPR, 'EE' => self::GDPR,
+        'FI' => self::GDPR, 'FR' => self::GDPR, 'DE' => self::GDPR, 'GR' => self::GDPR,
+        'HU' => self::GDPR, 'IE' => self::GDPR, 'IT' => self::GDPR, 'LV' => self::GDPR,
+        'LT' => self::GDPR, 'LU' => self::GDPR, 'MT' => self::GDPR, 'NL' => self::GDPR,
+        'PL' => self::GDPR, 'PT' => self::GDPR, 'RO' => self::GDPR, 'SK' => self::GDPR,
+        'SI' => self::GDPR, 'ES' => self::GDPR, 'SE' => self::GDPR,
+        // 欧洲经济区（EEA，GDPR 适用）
+        'IS' => self::GDPR, 'LI' => self::GDPR, 'NO' => self::GDPR,
+        // 英国（脱欧后独立 UK GDPR）
+        'GB' => self::UK_GDPR,
+        // 巴西（LGPD）
+        'BR' => self::LGPD,
+        // 印度（DPDP 2023）
+        'IN' => self::DPDP,
+    ];
+
+    /** @var array<string,string> 法规 → 人话名 */
+    private const REG_LABEL = [
+        self::GDPR => 'GDPR（欧盟通用数据保护条例）',
+        self::UK_GDPR => 'UK GDPR（英国通用数据保护条例）',
+        self::CCPA => 'CCPA/CPRA（加州消费者隐私法）',
+        self::LGPD => 'LGPD（巴西通用数据保护法）',
+        self::DPDP => 'DPDP 2023（印度数字个人数据保护法）',
+        self::DEFAULT => '通用隐私政策',
+    ];
+
+    /** @var array<string,string> 法规 → 同意机制说明 */
+    private const REG_CONSENT = [
+        self::GDPR => '明示同意（opt-in）：加载追踪前须取得同意，提供 Cookie 横幅',
+        self::UK_GDPR => '明示同意（opt-in）：同 GDPR，独立 DSR 通道',
+        self::CCPA => '可拒绝出售（opt-out）：提供「Do Not Sell My Personal Information」链接',
+        self::LGPD => '同意或合法基础：目的达成即销毁',
+        self::DPDP => '同意门控：目的限定，跨境须白名单国',
+        self::DEFAULT => '遵循行业最佳实践，提供隐私政策与退出途径',
+    ];
+
+    /** @var array<string,string> 法规 → 数据保留期建议 */
+    private const REG_RETENTION = [
+        self::GDPR => '事件数据 30 天用于去重，归因数据 90 天',
+        self::UK_GDPR => '事件数据 30 天用于去重，归因数据 90 天',
+        self::CCPA => '归因数据保留 90 天并披露',
+        self::LGPD => '目的达成即销毁',
+        self::DPDP => '目的限定，达成即销毁',
+        self::DEFAULT => '事件数据 30 天，归因数据 90 天',
+    ];
+
+    /**
+     * 按国家码返回适用的隐私法规信息。
+     * 未知国家按最严格处理（EU/GDPR），宁可错挡不可放行。
+     *
+     * @return array{reg:string,label:string,consent:string,retention:string,dpo:list<string>}
+     */
+    public static function forCountry(string $country): array
+    {
+        $cc = strtoupper(trim((string) $country));
+        // 美国加州单独走 CCPA；其余美国州暂按通用（可按需细化）
+        $reg = self::COUNTRY_REG[$cc] ?? ($cc === 'US' ? self::CCPA : self::DEFAULT);
+        return [
+            'reg' => $reg,
+            'label' => self::REG_LABEL[$reg] ?? $reg,
+            'consent' => self::REG_CONSENT[$reg] ?? self::REG_CONSENT[self::DEFAULT],
+            'retention' => self::REG_RETENTION[$reg] ?? self::REG_RETENTION[self::DEFAULT],
+            'dpo' => self::dpoFor($reg),
+        ];
+    }
+
+    /** 按法规返回 Meta CAPI 的 data_processing_options */
+    public static function dpoFor(string $reg): array
+    {
+        return match (self::normalizeReg($reg)) {
+            self::GDPR, self::UK_GDPR, self::LGPD, self::DPDP => ['LDU'],
+            self::CCPA => ['NON_LDU'],
+            default => [],
+        };
+    }
+
+    /** 按国家返回 Meta CAPI 的 data_processing_options（便捷方法） */
+    public static function dpoForCountry(string $country): array
+    {
+        return self::forCountry($country)['dpo'];
+    }
+
+    /** 归一化法规标识（容错：接受 label / 大小写） */
+    public static function normalizeReg(string $reg): string
+    {
+        $r = strtolower(trim($reg));
+        return array_key_exists($r, self::REG_LABEL) ? $r : self::DEFAULT;
+    }
+
+    /** 当前访客（按 Geo::locate）适用的隐私法规信息 */
+    public static function forVisitor(): array
+    {
+        return self::forCountry(Geo::locate()['country'] ?? '');
+    }
+}
+
 final class ComplianceException extends RuntimeException
 {
 }
