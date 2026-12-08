@@ -338,13 +338,32 @@ if ($curCurrency !== '' && !in_array($curCurrency, $currencyCodes, true)) {
         </div>
         <div class="field">
           <label>权限范围</label>
-          <div style="display:flex;flex-wrap:wrap;gap:var(--s3);padding-top:6px">
+          <div style="display:flex;flex-wrap:wrap;gap:var(--s3);padding-top:6px;align-items:center">
+            <label class="checkbox" style="font-weight:500;margin-right:var(--s1)">
+              <input type="checkbox" id="scope-all">
+              <span style="font-size:12px">全选</span>
+            </label>
             <?php foreach ($scopes as $sc): ?>
-              <label class="checkbox"><input type="checkbox" name="scopes[]" value="<?= Str::h($sc) ?>"
-                <?= in_array($sc, ['content:read', 'content:write'], true) ? 'checked' : '' ?>>
+              <label class="checkbox"><input type="checkbox" class="scope-cb" name="scopes[]" value="<?= Str::h($sc) ?>" checked>
                 <span class="mono" style="font-size:12px"><?= Str::h($sc) ?></span></label>
             <?php endforeach; ?>
           </div>
+          <script>
+            // 全选联动：勾「全选」→ 勾全部；取消任一 scope → 取消「全选」
+            (function () {
+              var all = document.getElementById('scope-all');
+              var cbs = Array.prototype.slice.call(document.querySelectorAll('.scope-cb'));
+              if (!all || !cbs.length) return;
+              all.addEventListener('change', function () {
+                cbs.forEach(function (cb) { cb.checked = all.checked; });
+              });
+              cbs.forEach(function (cb) {
+                cb.addEventListener('change', function () {
+                  all.checked = cbs.every(function (x) { return x.checked; });
+                });
+              });
+            })();
+          </script>
         </div>
       </div>
       <button class="btn btn-primary" type="submit">创建令牌</button>
