@@ -301,6 +301,9 @@ final class Migrator
         if (preg_match('/\bpragma\s+\w+\s*(=|\.)/i', $s)) {
             return false;
         }
+        if (preg_match('/\bcreate\s+virtual\s+table\b/i', $s)) {
+            return false;
+        }
         return true;
     }
 
@@ -320,14 +323,39 @@ final class Migrator
      */
     private function guardAlterColumns(PDO $pdo, string $sql, callable $log): array
     {
-        $stmts = array_values(array_filter(
-            array_map('trim', explode(';', $sql)),
-            static fn(string $s): bool => $s !== ''
-        ));
+        // 按行扫描：遇 ; 结尾分句；触发器（BEGIN...END 内含 ;）靠 BEGIN/END 配对保持完整
+        $lines = preg_split('/\r?\n/', $sql) ?: [];
+        $stmts = [];
+        $buf = '';
+        $inTrigger = false;
+        foreach ($lines as $line) {
+            $buf .= $line . "\n";
+            $trim = trim($line);
+            if (preg_match('/^BEGIN\s*$/i', $trim)) {
+                $inTrigger = true;
+                continue;
+            }
+            if ($inTrigger && preg_match('/^END\s*;?\s*$/i', $trim)) {
+                $inTrigger = false;
+                $stmts[] = $buf;
+                $buf = '';
+                continue;
+            }
+            if (!$inTrigger && preg_match('/;\s*$/', $trim)) {
+                $stmts[] = $buf;
+                $buf = '';
+            }
+        }
+        if (trim($buf) !== '') $stmts[] = $buf;
+
         $out = [];
         foreach ($stmts as $s) {
-            // 去掉行内注释（以 -- 起头到行尾）
-            $clean = trim((string) preg_replace('/^\s*--.*$/m', '', $s));
+            // 提取纯 SQL（去注释行），用于分类匹配；原样保留 $s 执行（含注释无害）
+            $codeOnly = implode(' ', array_filter(array_map(
+                static fn(string $l): string => ltrim($l),
+                preg_split('/\r?\n/', $s) ?: []
+            ), static fn(string $l): bool => $l !== '' && !str_starts_with($l, '--')));
+            $clean = trim($codeOnly);
             if ($clean === '') continue;
 
             if (preg_match('/^ALTER\s+TABLE\s+("[^"]+"|\S+)\s+ADD\s+(?:COLUMN\s+)?("[^"]+"|\S+)/i', $clean, $m)) {
@@ -347,7 +375,7 @@ final class Migrator
                     }
                 }
             }
-            $out[] = $clean;
+            $out[] = trim($s);
         }
         return $out;
     }

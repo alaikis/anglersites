@@ -41,6 +41,23 @@ final class PublicSite
             Res::securityHeaders();
             Res::html($out['html'], $out['status']);
         }
+        // 站内搜索：/search?q=keyword
+        if ($path === '/search' && !$preview) {
+            $q = trim((string) (Req::query('q') ?? ''));
+            $siteId = (string) $site['id'];
+            $entries = \Search::entries($siteId, $q, 30);
+            $media = \Search::media($siteId, $q, 20);
+            $html = Views::render('search', [
+                'site' => $site,
+                'q' => $q,
+                'entries' => $entries,
+                'media' => $media,
+                'fts' => \Search::ftsAvailable(),
+            ]);
+            Res::securityHeaders();
+            Res::html($html, 200);
+            return;
+        }
         $out = self::build($site, $path, null, $lang);
         $out['html'] = Shortcodes::render($out['html'], $site);
         if ($preview && Preview::isActive()) {

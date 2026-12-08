@@ -47,7 +47,7 @@ foreach ($variants as $v) {
     <?php endforeach; ?>
     <form method="get" action="<?= Str::h($base) ?>/entries" class="row" style="gap:var(--s2);margin-left:auto">
       <input type="hidden" name="collection" value="<?= Str::h($colSlug) ?>">
-      <input class="input" type="search" name="q" value="<?= Str::h($q) ?>" placeholder="搜标题或路径" style="min-width:220px">
+      <input class="input" type="search" name="q" value="<?= Str::h($q) ?>" placeholder="全文搜索（标题 / 正文 / 路径 / 媒体名）" style="min-width:280px">
       <button class="btn btn-sm" type="submit">搜索</button>
     </form>
   </div>
