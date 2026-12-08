@@ -2,6 +2,7 @@
 change: ads-tracking
 design-doc: docs/superpowers/specs/2026-12-07-ads-tracking-design.md
 base-ref: 00fb734
+archived-with: 2026-12-08-ads-tracking
 ---
 
 # ads-tracking Implementation Plan

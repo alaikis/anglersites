@@ -1,0 +1,23 @@
+{
+  "change": "ads-tracking",
+  "profile": "standard",
+  "base": "00fb734fc32a0093bc055948b5f5fa27ecdc1e55",
+  "target": "HEAD (f257ccc)",
+  "reviewable_files_v1_ruleset": ["migrations/019_ads_events.sql"],
+  "note": "v1 规则集面向 JVM/Java（.java/.xml/.yml/.yaml/.properties/.sql）。本变更为 PHP 项目，.php 不在 v1 可评审集合内；已对 .sql 迁移与 .php 关键改动（Ads.php、_ads_head.php、/ads/collect、settingsSave）按 sec/xss/authz/敏感数据/兼容性维度人工复核。",
+  "issues": [
+    {
+      "id": "ADS-1",
+      "severity": "low",
+      "rule": "sec",
+      "file": "app/Ads.php",
+      "finding": "Meta CAPI 令牌与 GA4 api_secret 存站点 settings（SQLite），后台回显用 type=password 打码，但 DB 泄露时令牌可读。",
+      "impact": "令牌仅用于服务端转发，不进前端/日志；DB 与代码同机，泄露面等同于 .env。当前单实例部署可接受。",
+      "grade": "low (P2/minor)",
+      "action": "deferred",
+      "rationale": "加密存储需引入 KMS/密钥管理，超出 v1 范围；如需强化可后续改为环境变量注入或加密列。"
+    }
+  ],
+  "gate": "PASS",
+  "summary": "未发现 SQL 注入 / XSS / 越权 / 明文 PII 传输等阻断性问题。迁移幂等参数化；前台脚本经 json_encode HEX 转义注入；收集端点门控（总开关）+ 令牌打码 + 审计；PII 哈希后传输；同 event_id 去重。唯一 low 级发现为令牌明文存 settings（见 ADS-1，deferred）。"
+}

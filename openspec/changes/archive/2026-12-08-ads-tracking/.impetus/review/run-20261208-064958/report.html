@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>实现评审：ads-tracking</title>
+<style>
+body{margin:0;font:15px/1.7 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;color:#111827;background:#f6f7f9}
+.wrap{max-width:920px;margin:0 auto;padding:32px 20px}
+h1{font-size:24px;margin:0 0 4px}.sub{color:#5b6470;font-size:13.5px;margin-bottom:20px}
+.gate{display:inline-block;padding:6px 14px;border-radius:999px;font-weight:700;background:#e6f6ec;color:#0f6f4a;border:1px solid #b7e3c9}
+table{width:100%;border-collapse:collapse;background:#fff;border-radius:10px;overflow:hidden;box-shadow:0 1px 3px rgba(0,0,0,.06)}
+th,td{text-align:left;padding:10px 12px;border-bottom:1px solid #eef0f3;vertical-align:top;font-size:14px}
+th{background:#fbfbfc;font-weight:600}
+code,.mono{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:13px;background:#f3f4f6;padding:1px 5px;border-radius:5px}
+.dim{color:#5b6470}ul{margin:8px 0}li{margin:4px 0}
+</style></head>
+<body><div class="wrap">
+<h1>实现评审：ads-tracking</h1>
+<div class="sub">变更 ads-tracking · profile=standard · base <code>00fb734</code> · target HEAD <code>f257ccc</code></div>
+<p><span class="gate">gate: PASS</span> &nbsp;<span class="dim">1 条 low 级 deferred 发现，无阻断问题</span></p>
+
+<h2 style="font-size:18px;margin-top:24px">分维度结论</h2>
+<table>
+<tr><th>维度</th><th>结论</th><th>说明</th></tr>
+<tr><td>SQL 注入</td><td>PASS</td><td>静态 DDL；应用侧全部预编译参数</td></tr>
+<tr><td>迁移安全/兼容</td><td>PASS</td><td>幂等；未启用站点零变化（有测试覆盖）</td></tr>
+<tr><td>XSS</td><td>PASS</td><td><code>json_encode HEX</code> 注入 JS；<code>htmlspecialchars</code> / <code>Str::h</code> 输出</td></tr>
+<tr><td>越权/滥用</td><td>PASS</td><td><code>/ads/collect</code> 门控；后台 <code>assertCsrf</code>+<code>ctx</code>+<code>ads_form</code> 隔离+<code>Audit</code></td></tr>
+<tr><td>敏感数据</td><td>PASS（1 low）</td><td>PII SHA-256 后传输；令牌 password 打码；令牌明文存 settings 见 ADS-1</td></tr>
+<tr><td>性能</td><td>PASS</td><td>点查/唯一约束索引；inline 短超时 + cron 重试</td></tr>
+</table>
+
+<h2 style="font-size:18px;margin-top:24px">低级（deferred）发现</h2>
+<table>
+<tr><th>ID</th><th>级别</th><th>文件</th><th>发现</th><th>处理</th></tr>
+<tr><td>ADS-1</td><td>low (P2)</td><td><code>app/Ads.php</code></td><td>Meta CAPI 令牌 / GA4 secret 明文存站点 settings（SQLite）</td><td>deferred：DB 与代码同机，泄露面等同 .env；v2 可改环境变量注入或加密列</td></tr>
+</table>
+
+<h2 style="font-size:18px;margin-top:24px">测试证据</h2>
+<ul>
+<li><code>tests/ads_test.php</code>：28 断言全过（配置门控/同意门控/record 落库/Meta CAPI 载荷 event_id 去重+action_source+test_event_code/GA4 MP/PII SHA-256/未启用不转发/令牌打码）</li>
+<li><code>scripts/verify.sh 8100</code>：VERIFY PASSED（含 ads_test 28 项 + 既有全量 156 项，0 fail）</li>
+<li><code>php -l</code>（build_command）全量语法通过</li>
+</ul>
+</div></body></html>

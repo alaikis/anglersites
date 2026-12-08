@@ -2,6 +2,8 @@
 impetus_change: ads-tracking
 role: technical-design
 canonical_spec: openspec
+archived-with: 2026-12-08-ads-tracking
+status: final
 ---
 
 # Design Doc: ads-tracking

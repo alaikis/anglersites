@@ -1,0 +1,46 @@
+{
+  "change": "ads-tracking",
+  "profile": "standard",
+  "base": "00fb734fc32a0093bc055948b5f5fa27ecdc1e55",
+  "target": "HEAD",
+  "spec_dir": "openspec/changes/ads-tracking/specs/ads-tracking",
+  "changed_files": [
+    "A app/Ads.php",
+    "M app/Controllers/Admin.php",
+    "A bin/ads-forward.php",
+    "A migrations/019_ads_events.sql",
+    "M public/index.php",
+    "M scripts/verify.sh",
+    "A tests/ads_test.php",
+    "A views/_ads_head.php",
+    "A views/_consent.php",
+    "M views/pages/settings.php",
+    "M views/site.php"
+  ],
+  "reviewable_by_v1_ruleset": [
+    { "file": "migrations/019_ads_events.sql", "lang": "sql" }
+  ],
+  "sql_review": {
+    "file": "migrations/019_ads_events.sql",
+    "idempotent": true,
+    "dynamic_sql": false,
+    "parameterized_queries_in_app": true,
+    "indexes": [
+      "ix_ads_events_site ON ads_events(site_id,status,created_at)",
+      "ix_ads_events_event ON ads_events(site_id,event_id)"
+    ],
+    "safety": "纯 CREATE TABLE/INDEX IF NOT EXISTS，幂等可重跑；应用侧查询全部预编译参数。"
+  },
+  "manual_dimensions_reviewed": ["sql_injection", "xss", "authorization", "sensitive_data", "compatibility"],
+  "php_key_files_reviewed": [
+    "app/Ads.php（门控/持久化/CAPI+MP 转发/PII 哈希/transport 可注入）",
+    "views/_ads_head.php（同意门控 loader，json_encode HEX 转义注入）",
+    "views/_consent.php（同意条，htmlspecialchars 输出）",
+    "public/index.php（/ads/collect 门控）",
+    "app/Controllers/Admin.php（ads_form 门控 + 令牌打码）"
+  ],
+  "spec_files": [
+    "openspec/changes/ads-tracking/specs/ads-tracking/spec.md"
+  ],
+  "project_rules": "AGENTS.md（angler-sites）/ impetus 项目 .impetus.yaml（build=php -l，verify=scripts/verify.sh）"
+}
