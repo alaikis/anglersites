@@ -362,6 +362,17 @@ final class Update
             }
             $out['steps'][] = '安装包校验通过，版本 v' . $pkgVersion;
 
+            /* 3.9 覆盖前预检：目标目录不可写就提前中止，避免「复制到一半失败 + 混合版本」 */
+            $pre = self::preflight($work);
+            if (!$pre['ok']) {
+                $list = implode("\n- ", $pre['blocked']);
+                $out['message'] = '目标目录不可写，已中止（未改动任何文件）：' . "\n- " . $list
+                    . "\n请检查 " . self::root() . ' 的属主与权限，或用拥有该目录的用户运行更新。';
+                self::writeLog('preflight-blocked', ['to' => $to, 'error' => mb_substr($list, 0, 1500)]);
+                return $out;
+            }
+            $out['steps'][] = '覆盖前预检通过（目标目录可写）';
+
             /* 4. 备份现有代码 */
             $backup = self::backupDir() . '/code-' . $from . '-' . $stamp . '.zip';
             $bk = self::zipTree(self::root(), $backup);
@@ -744,8 +755,9 @@ final class Update
                     $walk($s, $d, $depth + 1);
                     continue;
                 }
-                if (!@copy($s, $d)) {
-                    $error = '写入失败：' . $d;
+                [$ok, $err] = self::copyFileAtomic($s, $d);
+                if (!$ok) {
+                    $error = $err;
                     return;
                 }
                 $files++;
@@ -753,6 +765,113 @@ final class Update
         };
         $walk(rtrim($src, '/\\'), rtrim($dst, '/\\'), 0);
         return ['ok' => $error === '', 'error' => $error, 'files' => $files];
+    }
+
+    /**
+     * 覆盖前预检：确认每个待写目标所在目录可写。
+     * rename 只需要目录可写（文件本身只读也能替换），所以在预检里看目录，而不是逐个文件。
+     * 一次性列出全部阻塞项，避免「复制到一半才发现没权限」。
+     *
+     * @return array{ok:bool,blocked:array<int,string>,total:int}
+     */
+    private static function preflight(string $work): array
+    {
+        $root = rtrim(self::root(), '/\\');
+        $blocked = [];
+        $walk = static function (string $from, string $rel, int $depth) use (&$walk, &$blocked, $root): void {
+            $items = @scandir($from);
+            if ($items === false) {
+                $blocked[] = '无法读取：' . $from;
+                return;
+            }
+            foreach ($items as $item) {
+                if ($item === '.' || $item === '..') {
+                    continue;
+                }
+                if ($depth === 0 && in_array($item, self::PROTECTED, true)) {
+                    continue;
+                }
+                $s = $from . '/' . $item;
+                $r = $rel === '' ? $item : $rel . '/' . $item;
+                if (is_dir($s)) {
+                    $walk($s, $r, $depth + 1);
+                    continue;
+                }
+                $target = $root . '/' . $r;
+                if (is_dir($target)) {
+                    $blocked[] = '目标同名目录冲突：' . $target;
+                    continue;
+                }
+                $dir = dirname($target);
+                $anchor = is_dir($dir) ? $dir : self::nearestExistingDir($dir);
+                if ($anchor === '' || !is_writable($anchor)) {
+                    $blocked[] = '目录不可写：' . ($anchor !== '' ? $anchor : $dir);
+                }
+            }
+        };
+        $walk(rtrim($work, '/\\'), '', 0);
+        $blocked = array_values(array_unique($blocked));
+        return ['ok' => $blocked === [], 'blocked' => array_slice($blocked, 0, 20), 'total' => count($blocked)];
+    }
+
+    /** 向上找最近一个已存在的目录（目标目录尚不存在时，用最近祖先判断可写性） */
+    private static function nearestExistingDir(string $dir): string
+    {
+        $cur = $dir;
+        while ($cur !== '' && $cur !== '.' && $cur !== '/' && $cur !== '\\') {
+            if (is_dir($cur)) {
+                return $cur;
+            }
+            $parent = dirname($cur);
+            if ($parent === $cur) {
+                break;
+            }
+            $cur = $parent;
+        }
+        return '';
+    }
+
+    /**
+     * 原子写入：先写同目录临时文件，再 rename 覆盖。
+     * rename 只要求目录可写，因此「文件只读、目录可写」也能成功替换（Linux）。
+     * Windows 上覆盖已存在文件可能失败，退回「删后改名」，再退回直接 copy。
+     *
+     * @return array{0:bool,1:string}
+     */
+    private static function copyFileAtomic(string $src, string $dst): array
+    {
+        $dir = dirname($dst);
+        if (!is_dir($dir) && !@mkdir($dir, 0775, true) && !is_dir($dir)) {
+            return [false, '无法创建目录：' . $dir];
+        }
+        $tmp = $dir . '/.' . basename($dst) . '.new-' . getmypid() . '-' . bin2hex(random_bytes(4));
+        if (!@copy($src, $tmp)) {
+            $e = error_get_last();
+            @unlink($tmp);
+            return [false, '写入临时文件失败：' . $tmp . self::errSuffix($e)];
+        }
+        if (@rename($tmp, $dst)) {
+            return [true, ''];
+        }
+        if (is_file($dst) && @unlink($dst) && @rename($tmp, $dst)) {
+            return [true, ''];
+        }
+        if (@copy($tmp, $dst)) {
+            @unlink($tmp);
+            return [true, ''];
+        }
+        $e = error_get_last();
+        @unlink($tmp);
+        return [false, '覆盖失败：' . $dst . self::errSuffix($e)];
+    }
+
+    /** 把 error_get_last() 拼进错误信息，避免 @ 吞掉真实原因 */
+    private static function errSuffix(?array $e): string
+    {
+        if (!is_array($e) || empty($e['message'])) {
+            return '';
+        }
+        return '（' . $e['message'] . '）';
     }
 
     private static function restore(string $backupZip): bool
