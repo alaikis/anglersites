@@ -1090,6 +1090,11 @@ final class Admin
             'scopes' => Scope::ALL,
             'newToken' => (string) (Req::query('token') ?? '') ?: null,
             'update' => Update::panel(),
+            'dicts' => [
+                'languages' => Dicts::languages(),
+                'countries' => Dicts::countries(),
+                'currencies' => Dicts::currencies(),
+            ],
         ], $c, '设置'));
     }
 
@@ -1170,6 +1175,62 @@ final class Admin
         $sid = (string) $c['site']['id'];
         $sidCached = $sid;
         $post = Req::body();
+        $slug0 = (string) $c['site']['slug'];
+        // 一个设置页现在有多个表单（基础 / 本地化 / 广告），按表单标记分别处理，
+        // 避免保存某个表单时把其它表单的 flag 复位。
+        $form = array_key_exists('ads_form', $post) ? 'ads' : (array_key_exists('l10n_form', $post) ? 'l10n' : 'basic');
+
+        if ($form === 'l10n') {
+            $lang = trim((string) ($post['locale'] ?? ''));
+            $cc = strtoupper(trim((string) ($post['site_country'] ?? '')));
+            $cur = strtoupper(trim((string) ($post['site_currency'] ?? '')));
+            if ($lang !== '' && !Dicts::hasLanguage($lang)) {
+                self::go($slug0, '/settings#localization', '', '语言不在可选列表：' . $lang);
+                return;
+            }
+            if ($cc !== '' && !Dicts::hasCountry($cc)) {
+                self::go($slug0, '/settings#localization', '', '国家代码不在可选列表：' . $cc);
+                return;
+            }
+            if ($cur !== '' && !Dicts::hasCurrency($cur)) {
+                self::go($slug0, '/settings#localization', '', '货币代码不在可选列表：' . $cur);
+                return;
+            }
+            Settings::set($sidCached, 'locale', $lang);
+            Settings::set($sidCached, 'site_country', $cc);
+            Settings::set($sidCached, 'site_currency', $cur);
+            Audit::log('site.localization.update', $sidCached, 'settings', null, ['locale', 'site_country', 'site_currency']);
+            self::go($slug0, '/settings#localization', '本地化设置已保存');
+            return;
+        }
+
+        if ($form === 'ads') {
+            $adsMap = [
+                'ads_tracking_enabled' => 'flag',
+                'ads_require_consent' => 'flag',
+                'ads_meta_pixel_id' => 'string',
+                'ads_meta_capi_token' => 'string',
+                'ads_meta_capi_enabled' => 'flag',
+                'ads_meta_test_event_code' => 'string',
+                'ads_ga4_id' => 'string',
+                'ads_ga4_api_secret' => 'string',
+                'ads_google_ads_id' => 'string',
+                'ads_google_ads_label' => 'string',
+            ];
+            foreach ($adsMap as $k => $type) {
+                if (!array_key_exists($k, $post)) {
+                    if ($type === 'flag') {
+                        Settings::set($sidCached, $k, '0');
+                    }
+                    continue;
+                }
+                Settings::set($sidCached, $k, $type === 'flag' ? '1' : (string) $post[$k]);
+            }
+            Audit::log('site.ads.update', $sidCached, 'settings', null, array_keys($adsMap));
+            self::go($slug0, '/settings#ads', '广告设置已保存');
+            return;
+        }
+
         $map = [
             'site_name' => 'string',
             'site_description' => 'string',
@@ -1194,32 +1255,6 @@ final class Admin
                 continue;
             }
             Settings::set($sidCached, $k, $type === 'flag' ? '1' : (string) $post[$k]);
-        }
-
-        // 广告投放跟踪配置：仅在「广告投放」表单提交时处理（避免保存基本设置时把 ads_* 复位）
-        if (array_key_exists('ads_form', $post)) {
-            $adsMap = [
-                'ads_tracking_enabled' => 'flag',
-                'ads_require_consent' => 'flag',
-                'ads_meta_pixel_id' => 'string',
-                'ads_meta_capi_token' => 'string',
-                'ads_meta_capi_enabled' => 'flag',
-                'ads_meta_test_event_code' => 'string',
-                'ads_ga4_id' => 'string',
-                'ads_ga4_api_secret' => 'string',
-                'ads_google_ads_id' => 'string',
-                'ads_google_ads_label' => 'string',
-            ];
-            foreach ($adsMap as $k => $type) {
-                if (!array_key_exists($k, $post)) {
-                    if ($type === 'flag') {
-                        Settings::set($sidCached, $k, '0');
-                    }
-                    continue;
-                }
-                Settings::set($sidCached, $k, $type === 'flag' ? '1' : (string) $post[$k]);
-            }
-            Audit::log('site.ads.update', $sidCached, 'settings', null, array_keys($adsMap));
         }
 
         // 合规配置：分级 / 部署模式 / 地理策略。分级与部署模式组合不合法时硬拦，不静默降级。

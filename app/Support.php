@@ -966,3 +966,354 @@ final class Analytics
         };
     }
 }
+
+/**
+ * 参考字典：语言 / 国家 / 货币。
+ *
+ * 数据源（服务端拉取，按天缓存到 data/tmp）：
+ *   https://api.hottol.com/op/open/language/list
+ *   https://api.hottol.com/op/open/country/list
+ *   https://api.hottol.com/op/open/currency/list
+ *
+ * 只用于后台下拉与校验；接口不可用时回退到上次缓存，再不行用内置兜底列表。
+ * 这些接口返回的对象里有仅大小写不同的重复键（Code/code、CCODE/ccode、showName/showname），
+ * PHP 的 json_decode 不区分大小写地取用即可。
+ */
+final class Dicts
+{
+    private const BASE = 'https://api.hottol.com/op/open/';
+    private const TTL = 86400;
+    /** @var array<string,array<int,array<string,mixed>>> */
+    private static array $memo = [];
+
+    /** @return array<int,array<string,mixed>> */
+    public static function languages(): array
+    {
+        return self::get('language');
+    }
+
+    /** @return array<int,array<string,mixed>> */
+    public static function countries(): array
+    {
+        return self::get('country');
+    }
+
+    /** @return array<int,array<string,mixed>> */
+    public static function currencies(): array
+    {
+        return self::get('currency');
+    }
+
+    public static function hasLanguage(string $code): bool
+    {
+        return self::has('language', $code);
+    }
+
+    public static function hasCountry(string $code): bool
+    {
+        return self::has('country', $code);
+    }
+
+    public static function hasCurrency(string $code): bool
+    {
+        return self::has('currency', $code);
+    }
+
+    private static function has(string $name, string $code): bool
+    {
+        $code = trim($code);
+        if ($code === '') {
+            return false;
+        }
+        $needle = $name === 'language' ? strtolower($code) : strtoupper($code);
+        foreach (self::get($name) as $it) {
+            $c = (string) ($it['code'] ?? '');
+            $c = $name === 'language' ? strtolower($c) : strtoupper($c);
+            if ($c === $needle) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** @return array<int,array<string,mixed>> */
+    private static function get(string $name): array
+    {
+        if (isset(self::$memo[$name])) {
+            return self::$memo[$name];
+        }
+        $file = self::cacheDir() . '/dict-' . $name . '.json';
+        $now = time();
+
+        $cached = self::readCache($file);
+        if ($cached !== null && (int) ($cached['at'] ?? 0) + self::TTL > $now && ($cached['items'] ?? []) !== []) {
+            return self::$memo[$name] = $cached['items'];
+        }
+
+        $items = [];
+        try {
+            $items = self::normalize($name, self::fetch(self::BASE . $name . '/list'));
+        } catch (Throwable $e) {
+            $items = [];
+        }
+        if ($items !== []) {
+            self::writeCache($file, $items);
+            return self::$memo[$name] = $items;
+        }
+
+        // 过期缓存兜底
+        if ($cached !== null && ($cached['items'] ?? []) !== []) {
+            return self::$memo[$name] = $cached['items'];
+        }
+        // 无缓存且拉取失败：写入兜底并只保留 1 小时，避免每次进设置页都卡在超时上
+        $fb = self::fallback($name);
+        self::writeCache($file, $fb, time() - self::TTL + 3600);
+        return self::$memo[$name] = $fb;
+    }
+
+    /** @return array<int,array<string,mixed>> */
+    private static function fetch(string $url): array
+    {
+        $body = '';
+        $ok = false;
+
+        // 1) curl（生产环境通常有 CA；本机可能缺 CA）
+        if (function_exists('curl_init')) {
+            $ch = curl_init($url);
+            curl_setopt_array($ch, [
+                CURLOPT_RETURNTRANSFER => true,
+                CURLOPT_CONNECTTIMEOUT => 4,
+                CURLOPT_TIMEOUT => 8,
+                CURLOPT_FOLLOWLOCATION => true,
+                CURLOPT_MAXREDIRS => 3,
+                CURLOPT_HTTPHEADER => ['Accept: application/json', 'User-Agent: anglersites/1.0'],
+            ]);
+            $b = curl_exec($ch);
+            $code = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE);
+            curl_close($ch);
+            if (is_string($b) && $code >= 200 && $code < 300) {
+                $body = $b;
+                $ok = true;
+            }
+        }
+
+        // 2) 流封装回退（curl 缺 CA / 被禁用时）
+        if (!$ok) {
+            $ctx = stream_context_create(['http' => [
+                'header' => "Accept: application/json\r\nUser-Agent: anglersites/1.0\r\n",
+                'timeout' => 8,
+                'ignore_errors' => true,
+                'follow_location' => 1,
+                'max_redirects' => 3,
+            ]]);
+            $b = @file_get_contents($url, false, $ctx);
+            if (is_string($b) && $b !== '') {
+                $body = $b;
+                $ok = true;
+            }
+        }
+
+        if (!$ok) {
+            throw new RuntimeException('dict_fetch_failed');
+        }
+        $j = json_decode($body, true);
+        if (!is_array($j) || (int) ($j['code'] ?? 0) !== 200 || !is_array($j['data'] ?? null)) {
+            throw new RuntimeException('dict_bad_json');
+        }
+        return $j['data'];
+    }
+
+    /**
+     * @param array<int,array<string,mixed>> $rows
+     * @return array<int,array<string,mixed>>
+     */
+    public static function normalize(string $name, array $rows): array
+    {
+        return match ($name) {
+            'language' => self::normalizeLanguages($rows),
+            'country' => self::normalizeCountries($rows),
+            'currency' => self::normalizeCurrencies($rows),
+            default => [],
+        };
+    }
+
+    /**
+     * @param array<int,array<string,mixed>> $rows
+     * @return array<int,array<string,mixed>>
+     */
+    public static function normalizeLanguages(array $rows): array
+    {
+        $map = [];
+        foreach ($rows as $r) {
+            if (!is_array($r)) {
+                continue;
+            }
+            self::addLang($map, $r, '');
+            foreach ((array) ($r['sub_language'] ?? []) as $sub) {
+                if (is_array($sub)) {
+                    self::addLang($map, $sub, strtolower((string) ($r['code'] ?? $r['Code'] ?? '')));
+                }
+            }
+        }
+        return self::finish($map);
+    }
+
+    /** @param array<string,array<string,mixed>> $map @param array<string,mixed> $r */
+    private static function addLang(array &$map, array $r, string $parent): void
+    {
+        $code = trim((string) ($r['code'] ?? $r['Code'] ?? ''));
+        $key = strtolower($code);
+        if ($key === '' || isset($map[$key])) {
+            return;
+        }
+        $name = (string) ($r['name'] ?? $r['Name'] ?? '');
+        $nameEn = (string) ($r['nameEn'] ?? '');
+        $map[$key] = [
+            'code' => $code !== '' ? $code : $key,
+            'label' => $name !== '' ? $name : ($nameEn !== '' ? $nameEn : $code),
+            'name' => $name,
+            'name_en' => $nameEn,
+            'parent' => $parent,
+            'sort' => (int) ($r['sort'] ?? 0),
+        ];
+    }
+
+    /**
+     * @param array<int,array<string,mixed>> $rows
+     * @return array<int,array<string,mixed>>
+     */
+    public static function normalizeCountries(array $rows): array
+    {
+        $map = [];
+        foreach ($rows as $r) {
+            if (!is_array($r)) {
+                continue;
+            }
+            $code = strtoupper(trim((string) ($r['ccode'] ?? $r['CCODE'] ?? '')));
+            if ($code === '' || isset($map[$code])) {
+                continue;
+            }
+            $label = (string) ($r['showname'] ?? $r['ShowName'] ?? $r['country'] ?? '');
+            $name = (string) ($r['country'] ?? $r['Name'] ?? '');
+            $map[$code] = [
+                'code' => $code,
+                'label' => $label !== '' ? $label : $code,
+                'name' => $name !== '' ? $name : $label,
+                'sort' => (int) ($r['sort'] ?? 0),
+            ];
+        }
+        return self::finish($map);
+    }
+
+    /**
+     * @param array<int,array<string,mixed>> $rows
+     * @return array<int,array<string,mixed>>
+     */
+    public static function normalizeCurrencies(array $rows): array
+    {
+        $map = [];
+        foreach ($rows as $r) {
+            if (!is_array($r)) {
+                continue;
+            }
+            $code = strtoupper(trim((string) ($r['currency'] ?? '')));
+            if ($code === '' || isset($map[$code])) {
+                continue;
+            }
+            $label = (string) ($r['showname'] ?? $r['showName'] ?? '');
+            $name = (string) ($r['name'] ?? '');
+            $map[$code] = [
+                'code' => $code,
+                'label' => $label !== '' ? $label : $code,
+                'name' => $name !== '' ? $name : $label,
+                'symbol' => (string) ($r['symbol'] ?? ''),
+                'sort' => (int) ($r['sort'] ?? 0),
+            ];
+        }
+        return self::finish($map);
+    }
+
+    /**
+     * @param array<string,array<string,mixed>> $map
+     * @return array<int,array<string,mixed>>
+     */
+    private static function finish(array $map): array
+    {
+        $items = array_values($map);
+        usort($items, static function (array $a, array $b): int {
+            $s = (int) ($b['sort'] ?? 0) <=> (int) ($a['sort'] ?? 0);
+            if ($s !== 0) {
+                return $s;
+            }
+            return strcmp((string) ($a['label'] ?? ''), (string) ($b['label'] ?? ''));
+        });
+        return $items;
+    }
+
+    private static function cacheDir(): string
+    {
+        $root = defined('APP_ROOT') ? (string) APP_ROOT : dirname(__DIR__);
+        $dir = rtrim($root, '/\\') . '/data/tmp';
+        if (!is_dir($dir)) {
+            @mkdir($dir, 0775, true);
+        }
+        return $dir;
+    }
+
+    /** @return ?array{at?:int,items?:array<int,array<string,mixed>>} */
+    private static function readCache(string $file): ?array
+    {
+        if (!is_file($file)) {
+            return null;
+        }
+        $j = json_decode((string) @file_get_contents($file), true);
+        return is_array($j) ? $j : null;
+    }
+
+    /** @param array<int,array<string,mixed>> $items */
+    private static function writeCache(string $file, array $items, ?int $at = null): void
+    {
+        $tmp = $file . '.tmp-' . getmypid();
+        $payload = json_encode(['at' => $at ?? time(), 'items' => $items], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+        if ($payload !== false && @file_put_contents($tmp, $payload, LOCK_EX) !== false) {
+            @rename($tmp, $file);
+        }
+        @unlink($tmp);
+    }
+
+    /**
+     * 接口不可用且无缓存时的最小兜底。
+     * @return array<int,array<string,mixed>>
+     */
+    public static function fallback(string $name): array
+    {
+        if ($name === 'language') {
+            $rows = [
+                ['zh-CN', '简体中文'], ['zh-TW', '繁體中文'], ['en', 'English'], ['ja', '日本語'], ['ru', 'Русский'],
+                ['es', 'Español'], ['fr', 'Français'], ['de', 'Deutsch'], ['pt', 'Português'], ['ar', 'العربية'], ['ko', '한국어'],
+            ];
+            return array_map(static fn(array $x): array => ['code' => $x[0], 'label' => $x[1], 'name' => $x[1], 'name_en' => '', 'parent' => '', 'sort' => 0], $rows);
+        }
+        if ($name === 'country') {
+            $rows = [
+                ['US', '美国'], ['CN', '中国'], ['GB', '英国'], ['DE', '德国'], ['FR', '法国'], ['ES', '西班牙'], ['IT', '意大利'],
+                ['CA', '加拿大'], ['AU', '澳大利亚'], ['JP', '日本'], ['KR', '韩国'], ['IN', '印度'], ['BR', '巴西'], ['MX', '墨西哥'],
+                ['RU', '俄罗斯'], ['SA', '沙特'], ['AE', '阿联酋'], ['SG', '新加坡'], ['HK', '中国香港'], ['TW', '中国台湾'],
+                ['ID', '印度尼西亚'], ['TH', '泰国'], ['VN', '越南'], ['MY', '马来西亚'], ['PH', '菲律宾'], ['TR', '土耳其'],
+                ['ZA', '南非'], ['NG', '尼日利亚'], ['EG', '埃及'], ['AR', '阿根廷'],
+            ];
+            return array_map(static fn(array $x): array => ['code' => $x[0], 'label' => $x[1], 'name' => $x[1], 'sort' => 0], $rows);
+        }
+        $rows = [
+            ['USD', '美元', 'US Dollar', '$'], ['EUR', '欧元', 'Euro', '€'], ['CNY', '人民币', 'Chinese Yuan', '¥'],
+            ['GBP', '英镑', 'British Pound', '£'], ['JPY', '日元', 'Japanese Yen', '¥'], ['HKD', '港币', 'Hong Kong Dollar', '$'],
+            ['TWD', '新台币', 'New Taiwan Dollar', 'NT$'], ['SGD', '新加坡元', 'Singapore Dollar', '$'],
+            ['AUD', '澳元', 'Australian Dollar', '$'], ['CAD', '加元', 'Canadian Dollar', '$'], ['KRW', '韩元', 'South Korean Won', '₩'],
+            ['INR', '印度卢比', 'Indian Rupee', '₹'], ['BRL', '巴西雷亚尔', 'Brazilian Real', 'R$'], ['MXN', '墨西哥比索', 'Mexican Peso', '$'],
+            ['AED', '阿联酋迪拉姆', 'UAE Dirham', 'د.إ'], ['RUB', '俄罗斯卢布', 'Russian Ruble', '₽'], ['THB', '泰铢', 'Thai Baht', '฿'],
+            ['VND', '越南盾', 'Vietnamese Dong', '₫'], ['IDR', '印度尼西亚卢比', 'Indonesian Rupiah', 'Rp'], ['MYR', '林吉特', 'Malaysian Ringgit', 'RM'],
+            ['PHP', '菲律宾比索', 'Philippine Peso', '₱'], ['TRY', '土耳其里拉', 'Turkish Lira', '₺'],
+        ];
+        return array_map(static fn(array $x): array => ['code' => $x[0], 'label' => $x[1], 'name' => $x[2], 'symbol' => $x[3], 'sort' => 0], $rows);
+    }
+}

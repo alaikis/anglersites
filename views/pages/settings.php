@@ -1,6 +1,6 @@
 <?php
 /** @var array $site */ /** @var array $settings */ /** @var array $tokens */ /** @var array $scopes */ /** @var ?string $newToken */
-/** @var array $update */
+/** @var array $update */ /** @var array $dicts */
 $base = '/admin/s/' . $site['slug'];
 $val = fn(string $k, string $dflt = '') => Str::h((string) ($settings[$k] ?? $dflt));
 
@@ -18,373 +18,490 @@ $lastZip = $lastOk ? (string) ($last['zip_url'] ?? '') : '';
 $lastSha = $lastOk ? (string) ($last['sha_url'] ?? '') : '';
 $lastRelease = $lastOk ? (string) ($last['release_url'] ?? $upReleases) : $upReleases;
 $lastChecked = is_array($last) && !empty($last['checked_at']) ? (string) $last['checked_at'] : '';
+
+// 本地化字典（服务端按天缓存；接口不可用时用内置兜底）
+$dicts = (array) ($dicts ?? []);
+$langs = (array) ($dicts['languages'] ?? []);
+$countries = (array) ($dicts['countries'] ?? []);
+$currencies = (array) ($dicts['currencies'] ?? []);
+$curLocale = (string) ($settings['locale'] ?? 'zh-CN');
+$curCountry = strtoupper((string) ($settings['site_country'] ?? ''));
+$curCurrency = strtoupper((string) ($settings['site_currency'] ?? ''));
+
+$langCodes = array_map(static fn(array $x): string => strtolower((string) ($x['code'] ?? '')), $langs);
+if ($curLocale !== '' && !in_array(strtolower($curLocale), $langCodes, true)) {
+    array_unshift($langs, ['code' => $curLocale, 'label' => $curLocale, 'name_en' => '']);
+}
+$countryCodes = array_map(static fn(array $x): string => strtoupper((string) ($x['code'] ?? '')), $countries);
+if ($curCountry !== '' && !in_array($curCountry, $countryCodes, true)) {
+    array_unshift($countries, ['code' => $curCountry, 'label' => $curCountry, 'name' => $curCountry]);
+}
+$currencyCodes = array_map(static fn(array $x): string => strtoupper((string) ($x['code'] ?? '')), $currencies);
+if ($curCurrency !== '' && !in_array($curCurrency, $currencyCodes, true)) {
+    array_unshift($currencies, ['code' => $curCurrency, 'label' => $curCurrency, 'name' => $curCurrency, 'symbol' => '']);
+}
 ?>
+<style>
+  .settings-tabs { display: flex; gap: 6px; flex-wrap: wrap; border-bottom: 1px solid var(--c-border); margin: 0 0 var(--s4); }
+  .settings-tab { appearance: none; border: 1px solid transparent; border-bottom: none; background: transparent; padding: 9px 14px; border-radius: 8px 8px 0 0; font-size: 13.5px; color: #667; cursor: pointer; }
+  .settings-tab:hover { color: inherit; }
+  .settings-tab.active { background: #fff; border-color: var(--c-border); color: inherit; font-weight: 600; margin-bottom: -1px; }
+  .settings-panel[hidden] { display: none; }
+  .dict-meta { font-size: 12px; color: #8a9099; margin-top: 4px; }
+</style>
+
 <div class="page-head">
   <div>
-    <h1>设置与令牌</h1>
-    <div class="sub">站点级配置；令牌用于智能体/脚本通过 REST 与 MCP 操作本页内容。</div>
+    <h1>设置</h1>
+    <div class="sub">站点配置、本地化字典、广告跟踪、API 令牌与实例更新。</div>
   </div>
 </div>
 
-<div class="card" id="version" style="margin-bottom:var(--s4)">
-  <div class="card-head">
-    <h2>系统版本与更新</h2>
-    <span class="muted" style="font-size:12.5px">实例级功能，与当前站点配置无关</span>
-  </div>
-  <div class="card-pad">
-    <div class="grid-2">
-      <div class="field">
-        <label>当前版本</label>
-        <div class="mono" style="font-size:15px;font-weight:600">v<?= Str::h($upCurrent) ?></div>
-        <div class="hint">版本号取自仓库根目录 <span class="mono">VERSION</span>，与发布标签一一对应</div>
-      </div>
-      <div class="field">
-        <label>自动安装</label>
-        <div>
-          <?php if ($upAuto): ?>
-            <span class="badge badge-warn"><span class="dot"></span>已开启</span>
-            <div class="hint">cron 调用更新命令时会自动安装新版本</div>
-          <?php else: ?>
-            <span class="badge badge-muted"><span class="dot"></span>已关闭（默认）</span>
-            <div class="hint">cron 只检查不安装；如需开启，在 .env 设 <span class="mono">UPDATE_AUTO_INSTALL=true</span></div>
-          <?php endif; ?>
-        </div>
-      </div>
-    </div>
-
-    <div style="display:flex;gap:var(--s2);flex-wrap:wrap;align-items:center;margin:var(--s2) 0 var(--s3)">
-      <form method="post" action="<?= Str::h($base) ?>/settings/update-check" style="margin:0">
-        <input type="hidden" name="_csrf" value="<?= Str::h(Auth::csrf()) ?>">
-        <button class="btn btn-primary btn-sm" type="submit">检查更新</button>
-      </form>
-      <a class="btn btn-sm" href="<?= Str::h($upReleases) ?>" target="_blank" rel="noopener">查看全部版本</a>
-      <?php if ($lastChecked !== ''): ?>
-        <span class="muted" style="font-size:12px">上次检查：<?= Str::h(str_replace(['T', '+00:00'], [' ', ' UTC'], $lastChecked)) ?></span>
-      <?php endif; ?>
-    </div>
-
-    <?php if (!is_array($last)): ?>
-      <div class="hint muted" style="margin-bottom:var(--s3)">点击「检查更新」从 GitHub Releases 读取最新版本、更新说明与下载入口。该操作只读，不会修改任何文件。</div>
-    <?php elseif (!$lastOk): ?>
-      <div style="background:#fdeaea;border:1px solid #f0c9c9;border-radius:8px;padding:var(--s3);margin-bottom:var(--s3)">
-        <div style="color:var(--c-danger);font-weight:600;margin-bottom:var(--s1)">检查失败</div>
-        <div style="font-size:13px"><?= Str::h((string) ($last['error'] ?? '未知错误')) ?></div>
-      </div>
-    <?php else: ?>
-      <div style="border:1px solid var(--c-border);border-radius:8px;padding:var(--s3);margin-bottom:var(--s3)">
-        <div style="display:flex;align-items:center;gap:var(--s2);flex-wrap:wrap;margin-bottom:var(--s2)">
-          <strong>最新版本 v<?= Str::h($lastVer) ?></strong>
-          <?php if ($lastHas): ?>
-            <span class="badge badge-warn"><span class="dot"></span>有新版本可用</span>
-          <?php else: ?>
-            <span class="badge badge-success"><span class="dot"></span>已是最新</span>
-          <?php endif; ?>
-          <?php if (!empty($last['prerelease'])): ?>
-            <span class="badge badge-muted">预发布</span>
-          <?php endif; ?>
-          <?php if (!empty($last['published_at'])): ?>
-            <span class="muted" style="font-size:12px">发布于 <?= Str::h(substr((string) $last['published_at'], 0, 10)) ?></span>
-          <?php endif; ?>
-        </div>
-
-        <?php if (trim((string) ($last['notes'] ?? '')) !== ''): ?>
-          <div style="font-size:12.5px;font-weight:600;margin:var(--s2) 0 var(--s1)">更新说明</div>
-          <div class="mono" style="background:#f7f8f9;border:1px solid var(--c-border);border-radius:6px;padding:10px;max-height:260px;overflow:auto;font-size:12px;line-height:1.6;white-space:pre-wrap"><?= Str::h((string) $last['notes']) ?></div>
-        <?php endif; ?>
-
-        <div style="display:flex;gap:var(--s2);flex-wrap:wrap;margin-top:var(--s3)">
-          <?php if ($lastRelease !== ''): ?>
-            <a class="btn btn-sm" href="<?= Str::h($lastRelease) ?>" target="_blank" rel="noopener">查看 Release 页面</a>
-          <?php endif; ?>
-          <?php if ($lastZip !== ''): ?>
-            <a class="btn btn-sm" href="<?= Str::h($lastZip) ?>" rel="noopener">下载安装包<?php if (!empty($last['zip_size'])): ?>（<?= Str::h(Update::humanBytes((int) $last['zip_size'])) ?>）<?php endif; ?></a>
-          <?php endif; ?>
-          <?php if ($lastSha !== ''): ?>
-            <a class="btn btn-sm" href="<?= Str::h($lastSha) ?>" rel="noopener">下载 SHA256 校验文件</a>
-          <?php endif; ?>
-        </div>
-      </div>
-    <?php endif; ?>
-
-    <div style="background:#fdf4e7;border:1px solid #f2ddc0;border-radius:8px;padding:var(--s3);margin-bottom:var(--s3)">
-      <div style="color:var(--c-warn);font-weight:600;margin-bottom:var(--s1)">覆盖风险提示（务必先读）</div>
-      <div style="font-size:13px;line-height:1.7">
-        安装更新会<strong>直接覆盖程序文件</strong>（<span class="mono">app/ views/ public/ bin/ migrations/ VERSION</span> 等）。
-        系统会在安装前自动备份代码到 <span class="mono">backups/</span>、校验 SHA256、并在覆盖后执行数据库迁移；<strong>失败时只回滚代码</strong>，
-        <strong>数据库结构变更不会自动回退</strong>。请先在低峰期手工备份 <span class="mono">data/app.sqlite</span>，再执行更新。
-        如果你改动过源码或做过本地定制，更新会把它们覆盖掉。
-      </div>
-    </div>
-
-    <?php if ($lastHas && $upZip): ?>
-      <form method="post" action="<?= Str::h($base) ?>/settings/update-apply" style="margin:0"
-            onsubmit="return confirm('将把 v<?= Str::h($upCurrent) ?> 覆盖升级到 v<?= Str::h($lastVer) ?>：程序文件会被覆盖（保留 .env 与 data/），确定继续？');">
-        <input type="hidden" name="_csrf" value="<?= Str::h(Auth::csrf()) ?>">
-        <label class="checkbox" style="margin-bottom:var(--s2)">
-          <input type="checkbox" name="confirm" value="yes" required>
-          我已知晓<strong>覆盖风险</strong>，并已手工备份 <span class="mono">data/app.sqlite</span>
-        </label>
-        <button class="btn btn-danger btn-sm" type="submit">安装更新到 v<?= Str::h($lastVer) ?></button>
-      </form>
-    <?php elseif ($lastHas && !$upZip): ?>
-      <div class="hint muted">服务器未启用 PHP zip 扩展，无法在后台安装更新，请在服务器上使用命令行更新。</div>
-    <?php endif; ?>
-
-    <div style="border-top:1px solid var(--c-border);margin-top:var(--s3);padding-top:var(--s3);font-size:12.5px;line-height:1.8">
-      <div style="font-weight:600;margin-bottom:var(--s1)">服务器端更新（cron）</div>
-      <div>
-        只检查不安装（默认安全模式）：<span class="mono"> php bin/update.php --auto</span><br>
-        手动安装最新版：<span class="mono"> php bin/update.php --apply --yes</span><br>
-        自动安装需先在 .env 显式开启：<span class="mono">UPDATE_AUTO_INSTALL=true</span>
-      </div>
-      <div class="hint muted" style="margin-top:var(--s1)">
-        cron 示例（每天 03:00 检查，开启自动安装后才会真正覆盖）：
-        <span class="mono">0 3 * * * cd <?= Str::h(str_replace('\\', '/', (string) (defined('APP_ROOT') ? APP_ROOT : ''))) ?> &amp;&amp; <?= Str::h($upCli) ?> &gt;&gt; data/logs/update-cron.log 2&gt;&amp;1</span>
-      </div>
-    </div>
-  </div>
+<div class="settings-tabs" role="tablist">
+  <button type="button" class="settings-tab active" data-tab="basic" role="tab">基础</button>
+  <button type="button" class="settings-tab" data-tab="localization" role="tab">本地化</button>
+  <button type="button" class="settings-tab" data-tab="ads" role="tab">广告</button>
+  <button type="button" class="settings-tab" data-tab="tokens" role="tab">API 令牌</button>
+  <button type="button" class="settings-tab" data-tab="update" role="tab">版本与更新</button>
 </div>
 
-<div class="card" style="margin-bottom:var(--s4)">
-  <div class="card-head"><h2>基本设置</h2></div>
-  <form method="post" action="<?= Str::h($base) ?>/settings" class="card-pad">
-    <input type="hidden" name="_csrf" value="<?= Str::h(Auth::csrf()) ?>">
-    <div class="grid-2">
+<!-- 基础 -->
+<section class="settings-panel" data-panel="basic">
+  <div class="card" style="margin-bottom:var(--s4)">
+    <div class="card-head"><h2>基本设置</h2></div>
+    <form method="post" action="<?= Str::h($base) ?>/settings" class="card-pad">
+      <input type="hidden" name="_csrf" value="<?= Str::h(Auth::csrf()) ?>">
       <div class="field">
         <label for="s-name">站点名</label>
         <input type="text" id="s-name" name="site_name" value="<?= Str::h((string) $site['name']) ?>" required>
       </div>
-      <div class="field">
-        <label for="s-locale">默认语言</label>
-        <select id="s-locale" name="locale">
-          <?php foreach (['zh-CN', 'en', 'ja', 'ru'] as $lc): ?>
-            <option value="<?= $lc ?>" <?= ($settings['locale'] ?? 'zh-CN') === $lc ? 'selected' : '' ?>><?= $lc ?></option>
-          <?php endforeach; ?>
-        </select>
-      </div>
-    </div>
-    <div class="field">
-      <label for="s-seo-title">SEO 标题</label>
-      <input type="text" id="s-seo-title" name="seo_title" value="<?= $val('seo_title') ?>" placeholder="品牌名 · 一句话定位">
-    </div>
-    <div class="field">
-      <label for="s-seo-desc">SEO 描述</label>
-      <textarea id="s-seo-desc" name="seo_description" rows="3"><?= $val('seo_description') ?></textarea>
-    </div>
-    <div class="grid-2">
-      <div class="field">
-        <label for="s-canonical">Canonical 域名</label>
-        <input type="text" id="s-canonical" name="canonical_base" value="<?= $val('canonical_base') ?>" placeholder="https://example.com（留空按访问域名）">
+      <div class="grid-2">
+        <div class="field">
+          <label for="s-seo-title">SEO 标题</label>
+          <input type="text" id="s-seo-title" name="seo_title" value="<?= $val('seo_title') ?>" placeholder="品牌名 · 一句话定位">
+        </div>
+        <div class="field">
+          <label for="s-canonical">Canonical 域名</label>
+          <input type="text" id="s-canonical" name="canonical_base" value="<?= $val('canonical_base') ?>" placeholder="https://example.com（留空按访问域名）">
+        </div>
       </div>
       <div class="field">
-        <label for="s-og-image">默认社交图</label>
-        <input type="text" id="s-og-image" name="default_og_image" value="<?= $val('default_og_image') ?>" placeholder="媒体 ref 或图片绝对 URL">
+        <label for="s-seo-desc">SEO 描述</label>
+        <textarea id="s-seo-desc" name="seo_description" rows="3"><?= $val('seo_description') ?></textarea>
       </div>
-    </div>
-    <div class="grid-2">
-      <div class="field">
-        <label for="s-twitter">Twitter 账号</label>
-        <input type="text" id="s-twitter" name="twitter_site" value="<?= $val('twitter_site') ?>" placeholder="@site">
+      <div class="grid-2">
+        <div class="field">
+          <label for="s-og-image">默认社交图</label>
+          <input type="text" id="s-og-image" name="default_og_image" value="<?= $val('default_og_image') ?>" placeholder="媒体 ref 或图片绝对 URL">
+        </div>
+        <div class="field">
+          <label for="s-twitter">Twitter 账号</label>
+          <input type="text" id="s-twitter" name="twitter_site" value="<?= $val('twitter_site') ?>" placeholder="@site">
+        </div>
       </div>
       <div class="field">
         <label for="s-robots-extra">robots 附加</label>
         <input type="text" id="s-robots-extra" name="robots_extra" value="<?= $val('robots_extra') ?>" placeholder="如 Disallow: /private">
       </div>
-    </div>
-    <h3 style="font-size:14px;margin:var(--s4) 0 var(--s3)">路径 slug 规则</h3>
-    <div class="grid-2">
-      <div class="field">
-        <label for="s-slug-sep">分隔符</label>
-        <select id="s-slug-sep" name="slug_separator">
-          <option value="-" <?= ($settings['slug_separator'] ?? '-') === '-' ? 'selected' : '' ?>>连字符 -</option>
-          <option value="_" <?= ($settings['slug_separator'] ?? '-') === '_' ? 'selected' : '' ?>>下划线 _</option>
-        </select>
+      <h3 style="font-size:14px;margin:var(--s4) 0 var(--s3)">路径 slug 规则</h3>
+      <div class="grid-2">
+        <div class="field">
+          <label for="s-slug-sep">分隔符</label>
+          <select id="s-slug-sep" name="slug_separator">
+            <option value="-" <?= ($settings['slug_separator'] ?? '-') === '-' ? 'selected' : '' ?>>连字符 -</option>
+            <option value="_" <?= ($settings['slug_separator'] ?? '-') === '_' ? 'selected' : '' ?>>下划线 _</option>
+          </select>
+        </div>
+        <div class="field">
+          <label for="s-slug-max">最大长度</label>
+          <input type="number" id="s-slug-max" name="slug_max_length" min="10" max="200" value="<?= Str::h((string) ($settings['slug_max_length'] ?? '80')) ?>">
+        </div>
       </div>
       <div class="field">
-        <label for="s-slug-max">最大长度</label>
-        <input type="number" id="s-slug-max" name="slug_max_length" min="10" max="200" value="<?= Str::h((string) ($settings['slug_max_length'] ?? '80')) ?>">
+        <label class="checkbox"><input type="checkbox" name="slug_lowercase" value="1" <?= ($settings['slug_lowercase'] ?? '1') !== '0' ? 'checked' : '' ?>> 转小写</label>
       </div>
-    </div>
-    <div class="field">
-      <label class="checkbox"><input type="checkbox" name="slug_lowercase" value="1" <?= ($settings['slug_lowercase'] ?? '1') !== '0' ? 'checked' : '' ?>> 转小写</label>
-    </div>
-    <div class="field">
-      <label class="checkbox">
-        <input type="checkbox" name="indexable" value="1" <?= ($settings['indexable'] ?? '1') === '1' ? 'checked' : '' ?>>
-        允许搜索引擎收录（关闭后输出 noindex）
-      </label>
-    </div>
-    <div style="height:1px;background:var(--c-border);margin:var(--s4) 0"></div>
-    <h3 style="font-size:14px;margin:0 0 var(--s3)">内容分级与合规</h3>
-    <p class="muted" style="font-size:12.5px;margin:0 0 var(--s3);line-height:1.7">
-      非「通用」分级不允许跑在共享 SaaS 层，需先切到租户自带域名或独立部署。地理规则决定不同国家 / 地区的展示策略；访客位置无法识别时按最严格策略处理，宁可挡住也不放行。
-    </p>
-    <div class="grid-2">
       <div class="field">
-        <label for="s-rating">内容分级</label>
-        <select id="s-rating" name="rating">
-          <?php foreach (Rating::options() as $rk => $rl): ?>
-            <option value="<?= Str::h($rk) ?>" <?= Rating::normalize((string) ($site['rating'] ?? '')) === $rk ? 'selected' : '' ?>><?= Str::h($rl) ?></option>
+        <label class="checkbox">
+          <input type="checkbox" name="indexable" value="1" <?= ($settings['indexable'] ?? '1') === '1' ? 'checked' : '' ?>>
+          允许搜索引擎收录（关闭后输出 noindex）
+        </label>
+      </div>
+      <div style="height:1px;background:var(--c-border);margin:var(--s4) 0"></div>
+      <h3 style="font-size:14px;margin:0 0 var(--s3)">内容分级与合规</h3>
+      <p class="muted" style="font-size:12.5px;margin:0 0 var(--s3);line-height:1.7">
+        非「通用」分级不允许跑在共享 SaaS 层，需先切到租户自带域名或独立部署。地理规则决定不同国家 / 地区的展示策略；访客位置无法识别时按最严格策略处理，宁可挡住也不放行。
+      </p>
+      <div class="grid-2">
+        <div class="field">
+          <label for="s-rating">内容分级</label>
+          <select id="s-rating" name="rating">
+            <?php foreach (Rating::options() as $rk => $rl): ?>
+              <option value="<?= Str::h($rk) ?>" <?= Rating::normalize((string) ($site['rating'] ?? '')) === $rk ? 'selected' : '' ?>><?= Str::h($rl) ?></option>
+            <?php endforeach; ?>
+          </select>
+        </div>
+        <div class="field">
+          <label for="s-mode">部署模式</label>
+          <select id="s-mode" name="deployment_mode">
+            <?php foreach (Deployment::options() as $mk => $ml): ?>
+              <option value="<?= Str::h($mk) ?>" <?= Deployment::normalize((string) ($site['deployment_mode'] ?? '')) === $mk ? 'selected' : '' ?>><?= Str::h($ml) ?></option>
+            <?php endforeach; ?>
+          </select>
+        </div>
+      </div>
+      <div class="field">
+        <label for="s-geo">地理策略</label>
+        <select id="s-geo" name="geo_mode">
+          <?php foreach (GeoPolicy::options() as $gk => $gl): ?>
+            <option value="<?= Str::h($gk) ?>" <?= GeoPolicy::normalize((string) ($site['geo_mode'] ?? '')) === $gk ? 'selected' : '' ?>><?= Str::h($gl) ?></option>
           <?php endforeach; ?>
         </select>
+        <span class="muted" style="font-size:12.5px">
+          当前有 <?= count(GeoRules::listOf((string) $site['id'])) ?> 条地理规则；用
+          <code>php bin/compliance.php rule:add</code> 添加，<code>php bin/compliance.php log</code> 查决策记录。
+        </span>
       </div>
-      <div class="field">
-        <label for="s-mode">部署模式</label>
-        <select id="s-mode" name="deployment_mode">
-          <?php foreach (Deployment::options() as $mk => $ml): ?>
-            <option value="<?= Str::h($mk) ?>" <?= Deployment::normalize((string) ($site['deployment_mode'] ?? '')) === $mk ? 'selected' : '' ?>><?= Str::h($ml) ?></option>
-          <?php endforeach; ?>
-        </select>
-      </div>
-    </div>
-    <div class="field">
-      <label for="s-geo">地理策略</label>
-      <select id="s-geo" name="geo_mode">
-        <?php foreach (GeoPolicy::options() as $gk => $gl): ?>
-          <option value="<?= Str::h($gk) ?>" <?= GeoPolicy::normalize((string) ($site['geo_mode'] ?? '')) === $gk ? 'selected' : '' ?>><?= Str::h($gl) ?></option>
-        <?php endforeach; ?>
-      </select>
-      <span class="muted" style="font-size:12.5px">
-        当前有 <?= count(GeoRules::listOf((string) $site['id'])) ?> 条地理规则；用
-        <code>php bin/compliance.php rule:add</code> 添加，<code>php bin/compliance.php log</code> 查决策记录。
-      </span>
-    </div>
-    <button class="btn btn-primary" type="submit">保存设置</button>
-  </form>
-</div>
+      <button class="btn btn-primary" type="submit">保存设置</button>
+    </form>
+  </div>
+</section>
 
-<div class="card" id="ads" style="margin-bottom:var(--s4)">
-  <div class="card-head"><h2>广告投放</h2><span class="muted" style="font-size:12.5px">Google Ads + Meta(Facebook) 跟踪与转化回传</span></div>
-  <form method="post" action="<?= Str::h($base) ?>/settings" class="card-pad">
-    <input type="hidden" name="_csrf" value="<?= Str::h(Auth::csrf()) ?>">
-    <input type="hidden" name="ads_form" value="1">
-    <div class="field">
-      <label style="display:flex;align-items:center;gap:8px">
-        <input type="checkbox" name="ads_tracking_enabled" value="1" <?= !empty($settings['ads_tracking_enabled']) ? 'checked' : '' ?> style="width:auto">
-        启用广告跟踪（关闭后前台不加载任何像素/收集脚本）
-      </label>
+<!-- 本地化 -->
+<section class="settings-panel" data-panel="localization" hidden>
+  <div class="card" id="localization" style="margin-bottom:var(--s4)">
+    <div class="card-head">
+      <h2>本地化</h2>
+      <span class="muted" style="font-size:12.5px">语言 / 国家 / 货币字典来自 hottol 接口，服务端按天缓存</span>
     </div>
-    <div class="field">
-      <label style="display:flex;align-items:center;gap:8px">
-        <input type="checkbox" name="ads_require_consent" value="1" <?= !empty($settings['ads_require_consent']) ? 'checked' : '' ?> style="width:auto">
-        需访客同意后加载（合规默认；关闭则直接加载，可能违反隐私法规）
-      </label>
-    </div>
-    <div class="grid-2">
+    <form method="post" action="<?= Str::h($base) ?>/settings" class="card-pad">
+      <input type="hidden" name="_csrf" value="<?= Str::h(Auth::csrf()) ?>">
+      <input type="hidden" name="l10n_form" value="1">
       <div class="field">
-        <label for="ads-meta-pixel">Meta Pixel ID</label>
-        <input type="text" id="ads-meta-pixel" name="ads_meta_pixel_id" value="<?= Str::h((string) ($settings['ads_meta_pixel_id'] ?? '')) ?>" placeholder="1234567890">
+        <label for="s-locale">默认语言</label>
+        <select id="s-locale" name="locale">
+          <?php foreach ($langs as $l): $code = (string) ($l['code'] ?? ''); ?>
+            <option value="<?= Str::h($code) ?>" <?= strtolower($curLocale) === strtolower($code) ? 'selected' : '' ?>>
+              <?= Str::h((string) ($l['label'] ?? $code)) ?>（<?= Str::h($code) ?>）
+            </option>
+          <?php endforeach; ?>
+        </select>
+        <div class="dict-meta">共 <?= count($langs) ?> 种语言可选（含子语言）；当前默认 <?= Str::h($curLocale) ?>。</div>
       </div>
-      <div class="field">
-        <label for="ads-meta-capi">Meta Conversions API 令牌</label>
-        <input type="password" id="ads-meta-capi" name="ads_meta_capi_token" value="<?= Str::h((string) ($settings['ads_meta_capi_token'] ?? '')) ?>" placeholder="EAAG…（留空保持不变）" autocomplete="off">
-        <div class="hint">服务端转化回传用；仅哈希后传输 PII。</div>
+      <div class="grid-2">
+        <div class="field">
+          <label for="s-country">站点国家 / 地区</label>
+          <select id="s-country" name="site_country">
+            <option value="">未指定</option>
+            <?php foreach ($countries as $cc): $code = strtoupper((string) ($cc['code'] ?? '')); ?>
+              <option value="<?= Str::h($code) ?>" <?= $curCountry === $code ? 'selected' : '' ?>>
+                <?= Str::h((string) ($cc['label'] ?? $code)) ?>（<?= Str::h($code) ?>）
+              </option>
+            <?php endforeach; ?>
+          </select>
+          <div class="dict-meta">共 <?= count($countries) ?> 个国家 / 地区。</div>
+        </div>
+        <div class="field">
+          <label for="s-currency">站点货币</label>
+          <select id="s-currency" name="site_currency">
+            <option value="">未指定</option>
+            <?php foreach ($currencies as $cu): $code = strtoupper((string) ($cu['code'] ?? '')); $sym = (string) ($cu['symbol'] ?? ''); ?>
+              <option value="<?= Str::h($code) ?>" <?= $curCurrency === $code ? 'selected' : '' ?>>
+                <?= Str::h($code) ?> · <?= Str::h((string) ($cu['label'] ?? $code)) ?><?= $sym !== '' ? ' ' . Str::h($sym) : '' ?>
+              </option>
+            <?php endforeach; ?>
+          </select>
+          <div class="dict-meta">共 <?= count($currencies) ?> 种货币；用于广告转化金额的默认货币。</div>
+        </div>
       </div>
-    </div>
-    <div class="grid-2">
+      <button class="btn btn-primary" type="submit">保存本地化</button>
+    </form>
+  </div>
+</section>
+
+<!-- 广告 -->
+<section class="settings-panel" data-panel="ads" hidden>
+  <div class="card" id="ads" style="margin-bottom:var(--s4)">
+    <div class="card-head"><h2>广告投放</h2><span class="muted" style="font-size:12.5px">Google Ads + Meta(Facebook) 跟踪与转化回传</span></div>
+    <form method="post" action="<?= Str::h($base) ?>/settings" class="card-pad">
+      <input type="hidden" name="_csrf" value="<?= Str::h(Auth::csrf()) ?>">
+      <input type="hidden" name="ads_form" value="1">
       <div class="field">
         <label style="display:flex;align-items:center;gap:8px">
-          <input type="checkbox" name="ads_meta_capi_enabled" value="1" <?= !empty($settings['ads_meta_capi_enabled']) ? 'checked' : '' ?> style="width:auto">
-          启用 Meta CAPI 服务端转发
+          <input type="checkbox" name="ads_tracking_enabled" value="1" <?= !empty($settings['ads_tracking_enabled']) ? 'checked' : '' ?> style="width:auto">
+          启用广告跟踪（关闭后前台不加载任何像素/收集脚本）
         </label>
       </div>
       <div class="field">
-        <label for="ads-meta-test">Meta test_event_code（测试用，可空）</label>
-        <input type="text" id="ads-meta-test" name="ads_meta_test_event_code" value="<?= Str::h((string) ($settings['ads_meta_test_event_code'] ?? '')) ?>">
+        <label style="display:flex;align-items:center;gap:8px">
+          <input type="checkbox" name="ads_require_consent" value="1" <?= !empty($settings['ads_require_consent']) ? 'checked' : '' ?> style="width:auto">
+          需访客同意后加载（合规默认；关闭则直接加载，可能违反隐私法规）
+        </label>
       </div>
-    </div>
-    <div class="grid-2">
-      <div class="field">
-        <label for="ads-ga4">GA4 Measurement ID</label>
-        <input type="text" id="ads-ga4" name="ads_ga4_id" value="<?= Str::h((string) ($settings['ads_ga4_id'] ?? '')) ?>" placeholder="G-XXXXXXX">
+      <div class="grid-2">
+        <div class="field">
+          <label for="ads-meta-pixel">Meta Pixel ID</label>
+          <input type="text" id="ads-meta-pixel" name="ads_meta_pixel_id" value="<?= Str::h((string) ($settings['ads_meta_pixel_id'] ?? '')) ?>" placeholder="1234567890">
+        </div>
+        <div class="field">
+          <label for="ads-meta-capi">Meta Conversions API 令牌</label>
+          <input type="password" id="ads-meta-capi" name="ads_meta_capi_token" value="<?= Str::h((string) ($settings['ads_meta_capi_token'] ?? '')) ?>" placeholder="EAAG…（留空保持不变）" autocomplete="off">
+          <div class="hint">服务端转化回传用；仅哈希后传输 PII。</div>
+        </div>
       </div>
-      <div class="field">
-        <label for="ads-ga4-secret">GA4 API Secret</label>
-        <input type="password" id="ads-ga4-secret" name="ads_ga4_api_secret" value="<?= Str::h((string) ($settings['ads_ga4_api_secret'] ?? '')) ?>" placeholder="（留空保持不变）" autocomplete="off">
+      <div class="grid-2">
+        <div class="field">
+          <label style="display:flex;align-items:center;gap:8px">
+            <input type="checkbox" name="ads_meta_capi_enabled" value="1" <?= !empty($settings['ads_meta_capi_enabled']) ? 'checked' : '' ?> style="width:auto">
+            启用 Meta CAPI 服务端转发
+          </label>
+        </div>
+        <div class="field">
+          <label for="ads-meta-test">Meta test_event_code（测试用，可空）</label>
+          <input type="text" id="ads-meta-test" name="ads_meta_test_event_code" value="<?= Str::h((string) ($settings['ads_meta_test_event_code'] ?? '')) ?>">
+        </div>
       </div>
-    </div>
-    <div class="grid-2">
-      <div class="field">
-        <label for="ads-aw">Google Ads 转化 ID</label>
-        <input type="text" id="ads-aw" name="ads_google_ads_id" value="<?= Str::h((string) ($settings['ads_google_ads_id'] ?? '')) ?>" placeholder="AW-123456789">
+      <div class="grid-2">
+        <div class="field">
+          <label for="ads-ga4">GA4 Measurement ID</label>
+          <input type="text" id="ads-ga4" name="ads_ga4_id" value="<?= Str::h((string) ($settings['ads_ga4_id'] ?? '')) ?>" placeholder="G-XXXXXXX">
+        </div>
+        <div class="field">
+          <label for="ads-ga4-secret">GA4 API Secret</label>
+          <input type="password" id="ads-ga4-secret" name="ads_ga4_api_secret" value="<?= Str::h((string) ($settings['ads_ga4_api_secret'] ?? '')) ?>" placeholder="（留空保持不变）" autocomplete="off">
+        </div>
       </div>
-      <div class="field">
-        <label for="ads-aw-label">Google Ads 转化标签</label>
-        <input type="text" id="ads-aw-label" name="ads_google_ads_label" value="<?= Str::h((string) ($settings['ads_google_ads_label'] ?? '')) ?>" placeholder="abcDEF...">
+      <div class="grid-2">
+        <div class="field">
+          <label for="ads-aw">Google Ads 转化 ID</label>
+          <input type="text" id="ads-aw" name="ads_google_ads_id" value="<?= Str::h((string) ($settings['ads_google_ads_id'] ?? '')) ?>" placeholder="AW-123456789">
+        </div>
+        <div class="field">
+          <label for="ads-aw-label">Google Ads 转化标签</label>
+          <input type="text" id="ads-aw-label" name="ads_google_ads_label" value="<?= Str::h((string) ($settings['ads_google_ads_label'] ?? '')) ?>" placeholder="abcDEF...">
+        </div>
       </div>
-    </div>
-    <button class="btn btn-primary" type="submit">保存广告设置</button>
-  </form>
-</div>
+      <div class="hint muted" style="margin-bottom:var(--s3)">转化金额的默认货币取「本地化」里的站点货币。</div>
+      <button class="btn btn-primary" type="submit">保存广告设置</button>
+    </form>
+  </div>
+</section>
 
-<div class="card" id="tokens">
-  <div class="card-head">
-    <h2>API 令牌</h2>
-    <span class="muted" style="font-size:12.5px">令牌绑定到当前站点，不能跨站使用</span>
+<!-- API 令牌 -->
+<section class="settings-panel" data-panel="tokens" hidden>
+  <div class="card" id="tokens" style="margin-bottom:var(--s4)">
+    <div class="card-head">
+      <h2>API 令牌</h2>
+      <span class="muted" style="font-size:12.5px">令牌绑定到当前站点，不能跨站使用</span>
+    </div>
+
+    <?php if (!empty($newToken)): ?>
+      <div class="card-pad" style="background:#e9f7ef;border-bottom:1px solid var(--c-border)">
+        <div style="font-weight:600;margin-bottom:var(--s2)">新令牌已创建，只显示这一次：</div>
+        <div class="mono" style="background:#fff;border:1px solid var(--c-border);border-radius:6px;padding:10px;word-break:break-all"><?= Str::h($newToken) ?></div>
+        <div class="hint muted" style="margin-top:var(--s2);font-size:12px">用法：<span class="mono">Authorization: Bearer &lt;token&gt;</span></div>
+      </div>
+    <?php endif; ?>
+
+    <?php if (!$tokens): ?>
+      <div class="empty"><p>还没有令牌。创建一个，给智能体或脚本用。</p></div>
+    <?php else: ?>
+      <table>
+        <thead><tr><th>名称</th><th style="width:220px">权限</th><th style="width:130px">最近使用</th><th style="width:120px">操作</th></tr></thead>
+        <tbody>
+        <?php foreach ($tokens as $t): ?>
+          <tr>
+            <td>
+              <div><?= Str::h((string) $t['name']) ?></div>
+              <div class="mono muted" style="font-size:11.5px"><?= Str::h((string) $t['prefix']) ?>… · 创建于 <?= Views::time((string) $t['created_at']) ?></div>
+            </td>
+            <td class="mono" style="font-size:11.5px"><?= Str::h(str_replace(' ', ', ', (string) $t['scopes'])) ?></td>
+            <td class="muted"><?= $t['last_used_at'] ? Views::time((string) $t['last_used_at']) : '从未使用' ?></td>
+            <td>
+              <form method="post" action="<?= Str::h($base) ?>/tokens/<?= Str::h((string) $t['id']) ?>/revoke" style="margin:0"
+                    onsubmit="return confirm('吊销这个令牌？已接入的智能体会立即失去权限。')">
+                <input type="hidden" name="_csrf" value="<?= Str::h(Auth::csrf()) ?>">
+                <button class="btn btn-sm btn-danger" type="submit">吊销</button>
+              </form>
+            </td>
+          </tr>
+        <?php endforeach; ?>
+        </tbody>
+      </table>
+    <?php endif; ?>
+
+    <form method="post" action="<?= Str::h($base) ?>/tokens" class="card-pad" style="border-top:1px solid var(--c-border)">
+      <input type="hidden" name="_csrf" value="<?= Str::h(Auth::csrf()) ?>">
+      <div class="grid-2">
+        <div class="field">
+          <label for="t-name">令牌名称</label>
+          <input type="text" id="t-name" name="name" placeholder="内容助手 / CI 脚本" required>
+        </div>
+        <div class="field">
+          <label>权限范围</label>
+          <div style="display:flex;flex-wrap:wrap;gap:var(--s3);padding-top:6px">
+            <?php foreach ($scopes as $sc): ?>
+              <label class="checkbox"><input type="checkbox" name="scopes[]" value="<?= Str::h($sc) ?>"
+                <?= in_array($sc, ['content:read', 'content:write'], true) ? 'checked' : '' ?>>
+                <span class="mono" style="font-size:12px"><?= Str::h($sc) ?></span></label>
+            <?php endforeach; ?>
+          </div>
+        </div>
+      </div>
+      <button class="btn btn-primary" type="submit">创建令牌</button>
+    </form>
   </div>
 
-  <?php if (!empty($newToken)): ?>
-    <div class="card-pad" style="background:#e9f7ef;border-bottom:1px solid var(--c-border)">
-      <div style="font-weight:600;margin-bottom:var(--s2)">新令牌已创建，只显示这一次：</div>
-      <div class="mono" style="background:#fff;border:1px solid var(--c-border);border-radius:6px;padding:10px;word-break:break-all"><?= Str::h($newToken) ?></div>
-      <div class="hint muted" style="margin-top:var(--s2);font-size:12px">用法：<span class="mono">Authorization: Bearer &lt;token&gt;</span></div>
+  <div class="card">
+    <div class="card-head"><h2>开发者文档</h2></div>
+    <div class="card-pad" style="font-size:13px;line-height:1.95">
+      <div>REST：<span class="mono">/api/v1/*</span>，需 <span class="mono">Authorization: Bearer</span> 与站点头 <span class="mono">X-Site-Id</span>。</div>
+      <div>MCP：<span class="mono">POST /mcp</span>，JSON-RPC 2.0，工具清单见 <span class="mono">tools/list</span>。</div>
+      <div>所有写操作先 <span class="mono">dry_run: true</span> 预演，再正式提交；每次响应都带 <span class="mono">X-Request-Id</span> 便于排查。</div>
     </div>
-  <?php endif; ?>
+  </div>
+</section>
 
-  <?php if (!$tokens): ?>
-    <div class="empty"><p>还没有令牌。创建一个，给智能体或脚本用。</p></div>
-  <?php else: ?>
-    <table>
-      <thead><tr><th>名称</th><th style="width:220px">权限</th><th style="width:130px">最近使用</th><th style="width:120px">操作</th></tr></thead>
-      <tbody>
-      <?php foreach ($tokens as $t): ?>
-        <tr>
-          <td>
-            <div><?= Str::h((string) $t['name']) ?></div>
-            <div class="mono muted" style="font-size:11.5px"><?= Str::h((string) $t['prefix']) ?>… · 创建于 <?= Views::time((string) $t['created_at']) ?></div>
-          </td>
-          <td class="mono" style="font-size:11.5px"><?= Str::h(str_replace(' ', ', ', (string) $t['scopes'])) ?></td>
-          <td class="muted"><?= $t['last_used_at'] ? Views::time((string) $t['last_used_at']) : '从未使用' ?></td>
-          <td>
-            <form method="post" action="<?= Str::h($base) ?>/tokens/<?= Str::h((string) $t['id']) ?>/revoke" style="margin:0"
-                  onsubmit="return confirm('吊销这个令牌？已接入的智能体会立即失去权限。')">
-              <input type="hidden" name="_csrf" value="<?= Str::h(Auth::csrf()) ?>">
-              <button class="btn btn-sm btn-danger" type="submit">吊销</button>
-            </form>
-          </td>
-        </tr>
-      <?php endforeach; ?>
-      </tbody>
-    </table>
-  <?php endif; ?>
-
-  <form method="post" action="<?= Str::h($base) ?>/tokens" class="card-pad" style="border-top:1px solid var(--c-border)">
-    <input type="hidden" name="_csrf" value="<?= Str::h(Auth::csrf()) ?>">
-    <div class="grid-2">
-      <div class="field">
-        <label for="t-name">令牌名称</label>
-        <input type="text" id="t-name" name="name" placeholder="内容助手 / CI 脚本" required>
+<!-- 版本与更新 -->
+<section class="settings-panel" data-panel="update" hidden>
+  <div class="card" id="version" style="margin-bottom:var(--s4)">
+    <div class="card-head">
+      <h2>系统版本与更新</h2>
+      <span class="muted" style="font-size:12.5px">实例级功能，与当前站点配置无关</span>
+    </div>
+    <div class="card-pad">
+      <div class="grid-2">
+        <div class="field">
+          <label>当前版本</label>
+          <div class="mono" style="font-size:15px;font-weight:600">v<?= Str::h($upCurrent) ?></div>
+          <div class="hint">版本号取自仓库根目录 <span class="mono">VERSION</span>，与发布标签一一对应</div>
+        </div>
+        <div class="field">
+          <label>自动安装</label>
+          <div>
+            <?php if ($upAuto): ?>
+              <span class="badge badge-warn"><span class="dot"></span>已开启</span>
+              <div class="hint">cron 调用更新命令时会自动安装新版本</div>
+            <?php else: ?>
+              <span class="badge badge-muted"><span class="dot"></span>已关闭（默认）</span>
+              <div class="hint">cron 只检查不安装；如需开启，在 .env 设 <span class="mono">UPDATE_AUTO_INSTALL=true</span></div>
+            <?php endif; ?>
+          </div>
+        </div>
       </div>
-      <div class="field">
-        <label>权限范围</label>
-        <div style="display:flex;flex-wrap:wrap;gap:var(--s3);padding-top:6px">
-          <?php foreach ($scopes as $sc): ?>
-            <label class="checkbox"><input type="checkbox" name="scopes[]" value="<?= Str::h($sc) ?>"
-              <?= in_array($sc, ['content:read', 'content:write'], true) ? 'checked' : '' ?>>
-              <span class="mono" style="font-size:12px"><?= Str::h($sc) ?></span></label>
-          <?php endforeach; ?>
+
+      <div style="display:flex;gap:var(--s2);flex-wrap:wrap;align-items:center;margin:var(--s2) 0 var(--s3)">
+        <form method="post" action="<?= Str::h($base) ?>/settings/update-check" style="margin:0">
+          <input type="hidden" name="_csrf" value="<?= Str::h(Auth::csrf()) ?>">
+          <button class="btn btn-primary btn-sm" type="submit">检查更新</button>
+        </form>
+        <a class="btn btn-sm" href="<?= Str::h($upReleases) ?>" target="_blank" rel="noopener">查看全部版本</a>
+        <?php if ($lastChecked !== ''): ?>
+          <span class="muted" style="font-size:12px">上次检查：<?= Str::h(str_replace(['T', '+00:00'], [' ', ' UTC'], $lastChecked)) ?></span>
+        <?php endif; ?>
+      </div>
+
+      <?php if (!is_array($last)): ?>
+        <div class="hint muted" style="margin-bottom:var(--s3)">点击「检查更新」从 GitHub Releases 读取最新版本、更新说明与下载入口。该操作只读，不会修改任何文件。</div>
+      <?php elseif (!$lastOk): ?>
+        <div style="background:#fdeaea;border:1px solid #f0c9c9;border-radius:8px;padding:var(--s3);margin-bottom:var(--s3)">
+          <div style="color:var(--c-danger);font-weight:600;margin-bottom:var(--s1)">检查失败</div>
+          <div style="font-size:13px"><?= Str::h((string) ($last['error'] ?? '未知错误')) ?></div>
+        </div>
+      <?php else: ?>
+        <div style="border:1px solid var(--c-border);border-radius:8px;padding:var(--s3);margin-bottom:var(--s3)">
+          <div style="display:flex;align-items:center;gap:var(--s2);flex-wrap:wrap;margin-bottom:var(--s2)">
+            <strong>最新版本 v<?= Str::h($lastVer) ?></strong>
+            <?php if ($lastHas): ?>
+              <span class="badge badge-warn"><span class="dot"></span>有新版本可用</span>
+            <?php else: ?>
+              <span class="badge badge-success"><span class="dot"></span>已是最新</span>
+            <?php endif; ?>
+            <?php if (!empty($last['prerelease'])): ?>
+              <span class="badge badge-muted">预发布</span>
+            <?php endif; ?>
+            <?php if (!empty($last['published_at'])): ?>
+              <span class="muted" style="font-size:12px">发布于 <?= Str::h(substr((string) $last['published_at'], 0, 10)) ?></span>
+            <?php endif; ?>
+          </div>
+
+          <?php if (trim((string) ($last['notes'] ?? '')) !== ''): ?>
+            <div style="font-size:12.5px;font-weight:600;margin:var(--s2) 0 var(--s1)">更新说明</div>
+            <div class="mono" style="background:#f7f8f9;border:1px solid var(--c-border);border-radius:6px;padding:10px;max-height:260px;overflow:auto;font-size:12px;line-height:1.6;white-space:pre-wrap"><?= Str::h((string) $last['notes']) ?></div>
+          <?php endif; ?>
+
+          <div style="display:flex;gap:var(--s2);flex-wrap:wrap;margin-top:var(--s3)">
+            <?php if ($lastRelease !== ''): ?>
+              <a class="btn btn-sm" href="<?= Str::h($lastRelease) ?>" target="_blank" rel="noopener">查看 Release 页面</a>
+            <?php endif; ?>
+            <?php if ($lastZip !== ''): ?>
+              <a class="btn btn-sm" href="<?= Str::h($lastZip) ?>" rel="noopener">下载安装包<?php if (!empty($last['zip_size'])): ?>（<?= Str::h(Update::humanBytes((int) $last['zip_size'])) ?>）<?php endif; ?></a>
+            <?php endif; ?>
+            <?php if ($lastSha !== ''): ?>
+              <a class="btn btn-sm" href="<?= Str::h($lastSha) ?>" rel="noopener">下载 SHA256 校验文件</a>
+            <?php endif; ?>
+          </div>
+        </div>
+      <?php endif; ?>
+
+      <div style="background:#fdf4e7;border:1px solid #f2ddc0;border-radius:8px;padding:var(--s3);margin-bottom:var(--s3)">
+        <div style="color:var(--c-warn);font-weight:600;margin-bottom:var(--s1)">覆盖风险提示（务必先读）</div>
+        <div style="font-size:13px;line-height:1.7">
+          安装更新会<strong>直接覆盖程序文件</strong>（<span class="mono">app/ views/ public/ bin/ migrations/ VERSION</span> 等）。
+          系统会在安装前自动备份代码到 <span class="mono">backups/</span>、校验 SHA256、并在覆盖后执行数据库迁移；<strong>失败时只回滚代码</strong>，
+          <strong>数据库结构变更不会自动回退</strong>。请先在低峰期手工备份 <span class="mono">data/app.sqlite</span>，再执行更新。
+          如果你改动过源码或做过本地定制，更新会把它们覆盖掉。
+        </div>
+      </div>
+
+      <?php if ($lastHas && $upZip): ?>
+        <form method="post" action="<?= Str::h($base) ?>/settings/update-apply" style="margin:0"
+              onsubmit="return confirm('将把 v<?= Str::h($upCurrent) ?> 覆盖升级到 v<?= Str::h($lastVer) ?>：程序文件会被覆盖（保留 .env 与 data/），确定继续？');">
+          <input type="hidden" name="_csrf" value="<?= Str::h(Auth::csrf()) ?>">
+          <label class="checkbox" style="margin-bottom:var(--s2)">
+            <input type="checkbox" name="confirm" value="yes" required>
+            我已知晓<strong>覆盖风险</strong>，并已手工备份 <span class="mono">data/app.sqlite</span>
+          </label>
+          <button class="btn btn-danger btn-sm" type="submit">安装更新到 v<?= Str::h($lastVer) ?></button>
+        </form>
+      <?php elseif ($lastHas && !$upZip): ?>
+        <div class="hint muted">服务器未启用 PHP zip 扩展，无法在后台安装更新，请在服务器上使用命令行更新。</div>
+      <?php endif; ?>
+
+      <div style="border-top:1px solid var(--c-border);margin-top:var(--s3);padding-top:var(--s3);font-size:12.5px;line-height:1.8">
+        <div style="font-weight:600;margin-bottom:var(--s1)">服务器端更新（cron）</div>
+        <div>
+          只检查不安装（默认安全模式）：<span class="mono"> php bin/update.php --auto</span><br>
+          手动安装最新版：<span class="mono"> php bin/update.php --apply --yes</span><br>
+          自动安装需先在 .env 显式开启：<span class="mono">UPDATE_AUTO_INSTALL=true</span>
+        </div>
+        <div class="hint muted" style="margin-top:var(--s1)">
+          cron 示例（每天 03:00 检查，开启自动安装后才会真正覆盖）：
+          <span class="mono">0 3 * * * cd <?= Str::h(str_replace('\\', '/', (string) (defined('APP_ROOT') ? APP_ROOT : ''))) ?> &amp;&amp; <?= Str::h($upCli) ?> &gt;&gt; data/logs/update-cron.log 2&gt;&amp;1</span>
         </div>
       </div>
     </div>
-    <button class="btn btn-primary" type="submit">创建令牌</button>
-  </form>
-</div>
-
-<div class="card" style="margin-top:var(--s4)">
-  <div class="card-head"><h2>开发者文档</h2></div>
-  <div class="card-pad" style="font-size:13px;line-height:1.95" class="muted">
-    <div>REST：<span class="mono">/api/v1/*</span>，需 <span class="mono">Authorization: Bearer</span> 与站点头 <span class="mono">X-Site-Id</span>。</div>
-    <div>MCP：<span class="mono">POST /mcp</span>，JSON-RPC 2.0，工具清单见 <span class="mono">tools/list</span>。</div>
-    <div>所有写操作先 <span class="mono">dry_run: true</span> 预演，再正式提交；每次响应都带 <span class="mono">X-Request-Id</span> 便于排查。</div>
   </div>
-</div>
+</section>
+
+<script>
+(function () {
+  var tabs = Array.prototype.slice.call(document.querySelectorAll('.settings-tab'));
+  var panels = Array.prototype.slice.call(document.querySelectorAll('.settings-panel'));
+  function show(name) {
+    tabs.forEach(function (b) { b.classList.toggle('active', b.getAttribute('data-tab') === name); });
+    panels.forEach(function (p) { p.hidden = p.getAttribute('data-panel') !== name; });
+  }
+  tabs.forEach(function (b) {
+    b.addEventListener('click', function () {
+      var name = b.getAttribute('data-tab');
+      show(name);
+      if (history.replaceState) { history.replaceState(null, '', '#' + name); }
+    });
+  });
+  var hash = (location.hash || '').replace('#', '');
+  var alias = { version: 'update' };
+  hash = alias[hash] || hash;
+  var valid = hash && document.querySelector('.settings-panel[data-panel="' + hash + '"]');
+  show(valid ? hash : 'basic');
+})();
+</script>
