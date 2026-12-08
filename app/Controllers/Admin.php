@@ -1109,7 +1109,7 @@ final class Admin
         $c = self::ctx((string) $args['site'], 'settings');
         $info = Update::check(true);
         if (empty($info['ok'])) {
-            self::go((string) $c['site']['slug'], '/settings', '', '检查更新失败：' . (string) ($info['error'] ?? '未知错误'));
+            self::go((string) $c['site']['slug'], '/settings#update', '', '检查更新失败：' . (string) ($info['error'] ?? '未知错误'));
             return;
         }
         Audit::log('system.update.check', (string) $c['site']['id'], 'instance', null, [
@@ -1119,12 +1119,12 @@ final class Admin
         if (!empty($info['update_available'])) {
             self::go(
                 (string) $c['site']['slug'],
-                '/settings',
+                '/settings#update',
                 '发现新版本 v' . (string) $info['latest'] . '（当前 v' . (string) $info['current'] . '），更新说明见下方'
             );
             return;
         }
-        self::go((string) $c['site']['slug'], '/settings', '当前已是最新版本（v' . (string) $info['current'] . '）');
+        self::go((string) $c['site']['slug'], '/settings#update', '当前已是最新版本（v' . (string) $info['current'] . '）');
     }
 
     public static function updateApply(array $args): void
@@ -1134,7 +1134,7 @@ final class Admin
         $slug = (string) $c['site']['slug'];
         $post = Req::body();
         if ((string) ($post['confirm'] ?? '') !== 'yes') {
-            self::go($slug, '/settings', '', '更新未执行：请先勾选「我已知晓覆盖风险」再提交。');
+            self::go($slug, '/settings#update', '', '更新未执行：请先勾选「我已知晓覆盖风险」再提交。');
             return;
         }
         @set_time_limit(300);
@@ -1151,10 +1151,10 @@ final class Admin
         ], !empty($result['ok']) ? 'ok' : 'failed');
 
         if (!empty($result['ok'])) {
-            self::go($slug, '/settings', (string) ($result['message'] ?? '更新完成'));
+            self::go($slug, '/settings#update', (string) ($result['message'] ?? '更新完成'));
             return;
         }
-        self::go($slug, '/settings', '', (string) ($result['message'] ?? '更新失败'));
+        self::go($slug, '/settings#update', '', (string) ($result['message'] ?? '更新失败'));
     }
 
     private static function tokens(string $siteId): array
@@ -1266,14 +1266,14 @@ final class Admin
                     'geo_mode' => (string) ($post['geo_mode'] ?? $c['site']['geo_mode'] ?? GeoPolicy::OFF),
                 ]);
             } catch (ComplianceException $e) {
-                self::go((string) $c['site']['slug'], '/settings', '', $e->getMessage());
+                self::go((string) $c['site']['slug'], '/settings#basic', '', $e->getMessage());
                 return;
             }
             Audit::log('site.compliance.update', $sidCached, 'settings', null, ['rating', 'deployment_mode', 'geo_mode']);
         }
 
         Audit::log('site.settings.update', $sidCached, 'settings', null, array_keys($map));
-        self::go((string) $c['site']['slug'], '/settings', '设置已保存');
+        self::go((string) $c['site']['slug'], '/settings#basic', '设置已保存');
     }
 
     public static function tokenCreate(array $args): void
@@ -1284,12 +1284,12 @@ final class Admin
         $post = Req::body();
         $scopes = array_values(array_intersect(Scope::ALL, (array) ($post['scopes'] ?? [])));
         if (!$scopes) {
-            self::go((string) $c['site']['slug'], '/settings', '', '至少选择一个权限范围');
+            self::go((string) $c['site']['slug'], '/settings#tokens', '', '至少选择一个权限范围');
             return;
         }
         $name = trim((string) ($post['name'] ?? '')) ?: '未命名令牌';
         $res = Auth::createPat((string) $c['user']['id'], $sid, $name, $scopes);
-        Res::redirect('/admin/s/' . rawurlencode((string) $c['site']['slug']) . '/settings?token=' . rawurlencode($res['token']));
+        Res::redirect('/admin/s/' . rawurlencode((string) $c['site']['slug']) . '/settings?token=' . rawurlencode($res['token']) . '#tokens');
     }
 
     public static function tokenRevoke(array $args): void
@@ -1298,7 +1298,7 @@ final class Admin
         $c = self::ctx((string) $args['site'], 'settings');
         Db::q('DELETE FROM api_tokens WHERE id = ? AND site_id = ?', [(string) $args['id'], (string) $c['site']['id']]);
         Audit::log('token.revoke', (string) $c['site']['id'], 'api_token', (string) $args['id']);
-        self::go((string) $c['site']['slug'], '/settings', '令牌已吊销');
+        self::go((string) $c['site']['slug'], '/settings#tokens', '令牌已吊销');
     }
 
     /* ---------------- 模板（可视化外观编辑器） ---------------- */

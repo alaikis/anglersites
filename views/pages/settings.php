@@ -298,7 +298,7 @@ if ($curCurrency !== '' && !in_array($curCurrency, $currencyCodes, true)) {
       <div class="card-pad" style="background:#e9f7ef;border-bottom:1px solid var(--c-border)">
         <div style="font-weight:600;margin-bottom:var(--s2)">新令牌已创建，只显示这一次：</div>
         <div class="mono" style="background:#fff;border:1px solid var(--c-border);border-radius:6px;padding:10px;word-break:break-all"><?= Str::h($newToken) ?></div>
-        <div class="hint muted" style="margin-top:var(--s2);font-size:12px">用法：<span class="mono">Authorization: Bearer &lt;token&gt;</span></div>
+        <div class="hint muted" style="margin-top:var(--s2);font-size:12px">用法：<span class="mono">Authorization: Bearer &lt;token&gt;</span>；创建后自动停在「API 令牌」页</div>
       </div>
     <?php endif; ?>
 
