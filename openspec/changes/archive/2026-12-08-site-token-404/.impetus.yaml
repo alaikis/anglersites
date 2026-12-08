@@ -1,5 +1,5 @@
 workflow: full
-phase: build
+phase: archive
 issue_id: null
 issue_type: story
 context_compression: beta
@@ -23,8 +23,8 @@ verification_report: docs/superpowers/reports/2026-12-08-site-token-404-verify.m
 branch_status: handled
 created_at: 2026-12-08
 verified_at: 2026-12-08
-archived: false
+archived: true
 handoff_context: null
 handoff_hash: null
 state_managed_by: manual
-state_note: "Verify 完成（light）：php -l 通过，diff 与 tasks 一致，无安全回归。分支已本地合并到 main（merge commit 6992753），ai/administrator/site-token-404 已删。手工回归（线上创建/吊销 302）待部署后验证。"
+state_note: "已归档（2026-12-08）。Verify 通过（light），分支已本地合并到 main（merge 6992753）。最小修复：views/pages/settings.php 两处 action 补 settings 段，修复创建/吊销令牌 404。"
