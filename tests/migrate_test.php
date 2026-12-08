@@ -138,7 +138,21 @@ ok($r5['applied'] === ['001_init.sql', '010_add.sql'], '两个文件都记入版
 $r6 = $mD->run();
 ok($r6['ok'] === true && $r6['applied'] === [], '二次 run 应用 0 个（版本表已记录）', implode(',', $r6['applied']));
 
-echo "== 8. --if-pending 语义（bin/migrate.php） ==\n";
+echo "== 8. 幂等护栏：索引已存在时 CREATE INDEX（无 IF NOT EXISTS）不报错 ==\n";
+// 模拟老实例：001 已建过 idx_a 索引，版本表未记录 011 → 重跑 011 裸 CREATE INDEX 应被护栏跳过
+$rootE = makeRoot($base, 'e', [
+    '001_init.sql' => "CREATE TABLE t_e (id INTEGER PRIMARY KEY, name TEXT);\nCREATE INDEX idx_e ON t_e(name);\n",
+    '011_idx.sql'  => "CREATE INDEX idx_e ON t_e(name);\n",
+]);
+$dbE = $rootE . '/app.sqlite';
+$mE = new Migrator($rootE, $dbE);
+$r7 = $mE->run();
+ok($r7['ok'] === true, '索引已存在时 run 成功（护栏跳过重复 CREATE INDEX）', $r7['error']);
+ok($r7['applied'] === ['001_init.sql', '011_idx.sql'], '两个文件都记入版本表', implode(',', $r7['applied']));
+$r8 = $mE->run();
+ok($r8['ok'] === true && $r8['applied'] === [], '二次 run 应用 0 个', implode(',', $r8['applied']));
+
+echo "== 9. --if-pending 语义（bin/migrate.php） ==\n";
 $php = PHP_BINARY !== '' ? PHP_BINARY : 'php';
 $script = $appRoot . '/bin/migrate.php';
 $cmd = escapeshellarg($php) . ' ' . escapeshellarg($script) . ' --if-pending --quiet';

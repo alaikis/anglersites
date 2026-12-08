@@ -167,6 +167,18 @@ final class Migrator
         return '"' . str_replace('"', '""', $ident) . '"';
     }
 
+    /** 索引是否存在（查 sqlite_master） */
+    public function indexExists(PDO $pdo, string $index): bool
+    {
+        try {
+            $stmt = $pdo->prepare("SELECT 1 FROM sqlite_master WHERE type='index' AND name = ? LIMIT 1");
+            $stmt->execute([$index]);
+            return (bool) $stmt->fetchColumn();
+        } catch (Throwable) {
+            return false;
+        }
+    }
+
     public function tables(PDO $pdo): array
     {
         $rows = $pdo->query("SELECT name FROM sqlite_master WHERE type='table' ORDER BY name")
@@ -245,8 +257,11 @@ final class Migrator
                 } else {
                     $log('note  ' . $version . ' 含不可事务语句（PRAGMA/VACUUM/ATTACH），当前文件按顺序直写');
                 }
-                $execSql = $useTx ? self::guardAlterColumns($pdo, $sql, $log) : $sql;
-                $pdo->exec($execSql);
+                // 幂等护栏：重复加列/加索引自动跳过
+                $guard = $this->guardAlterColumns($pdo, $sql, $log);
+                foreach ($guard as $stmt) {
+                    $pdo->exec($stmt);
+                }
                 $stmt = $pdo->prepare(
                     'INSERT INTO ' . self::VERSION_TABLE . '(version, applied_at) VALUES(?, ?)'
                 );
@@ -290,17 +305,20 @@ final class Migrator
     }
 
     /**
-     * 幂等护栏：把「加列」类 ALTER TABLE ADD COLUMN 包装成「列不存在才执行」。
+     * 幂等护栏：把迁移 SQL 拆成可重执行的幂等语句。
      *
      * SQLite 不支持 `ADD COLUMN IF NOT EXISTS`；老实例若已手动加过该列（或版本表
      * 漏记），裸 ALTER 会报 `duplicate column name` 并让整份迁移事务回滚，触发更新器
-     * 代码回滚。本方法解析出目标表/列，逐条用 PRAGMA table_info 检查，缺列才保留
-     * 该 ALTER 语句，已存在则注释掉。其余语句原样保留。
+     * 代码回滚（DB 已部分变更）。CREATE INDEX 不带 IF NOT EXISTS 时同理会报
+     * `index already exists`。本方法解析出每条语句：
+     *   - ALTER TABLE … ADD COLUMN：列已存在 → 注释掉
+     *   - CREATE INDEX（无 IF NOT EXISTS）：索引已存在 → 注释掉
+     * 其余语句原样保留。返回逐条可 exec 的语句数组。
      *
      * @param callable(string):void $log
-     * @return string 改写后的 SQL
+     * @return array<int,string> 可逐条 exec 的语句列表
      */
-    private function guardAlterColumns(PDO $pdo, string $sql, callable $log): string
+    private function guardAlterColumns(PDO $pdo, string $sql, callable $log): array
     {
         $stmts = array_values(array_filter(
             array_map('trim', explode(';', $sql)),
@@ -308,18 +326,30 @@ final class Migrator
         ));
         $out = [];
         foreach ($stmts as $s) {
-            if (preg_match('/^ALTER\s+TABLE\s+("[^"]+"|\S+)\s+ADD\s+(?:COLUMN\s+)?("[^"]+"|\S+)/i', $s, $m)) {
+            // 去掉行内注释（以 -- 起头到行尾）
+            $clean = trim((string) preg_replace('/^\s*--.*$/m', '', $s));
+            if ($clean === '') continue;
+
+            if (preg_match('/^ALTER\s+TABLE\s+("[^"]+"|\S+)\s+ADD\s+(?:COLUMN\s+)?("[^"]+"|\S+)/i', $clean, $m)) {
                 $table = trim($m[1], '"');
                 $col = trim($m[2], '"');
                 if ($col !== '' && $this->columnExists($pdo, $table, $col)) {
                     $log("note  列 {$table}.{$col} 已存在，跳过该 ALTER（幂等护栏）");
-                    $out[] = '-- (skipped: ' . $col . ' already present) ' . $s;
                     continue;
                 }
             }
-            $out[] = $s;
+            if (preg_match('/^CREATE\s+(UNIQUE\s+)?INDEX\s+(?!IF\s+NOT\s+EXISTS)/i', $clean)) {
+                if (preg_match('/^CREATE\s+(?:UNIQUE\s+)?INDEX\s+(?:IF\s+NOT\s+EXISTS\s+)?(?:["\']?)([\w]+)(?:["\']?)/i', $clean, $mi)) {
+                    $idx = $mi[1];
+                    if ($this->indexExists($pdo, $idx)) {
+                        $log("note  索引 {$idx} 已存在，跳过该 CREATE INDEX（幂等护栏）");
+                        continue;
+                    }
+                }
+            }
+            $out[] = $clean;
         }
-        return implode(";\n", $out) . ($sql !== '' ? ';' : '');
+        return $out;
     }
 
     /* ---------------- 自检 ---------------- */
