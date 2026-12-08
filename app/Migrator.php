@@ -144,6 +144,29 @@ final class Migrator
         return (bool) $stmt->fetchColumn();
     }
 
+    /** 列是否真实存在（PRAGMA table_info）；表不存在时返回 false */
+    public function columnExists(PDO $pdo, string $table, string $column): bool
+    {
+        try {
+            $stmt = $pdo->prepare('PRAGMA table_info(' . $this->quoteIdent($table) . ')');
+            $stmt->execute();
+            foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $row) {
+                if ((string) ($row['name'] ?? '') === $column) {
+                    return true;
+                }
+            }
+        } catch (Throwable) {
+            // 表不存在等异常：视为列不存在
+        }
+        return false;
+    }
+
+    /** 标识符加双引号（防注入 + 兼容大小写表名） */
+    private function quoteIdent(string $ident): string
+    {
+        return '"' . str_replace('"', '""', $ident) . '"';
+    }
+
     public function tables(PDO $pdo): array
     {
         $rows = $pdo->query("SELECT name FROM sqlite_master WHERE type='table' ORDER BY name")
@@ -222,7 +245,8 @@ final class Migrator
                 } else {
                     $log('note  ' . $version . ' 含不可事务语句（PRAGMA/VACUUM/ATTACH），当前文件按顺序直写');
                 }
-                $pdo->exec($sql);
+                $execSql = $useTx ? self::guardAlterColumns($pdo, $sql, $log) : $sql;
+                $pdo->exec($execSql);
                 $stmt = $pdo->prepare(
                     'INSERT INTO ' . self::VERSION_TABLE . '(version, applied_at) VALUES(?, ?)'
                 );
@@ -263,6 +287,39 @@ final class Migrator
             return false;
         }
         return true;
+    }
+
+    /**
+     * 幂等护栏：把「加列」类 ALTER TABLE ADD COLUMN 包装成「列不存在才执行」。
+     *
+     * SQLite 不支持 `ADD COLUMN IF NOT EXISTS`；老实例若已手动加过该列（或版本表
+     * 漏记），裸 ALTER 会报 `duplicate column name` 并让整份迁移事务回滚，触发更新器
+     * 代码回滚。本方法解析出目标表/列，逐条用 PRAGMA table_info 检查，缺列才保留
+     * 该 ALTER 语句，已存在则注释掉。其余语句原样保留。
+     *
+     * @param callable(string):void $log
+     * @return string 改写后的 SQL
+     */
+    private function guardAlterColumns(PDO $pdo, string $sql, callable $log): string
+    {
+        $stmts = array_values(array_filter(
+            array_map('trim', explode(';', $sql)),
+            static fn(string $s): bool => $s !== ''
+        ));
+        $out = [];
+        foreach ($stmts as $s) {
+            if (preg_match('/^ALTER\s+TABLE\s+("[^"]+"|\S+)\s+ADD\s+(?:COLUMN\s+)?("[^"]+"|\S+)/i', $s, $m)) {
+                $table = trim($m[1], '"');
+                $col = trim($m[2], '"');
+                if ($col !== '' && $this->columnExists($pdo, $table, $col)) {
+                    $log("note  列 {$table}.{$col} 已存在，跳过该 ALTER（幂等护栏）");
+                    $out[] = '-- (skipped: ' . $col . ' already present) ' . $s;
+                    continue;
+                }
+            }
+            $out[] = $s;
+        }
+        return implode(";\n", $out) . ($sql !== '' ? ';' : '');
     }
 
     /* ---------------- 自检 ---------------- */

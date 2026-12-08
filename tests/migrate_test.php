@@ -123,7 +123,22 @@ ok($st['pending'] === ['001_x.sql'], 'pending 视为全部', implode(',', $st['p
 ok(!is_file($dbC), 'status 不创建库文件');
 ok($st['missing_required'] !== [], '缺关键表被列出');
 
-echo "== 7. --if-pending 语义（bin/migrate.php） ==\n";
+echo "== 7. 幂等护栏：列已存在时重复 ALTER 不报错 ==\n";
+// 模拟老实例：010_add.sql 已手动加过 note 列，版本表却未记录 010 → 重跑 010 裸 ALTER 应被护栏跳过
+$rootD = makeRoot($base, 'd', [
+    '001_init.sql' => "CREATE TABLE t_a (id INTEGER PRIMARY KEY, name TEXT, note TEXT);\n",
+    '010_add.sql'  => "ALTER TABLE t_a ADD COLUMN note TEXT;\n",
+]);
+$dbD = $rootD . '/app.sqlite';
+$mD = new Migrator($rootD, $dbD);
+$r5 = $mD->run();
+ok($r5['ok'] === true, '列已存在时 run 成功（护栏跳过重复 ALTER）', $r5['error']);
+ok($r5['applied'] === ['001_init.sql', '010_add.sql'], '两个文件都记入版本表', implode(',', $r5['applied']));
+// 重跑验证幂等
+$r6 = $mD->run();
+ok($r6['ok'] === true && $r6['applied'] === [], '二次 run 应用 0 个（版本表已记录）', implode(',', $r6['applied']));
+
+echo "== 8. --if-pending 语义（bin/migrate.php） ==\n";
 $php = PHP_BINARY !== '' ? PHP_BINARY : 'php';
 $script = $appRoot . '/bin/migrate.php';
 $cmd = escapeshellarg($php) . ' ' . escapeshellarg($script) . ' --if-pending --quiet';
