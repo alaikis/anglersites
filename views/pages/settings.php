@@ -317,7 +317,7 @@ if ($curCurrency !== '' && !in_array($curCurrency, $currencyCodes, true)) {
             <td class="mono" style="font-size:11.5px"><?= Str::h(str_replace(' ', ', ', (string) $t['scopes'])) ?></td>
             <td class="muted"><?= $t['last_used_at'] ? Views::time((string) $t['last_used_at']) : '从未使用' ?></td>
             <td>
-              <form method="post" action="<?= Str::h($base) ?>/tokens/<?= Str::h((string) $t['id']) ?>/revoke" style="margin:0"
+              <form method="post" action="<?= Str::h($base) ?>/settings/tokens/<?= Str::h((string) $t['id']) ?>/revoke" style="margin:0"
                     onsubmit="return confirm('吊销这个令牌？已接入的智能体会立即失去权限。')">
                 <input type="hidden" name="_csrf" value="<?= Str::h(Auth::csrf()) ?>">
                 <button class="btn btn-sm btn-danger" type="submit">吊销</button>
@@ -329,7 +329,7 @@ if ($curCurrency !== '' && !in_array($curCurrency, $currencyCodes, true)) {
       </table>
     <?php endif; ?>
 
-    <form method="post" action="<?= Str::h($base) ?>/tokens" class="card-pad" style="border-top:1px solid var(--c-border)">
+    <form method="post" action="<?= Str::h($base) ?>/settings/tokens" class="card-pad" style="border-top:1px solid var(--c-border)">
       <input type="hidden" name="_csrf" value="<?= Str::h(Auth::csrf()) ?>">
       <div class="grid-2">
         <div class="field">
