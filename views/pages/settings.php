@@ -177,44 +177,69 @@ if ($curCurrency !== '' && !in_array($curCurrency, $currencyCodes, true)) {
       <input type="hidden" name="_csrf" value="<?= Str::h(Auth::csrf()) ?>">
       <input type="hidden" name="l10n_form" value="1">
       <div class="field">
+        <label for="s-locale-search">搜索语言</label>
+        <input type="search" id="s-locale-search" class="dict-search" data-target="s-locale" placeholder="输入语言名或代码筛选…" autocomplete="off">
         <label for="s-locale">默认语言</label>
-        <select id="s-locale" name="locale">
+        <select id="s-locale" name="locale" size="8">
+          <option value="" <?= $curLocale === '' ? 'selected' : '' ?>>未指定（站点默认）</option>
           <?php foreach ($langs as $l): $code = (string) ($l['code'] ?? ''); ?>
-            <option value="<?= Str::h($code) ?>" <?= strtolower($curLocale) === strtolower($code) ? 'selected' : '' ?>>
+            <option value="<?= Str::h($code) ?>" <?= strtolower($curLocale) === strtolower($code) ? 'selected' : '' ?> data-search="<?= Str::h(strtolower(((string) ($l['label'] ?? '')) . ' ' . $code)) ?>">
               <?= Str::h((string) ($l['label'] ?? $code)) ?>（<?= Str::h($code) ?>）
             </option>
           <?php endforeach; ?>
         </select>
-        <div class="dict-meta">共 <?= count($langs) ?> 种语言可选（含子语言）；当前默认 <?= Str::h($curLocale) ?>。</div>
+        <div class="dict-meta">共 <?= count($langs) ?> 种语言可选（含子语言）；当前默认 <?= Str::h($curLocale) ?>。可在上方搜索框输入筛选。</div>
       </div>
       <div class="grid-2">
         <div class="field">
+          <label for="s-country-search">搜索国家</label>
+          <input type="search" id="s-country-search" class="dict-search" data-target="s-country" placeholder="输入国家名或代码筛选…" autocomplete="off">
           <label for="s-country">站点国家 / 地区</label>
-          <select id="s-country" name="site_country">
-            <option value="">未指定</option>
+          <select id="s-country" name="site_country" size="8">
+            <option value="" data-search="未指定 unspecified" <?= $curCountry === '' ? 'selected' : '' ?>>未指定</option>
             <?php foreach ($countries as $cc): $code = strtoupper((string) ($cc['code'] ?? '')); ?>
-              <option value="<?= Str::h($code) ?>" <?= $curCountry === $code ? 'selected' : '' ?>>
+              <option value="<?= Str::h($code) ?>" data-search="<?= Str::h(strtolower(((string) ($cc['label'] ?? '')) . ' ' . $code)) ?>" <?= $curCountry === $code ? 'selected' : '' ?>>
                 <?= Str::h((string) ($cc['label'] ?? $code)) ?>（<?= Str::h($code) ?>）
               </option>
             <?php endforeach; ?>
           </select>
-          <div class="dict-meta">共 <?= count($countries) ?> 个国家 / 地区。</div>
+          <div class="dict-meta">共 <?= count($countries) ?> 个国家 / 地区。可在上方搜索框输入筛选。</div>
         </div>
         <div class="field">
+          <label for="s-currency-search">搜索货币</label>
+          <input type="search" id="s-currency-search" class="dict-search" data-target="s-currency" placeholder="输入货币名 / 代码 / 符号筛选…" autocomplete="off">
           <label for="s-currency">站点货币</label>
-          <select id="s-currency" name="site_currency">
-            <option value="">未指定</option>
+          <select id="s-currency" name="site_currency" size="8">
+            <option value="" data-search="未指定 unspecified" <?= $curCurrency === '' ? 'selected' : '' ?>>未指定</option>
             <?php foreach ($currencies as $cu): $code = strtoupper((string) ($cu['code'] ?? '')); $sym = (string) ($cu['symbol'] ?? ''); ?>
-              <option value="<?= Str::h($code) ?>" <?= $curCurrency === $code ? 'selected' : '' ?>>
+              <option value="<?= Str::h($code) ?>" data-search="<?= Str::h(strtolower(((string) ($cu['label'] ?? '')) . ' ' . $code . ' ' . $sym)) ?>" <?= $curCurrency === $code ? 'selected' : '' ?>>
                 <?= Str::h($code) ?> · <?= Str::h((string) ($cu['label'] ?? $code)) ?><?= $sym !== '' ? ' ' . Str::h($sym) : '' ?>
               </option>
             <?php endforeach; ?>
           </select>
-          <div class="dict-meta">共 <?= count($currencies) ?> 种货币；用于广告转化金额的默认货币。</div>
+          <div class="dict-meta">共 <?= count($currencies) ?> 种货币；用于广告转化金额的默认货币。可在上方搜索框输入筛选。</div>
         </div>
       </div>
       <button class="btn btn-primary" type="submit">保存本地化</button>
     </form>
+    <script>
+      // 本地化字典搜索：语言/国家/货币列表较长，加搜索框筛选 <option>
+      (function () {
+        document.querySelectorAll('input.dict-search').forEach(function (input) {
+          var select = document.getElementById(input.dataset.target);
+          if (!select) return;
+          input.addEventListener('input', function () {
+            var q = input.value.trim().toLowerCase();
+            Array.prototype.slice.call(select.options).forEach(function (opt) {
+              if (opt.value === '') { opt.hidden = false; return; } // 「未指定」始终可见
+              var hay = (opt.getAttribute('data-search') || opt.textContent || '').toLowerCase();
+              opt.hidden = q !== '' && hay.indexOf(q) === -1;
+            });
+            select.size = q !== '' ? Math.min(20, 8) : 8;
+          });
+        });
+      })();
+    </script>
   </div>
 </section>
 
