@@ -401,6 +401,10 @@ if (!$isReserved) {
         if (preg_match('#^/rp/([A-Za-z0-9._-]{1,64})/?$#', $path, $m)) {
             ResponsePool::preview($site, $m[1]);
         }
+        // 站内搜索：/search?q=keyword（按 Host 定位站点后搜 FTS5 / 降级 LIKE）
+        if ($path === '/search') {
+            PublicSite::render($site, $path);
+        }
         // slug 路由显式入口：/go/{slug}
         if (preg_match('#^/go/([A-Za-z0-9._-]{1,64})/?$#', $path, $m)) {
             Routes::dispatch($site, $m[1]);

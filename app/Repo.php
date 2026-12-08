@@ -423,6 +423,7 @@ final class Entries
             'updated_at' => $now,
         ]);
         self::revision($id, 1, $judged, $status);
+        Search::syncEntry(self::get($siteId, $id));
         return self::get($siteId, $id);
     }
 
@@ -455,6 +456,7 @@ final class Entries
         }
         Db::update('entries', $set, 'id = :id', ['id' => $entryId]);
         self::revision($entryId, $rev, $judged, $e['status']);
+        Search::syncEntry(self::get($siteId, $entryId));
         return self::get($siteId, $entryId);
     }
 
@@ -492,7 +494,8 @@ final class Entries
             'updated_at' => Str::now(),
         ], 'id = :id', ['id' => $entryId]);
         self::revision($entryId, $rev, $data, 'published');
-        Audit::log('content.publish', $siteId, 'entry', $entryId, ['rev' => $rev]);
+        Audit::log('content.publish', $siteId, $entryId, ['rev' => $rev]);
+        Search::syncEntry(self::get($siteId, $entryId));
         return self::get($siteId, $entryId);
     }
 
@@ -507,6 +510,9 @@ final class Entries
     {
         Db::update('entries', ['status' => 'trashed', 'deleted_at' => Str::now()], 'id = :id AND site_id = :sid', ['id' => $entryId, 'sid' => $siteId]);
         Audit::log('content.trash', $siteId, 'entry', $entryId);
+        if (Search::ftsAvailable()) {
+            Db::q('DELETE FROM entries_fts WHERE id = ?', [$entryId]);
+        }
     }
 
     public static function get(string $siteId, string $entryId): array
@@ -529,22 +535,24 @@ final class Entries
         return $e;
     }
 
-    /** 后台列表：返回草稿态 */
+    /** 后台列表：返回草稿态；$q 非空时走 FTS5 全文搜索（降级 LIKE） */
     public static function adminList(string $siteId, array $collection, int $page = 1, int $per = 20, string $q = ''): array
     {
+        if (trim($q) !== '') {
+            // FTS 全站点搜索，返回匹配条目（不限 collection，因为是跨集合全文检索）
+            $fts = Search::entries($siteId, $q, $per * max(1, $page));
+            $total = count($fts);
+            $items = array_map([self::class, 'decorate'], array_slice($fts, 0, $per));
+            return ['total' => $total, 'page' => $page, 'per' => $per, 'items' => $items, 'search' => true];
+        }
         $where = 'site_id = ? AND collection_id = ? AND deleted_at IS NULL';
         $args = [$siteId, $collection['id']];
-        if ($q !== '') {
-            $where .= ' AND (slug LIKE ? OR data_json LIKE ? OR draft_json LIKE ?)';
-            $like = '%' . $q . '%';
-            array_push($args, $like, $like, $like);
-        }
         $total = (int) Db::val("SELECT COUNT(*) FROM entries WHERE {$where}", $args);
         $rows = Db::all(
             "SELECT * FROM entries WHERE {$where} ORDER BY updated_at DESC LIMIT ? OFFSET ?",
             array_merge($args, [$per, max(0, ($page - 1) * $per)])
         );
-        return ['total' => $total, 'page' => $page, 'per' => $per, 'items' => array_map([self::class, 'decorate'], $rows)];
+        return ['total' => $total, 'page' => $page, 'per' => $per, 'items' => array_map([self::class, 'decorate'], $rows), 'search' => false];
     }
 
     public static function publicList(string $siteId, array $collection, int $limit = 20, int $offset = 0): array
@@ -905,6 +913,165 @@ final class Settings
             'INSERT INTO settings(id, site_id, key, value_json, updated_at) VALUES(?,?,?,?,?)
              ON CONFLICT(site_id, key) DO UPDATE SET value_json = excluded.value_json, updated_at = excluded.updated_at',
             [Str::shortuuid(), $siteId, $key, json_encode($value, JSON_UNESCAPED_UNICODE), Str::now()]
+        );
+    }
+}
+
+/**
+ * 全文搜索（SQLite FTS5）。
+ * 条目 + 媒体资产关键词全文索引，支持相关性排序（bm25）与高亮摘要（snippet）。
+ * FTS5 虚表缺失时（旧实例未跑 22_fts5.sql / SQLite < 3.43）自动降级 LIKE。
+ */
+final class Search
+{
+    /** entries_fts 虚表是否存在（FTS5 可用） */
+    public static function ftsAvailable(): bool
+    {
+        static $cache = null;
+        if ($cache === null) {
+            try {
+                $cache = Db::one("SELECT 1 AS x FROM sqlite_master WHERE type='table' AND name='entries_fts'") !== null;
+            } catch (Throwable) {
+                $cache = false;
+            }
+        }
+        return $cache;
+    }
+
+    /** 把用户关键词转 FTS5 查询语法。
+     * - 含 CJK（中日韩）：整词加引号（unicode61 把连续 CJK 当一个 token，整词匹配；
+     *   子串/拆字 0 命中——unicode61 限制，中文分词需 jieba 另开变更）
+     * - ASCII 多词：分词 OR 连接（"a" OR "b"）
+     */
+    public static function fts5Query(string $q): string
+    {
+        $q = trim($q);
+        if ($q === '') return '';
+        $terms = preg_split('/[\s,，]+/', $q, -1, PREG_SPLIT_NO_EMPTY);
+        if ($terms === []) return '';
+        // 含 CJK → 整词查询
+        if (preg_match('/[\x{4e00}-\x{9fff}\x{3040}-\x{30ff}\x{ac00}-\x{d7af}]/u', $q)) {
+            return '"' . str_replace('"', '""', $q) . '"';
+        }
+        // ASCII 多词 → OR 分词
+        $clean = array_values(array_filter(array_map('trim', $terms)));
+        if ($clean === []) return '';
+        if (count($clean) === 1) {
+            return '"' . str_replace('"', '""', $clean[0]) . '"';
+        }
+        return implode(' OR ', array_map(static fn(string $t): string => '"' . str_replace('"', '""', $t) . '"', $clean));
+    }
+
+    /** 是否含 CJK 字符（中日韩） */
+    private static function hasCjk(string $s): bool
+    {
+        return preg_match('/[\x{4e00}-\x{9fff}\x{3040}-\x{30ff}\x{ac00}-\x{d7af}]/u', $s) === 1;
+    }
+
+    /** portableText JSON → 纯文本（递归提取所有 text 字段，含 children/nested 嵌套，拼接） */
+    public static function plainText(string $portableTextJson): string
+    {
+        $data = json_decode($portableTextJson, true);
+        if (!is_array($data)) return '';
+        $out = [];
+        $walk = static function ($node) use (&$walk, &$out): void {
+            if (is_string($node)) { $out[] = $node; return; }
+            if (!is_array($node)) return;
+            foreach ($node as $k => $v) {
+                if ($k === 'text' && is_string($v)) { $out[] = $v; continue; }
+                if (is_array($v)) $walk($v);
+            }
+        };
+        $walk($data);
+        return implode(' ', $out);
+    }
+
+    /** 同步单条目 FTS 索引行（create/update/publish/trash 后调） */
+    public static function syncEntry(array $entry): void
+    {
+        if (!self::ftsAvailable()) return;
+        $id = (string) ($entry['id'] ?? '');
+        if ($id === '') return;
+        $dataJson = (string) ($entry['data_json'] ?? '');
+        $text = self::plainText($dataJson);
+        $slug = (string) ($entry['slug'] ?? '');
+        Db::q('DELETE FROM entries_fts WHERE id = ?', [$id]);
+        Db::q('INSERT INTO entries_fts(rowid, content, slug, id) VALUES(?,?,?,?)',
+            [(int) (Db::val('SELECT rowid FROM entries WHERE id = ?', [$id]) ?? 0), $text, $slug, $id]);
+    }
+
+    /** 搜条目：FTS5 MATCH + bm25 评分 + 摘要；CJK 子串/FTS 缺失降级 LIKE */
+    public static function entries(string $siteId, string $q, int $limit = 50): array
+    {
+        $q = trim($q);
+        if ($q === '') return [];
+        // CJK 关键词走 LIKE（unicode61 整词匹配，子串 0 命中）；ASCII 走 FTS5
+        $useFts = self::ftsAvailable() && !self::hasCjk($q);
+        if ($useFts) {
+            $match = self::fts5Query($q);
+            if ($match !== '') {
+                try {
+                    $rows = Db::all(
+                        "SELECT e.id, e.slug, e.data_json, e.status, e.collection_id,
+                                e.data_json AS snip,
+                                bm25(entries_fts) AS score
+                         FROM entries_fts
+                         JOIN entries e ON e.id = entries_fts.id
+                         WHERE entries_fts MATCH ? AND e.site_id = ? AND e.deleted_at IS NULL
+                         ORDER BY score LIMIT ?",
+                        [$match, $siteId, $limit]
+                    );
+                    if ($rows !== []) return $rows;
+                    // FTS 0 命中 → LIKE 兜底（FTS 漏索引 / 子串场景）
+                } catch (Throwable) {
+                    // FTS 查询失败 → 降级 LIKE
+                }
+            }
+        }
+        // 降级 LIKE
+        $like = '%' . $q . '%';
+        return Db::all(
+            'SELECT id, slug, data_json, status, collection_id, NULL AS snip, 0 AS score
+             FROM entries
+             WHERE site_id = ? AND deleted_at IS NULL AND (slug LIKE ? OR data_json LIKE ? OR draft_json LIKE ?)
+             LIMIT ?',
+            [$siteId, $like, $like, $like, $limit]
+        );
+    }
+
+    /** 搜媒体资产：FTS5 MATCH；CJK 子串/FTS 缺失降级 LIKE */
+    public static function media(string $siteId, string $q, int $limit = 50): array
+    {
+        $q = trim($q);
+        if ($q === '') return [];
+        $useFts = self::ftsAvailable() && !self::hasCjk($q);
+        if ($useFts) {
+            $match = self::fts5Query($q);
+            if ($match !== '') {
+                try {
+                    $rows = Db::all(
+                        "SELECT m.id, m.ref, m.name, m.mime,
+                                m.name AS snip,
+                                bm25(media_fts) AS score
+                         FROM media_fts
+                         JOIN media_assets m ON m.id = media_fts.id
+                         WHERE media_fts MATCH ? AND m.site_id = ? AND m.deleted_at IS NULL
+                         ORDER BY score LIMIT ?",
+                        [$match, $siteId, $limit]
+                    );
+                    if ($rows !== []) return $rows;
+                } catch (Throwable) {
+                    // FTS 查询失败 → 降级 LIKE
+                }
+            }
+        }
+        $like = '%' . $q . '%';
+        return Db::all(
+            'SELECT id, ref, name, mime, NULL AS snip, 0 AS score
+             FROM media_assets
+             WHERE site_id = ? AND deleted_at IS NULL AND (name LIKE ? OR ref LIKE ?)
+             LIMIT ?',
+            [$siteId, $like, $like, $limit]
         );
     }
 }
