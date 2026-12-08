@@ -7,13 +7,15 @@
  *   device / os / os_version / browser / language
  *   country / region / city
  *   referrer_host / utm_source / utm_medium / utm_campaign / query.*
+ *   traffic_type / source_platform / source_detail / click_id
  *   time / day_of_week / bucket / is_new_visitor / entry_tag
  *
  * 不提供：user_agent_raw、is_reviewer、is_auditor 之类的东西。
  *
- * 关于 is_bot：采集结果里仍带 is_bot（后台看板显示用），但它**不在 FIELDS 里**，
- * 因此不能写进条件表达式、不能参与响应/分身分流。机器判定只服务统计与排查，
- * 详见 app/Bot.php 顶部的用途边界说明。
+ * 关于机器/爬虫观测：采集结果还带 is_bot / bot_kind / bot_platform / bot_score /
+ * bot_verified / is_machine / crawl_kind / official_crawler，仅供统计、看板与排查使用；
+ * 它们**都不在 FIELDS 里**，因此不能写进条件表达式、不能参与响应/分身分流。
+ * 判定与边界详见 app/Bot.php 顶部说明。
  */
 declare(strict_types=1);
 
@@ -30,6 +32,7 @@ final class Context
         'device', 'os', 'os_version', 'browser', 'language',
         'country', 'region', 'city',
         'referrer_host', 'utm_source', 'utm_medium', 'utm_campaign',
+        'traffic_type', 'source_platform', 'source_detail', 'click_id',
         'time', 'day_of_week', 'bucket', 'is_new_visitor', 'entry_tag',
     ];
 
@@ -43,6 +46,23 @@ final class Context
         $geo = Geo::locate();
         $tz = (string) ($site['timezone'] ?? '') ?: (string) (Env::get('DEFAULT_TZ') ?? 'UTC');
 
+        // 流量区分：只做「识别/归类」，用于条件分流；不做身份伪装、不影响任何人看到的是一致内容。
+        $utmSource = self::q('utm_source');
+        $utmMedium = self::q('utm_medium');
+        $utmCampaign = self::q('utm_campaign');
+        $referrerHost = self::referrerHost();
+        $clickIds = self::extractClickIds($_GET);
+        $sourcePlatform = self::detectSourcePlatform($utmSource, $referrerHost, $clickIds);
+        $trafficType = self::classifyTrafficType($utmMedium, $referrerHost, $clickIds);
+        $sourceDetail = self::buildSourceDetail($sourcePlatform, $trafficType, $utmMedium);
+
+        // 机器/爬虫判定：只作为「观测字段」随上下文输出，供统计、排查、看板使用。
+        // 注意：这些字段刻意不进 FIELDS，因此不能写进条件、不能参与响应/分身分流。
+        $bot = self::bot();
+        $botKind = (string) ($bot['kind'] ?? 'human');
+        $botPlatform = (string) ($bot['platform'] ?? '');
+        $crawlKind = self::crawlKindOf($botKind, $botPlatform);
+
         return self::$cache = [
             'device' => self::device($ua),
             'os' => self::os($ua),
@@ -52,16 +72,30 @@ final class Context
             'country' => (string) ($geo['country'] ?? ''),
             'region' => (string) ($geo['region'] ?? ''),
             'city' => (string) ($geo['city'] ?? ''),
-            'referrer_host' => self::referrerHost(),
-            'utm_source' => self::q('utm_source'),
-            'utm_medium' => self::q('utm_medium'),
-            'utm_campaign' => self::q('utm_campaign'),
+            'referrer_host' => $referrerHost,
+            'utm_source' => $utmSource,
+            'utm_medium' => $utmMedium,
+            'utm_campaign' => $utmCampaign,
+            'traffic_type' => $trafficType,
+            'source_platform' => $sourcePlatform,
+            'source_detail' => $sourceDetail,
+            'click_id' => implode(',', array_keys($clickIds)),
             'time' => self::localTime($tz),
             'day_of_week' => (int) date('N'),
             'bucket' => self::bucket(),
             'is_new_visitor' => self::isNewVisitor(),
             'entry_tag' => null,
-            'is_bot' => self::botClass($ua),
+            // ---- 观测字段（只读，不进 FIELDS）----
+            'is_bot' => $botKind === 'human'
+                ? 'human'
+                : (in_array($botKind, ['search_bot', 'verified_bot'], true) ? 'search_bot' : 'other_bot'),
+            'bot_kind' => $botKind,
+            'bot_platform' => $botPlatform,
+            'bot_score' => (int) ($bot['score'] ?? 0),
+            'bot_verified' => (bool) ($bot['verified'] ?? false),
+            'is_machine' => $botKind !== 'human',
+            'crawl_kind' => $crawlKind,
+            'official_crawler' => $crawlKind !== 'human' && $botPlatform !== '',
             'query' => $_GET,
         ];
     }
@@ -178,15 +212,32 @@ final class Context
         return in_array($r['kind'], ['search_bot', 'verified_bot'], true) ? 'search_bot' : 'other_bot';
     }
 
-    /** 完整判定结果（后台/统计/排查用），不进条件字段 */
+    /** 完整判定结果（后台/统计/排查用），不进条件字段。Bot 内部已按 UA/IP 记忆，无需在此再缓存。 */
     public static function bot(): array
     {
-        static $memo = null;
-        if ($memo !== null) {
-            return $memo;
-        }
         $rdns = (string) (Env::get('BOT_RDNS') ?? '1') !== '0';
-        return $memo = Bot::detect((string) ($_SERVER['HTTP_USER_AGENT'] ?? ''), $_SERVER, null, $rdns);
+        return Bot::detect((string) ($_SERVER['HTTP_USER_AGENT'] ?? ''), $_SERVER, null, $rdns);
+    }
+
+    /**
+     * 观测口径：把 Bot 判定归并成统计用的粗分类（只读，不参与分流）。
+     *   human   真人
+     *   search  搜索引擎 / 官方抓取（含验证通过）
+     *   preview 链接预览抓取（社交 / IM）
+     *   other   其它机器流量（声明爬虫未验证、疑似伪装）
+     */
+    private static function crawlKindOf(string $botKind, string $botPlatform = ''): string
+    {
+        if ($botKind === 'human') {
+            return 'human';
+        }
+        if (in_array($botKind, ['search_bot', 'verified_bot'], true)) {
+            return 'search';
+        }
+        if ($botKind === 'preview_bot') {
+            return 'preview';
+        }
+        return 'other';
     }
 
     /** A/B 桶：cookie 优先，没有就按随机生成（Lax，一年） */
@@ -228,5 +279,183 @@ final class Context
     {
         $v = $_GET[$key] ?? '';
         return is_string($v) ? substr(trim($v), 0, 100) : '';
+    }
+
+    // ------------------------------------------------------------ 流量区分
+
+    /**
+     * 广告平台点击标识：查询参数里带这些键，说明是付费广告点击（各平台约定俗成）。
+     * @return array<string,string> 键 => 值（已截断）
+     */
+    private static function extractClickIds(array $query): array
+    {
+        $keys = [
+            'fbclid', 'fbclid_android', 'gclid', 'gclid_android', 'dclid', 'wbraid', 'gbraid',
+            'ttclid', 'ttclid_android', 'msclkid', 'twclid', 'yclid', 'li_fat_id', 'ttd',
+            'pin_id', 'epik', 'srsltid',
+        ];
+        $out = [];
+        foreach ($keys as $k) {
+            $v = $query[$k] ?? '';
+            if (is_string($v) && trim($v) !== '') {
+                $out[$k] = substr(trim($v), 0, 128);
+            }
+        }
+        return $out;
+    }
+
+    /**
+     * 流源平台：utm_source 优先，其次 referrer 域名，最后靠 click_id 兜底。
+     */
+    private static function detectSourcePlatform(string $utmSource, string $referrerHost, array $clickIds): string
+    {
+        $s = strtolower(trim($utmSource));
+        if ($s !== '') {
+            $aliases = [
+                'facebook' => 'facebook', 'fb' => 'facebook', 'meta' => 'facebook',
+                'instagram' => 'instagram', 'ig' => 'instagram',
+                'google' => 'google', 'adwords' => 'google', 'googleads' => 'google', 'adword' => 'google',
+                'youtube' => 'youtube', 'yt' => 'youtube',
+                'tiktok' => 'tiktok', 'tt' => 'tiktok',
+                'baidu' => 'baidu', 'bd' => 'baidu',
+                'bing' => 'bing', 'msn' => 'bing',
+                'twitter' => 'twitter', 'x' => 'twitter',
+                'linkedin' => 'linkedin', 'li' => 'linkedin',
+                'pinterest' => 'pinterest', 'pin' => 'pinterest',
+                'snapchat' => 'snapchat', 'snap' => 'snapchat',
+                'telegram' => 'telegram', 'whatsapp' => 'whatsapp',
+                'email' => 'email', 'newsletter' => 'email', 'mail' => 'email', 'edm' => 'email',
+                'direct' => 'direct', 'none' => 'direct',
+            ];
+            foreach ($aliases as $k => $platform) {
+                if ($s === $k) {
+                    return $platform;
+                }
+                // 短别名（fb/ig/tt/x…）只认前缀，避免 orig / next 之类被误吃
+                if (strlen($k) >= 3 && (str_starts_with($s, $k . '_') || str_starts_with($s, $k . '-'))) {
+                    return $platform;
+                }
+                if (strlen($k) >= 4 && str_contains($s, $k)) {
+                    return $platform;
+                }
+            }
+            return substr(preg_replace('/[^a-z0-9_.-]/', '', $s) ?? $s, 0, 40);
+        }
+
+        $ref = strtolower($referrerHost);
+        if ($ref !== '') {
+            // 搜索引擎域名变体多，用子串匹配（google.com / google.co.uk / www.google.*）
+            $searchMap = [
+                'google.' => 'google', 'bing.com' => 'bing', 'baidu.com' => 'baidu',
+                'yandex.' => 'yandex', 'yahoo.' => 'yahoo', 'duckduckgo.com' => 'duckduckgo',
+                'sogou.com' => 'sogou', 'so.com' => '360', 'naver.com' => 'naver',
+                'ecosia.org' => 'ecosia', 'brave.com' => 'brave',
+            ];
+            foreach ($searchMap as $needle => $platform) {
+                if (str_contains($ref, $needle)) {
+                    return $platform;
+                }
+            }
+            $domains = [
+                'facebook.com' => 'facebook', 'fb.com' => 'facebook',
+                'instagram.com' => 'instagram',
+                'youtube.com' => 'youtube', 'youtu.be' => 'youtube',
+                'tiktok.com' => 'tiktok',
+                'twitter.com' => 'twitter', 'x.com' => 'twitter', 't.co' => 'twitter',
+                'linkedin.com' => 'linkedin', 'lnkd.in' => 'linkedin',
+                'pinterest.com' => 'pinterest', 'pin.it' => 'pinterest',
+                'snapchat.com' => 'snapchat',
+            ];
+            foreach ($domains as $domain => $platform) {
+                if ($ref === $domain || str_ends_with($ref, '.' . $domain)) {
+                    return $platform;
+                }
+            }
+        }
+
+        foreach ($clickIds as $k => $v) {
+            $byClick = [
+                'fbclid' => 'facebook', 'fbclid_android' => 'facebook',
+                'gclid' => 'google', 'gclid_android' => 'google', 'dclid' => 'google', 'wbraid' => 'google', 'gbraid' => 'google', 'srsltid' => 'google',
+                'ttclid' => 'tiktok', 'ttclid_android' => 'tiktok',
+                'msclkid' => 'bing', 'twclid' => 'twitter',
+                'yclid' => 'yandex', 'li_fat_id' => 'linkedin', 'pin_id' => 'pinterest',
+            ];
+            if (isset($byClick[$k])) {
+                return $byClick[$k];
+            }
+        }
+
+        return '';
+    }
+
+    /**
+     * 区分「付费 / 自然」以及自然流量的细分（引荐、社交、邮件、直接）。
+     *
+     * 判定顺序：utm_medium 明确值 > 广告点击标识（= 付费） > 社交/引荐来源 > 直接访问。
+     * 只做归类，用于「同一份内容的不同展示策略」，不用于给不同身份看不同内容。
+     */
+    private static function classifyTrafficType(string $utmMedium, string $referrerHost, array $clickIds): string
+    {
+        $m = strtolower(trim($utmMedium));
+
+        $paid = ['cpc', 'cpm', 'cpp', 'cpa', 'cpi', 'cpv', 'cpl', 'cps', 'ppc', 'paid', 'paid_search', 'paid_social', 'display', 'banner', 'retargeting', 'remarketing', 'shopping', 'video', 'ads', 'ad'];
+        $organic = ['organic', 'seo', 'search', 'earned', 'social_organic', 'organic_search', 'organic_social'];
+        $email = ['email', 'newsletter', 'mail', 'edm'];
+        $social = ['social', 'social_media', 'sm'];
+
+        if (in_array($m, $paid, true)) {
+            return 'paid';
+        }
+        if (in_array($m, $organic, true)) {
+            return 'organic';
+        }
+        if (in_array($m, $email, true)) {
+            return 'email';
+        }
+        if (in_array($m, $social, true)) {
+            return 'social';
+        }
+
+        // 没有 UTM：广告点击标识存在即按付费处理
+        if ($clickIds !== []) {
+            return 'paid';
+        }
+
+        // 有来源但无 UTM：搜索引擎来源算自然搜索，社交平台算社交，其它算引荐
+        if ($referrerHost !== '') {
+            $ref = strtolower($referrerHost);
+            $searchDomains = ['google.', 'bing.com', 'baidu.com', 'yandex.', 'yahoo.', 'duckduckgo.com', 'sogou.com', 'so.com', 'naver.com', 'ecosia.org', 'brave.com', 'ask.com'];
+            foreach ($searchDomains as $d) {
+                if (str_contains($ref, $d)) {
+                    return 'organic';
+                }
+            }
+            $socialDomains = ['facebook.com', 'fb.com', 'instagram.com', 'tiktok.com', 'twitter.com', 'x.com', 't.co', 'linkedin.com', 'lnkd.in', 'pinterest.com', 'pin.it', 'youtube.com', 'youtu.be', 'snapchat.com'];
+            foreach ($socialDomains as $d) {
+                if ($ref === $d || str_ends_with($ref, '.' . $d)) {
+                    return 'social';
+                }
+            }
+            return 'referral';
+        }
+
+        return 'direct';
+    }
+
+    /**
+     * 组合口径：platform + 流量类型。付费时尽量带上 medium 细分（facebook_cpc / google_cpm）。
+     */
+    private static function buildSourceDetail(string $platform, string $trafficType, string $utmMedium): string
+    {
+        if ($platform === '' || $platform === $trafficType) {
+            return $trafficType;
+        }
+        if ($trafficType === 'paid') {
+            $m = strtolower(trim($utmMedium));
+            $m = (string) (preg_replace('/[^a-z0-9]/', '', $m) ?? '');
+            return $m !== '' ? $platform . '_' . $m : $platform . '_paid';
+        }
+        return $platform . '_' . $trafficType;
     }
 }

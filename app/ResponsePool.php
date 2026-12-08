@@ -1133,6 +1133,71 @@ final class ResponsePool
     }
 
     /**
+     * 官方 / 审核相关抓取观察：把各平台抓取方的来访次数与最近时间单列出来。
+     *
+     * 只做观测：数据来自响应流水里的 bot_kind / bot_platform（Bot 判定），
+     * 不参与任何内容分发。审核页与用户页必须一致，这里只帮你「知道谁来过」。
+     *
+     * @return array{days:int,total:int,human:int,machine:int,human_ratio:float,official:array<string,array{label:string,count:int,last:string}>,review_relevant:array<string,array{label:string,count:int,last:string}>,note:string}
+     */
+    public static function crawlerWatch(string $siteId, int $days = 7): array
+    {
+        $s = self::botStats($siteId, $days);
+        $labels = [
+            'google' => 'Google（含 Googlebot / AdsBot / 审核抓取）',
+            'bing' => 'Bing',
+            'yandex' => 'Yandex',
+            'baidu' => '百度',
+            'duckduckgo' => 'DuckDuckGo',
+            'apple' => 'Apple',
+            'bytedance' => '字节 / ByteDance',
+            'cn_search' => '国内搜索（搜狗 / 360 / 神马）',
+            'meta' => 'Meta（外部链接预览 / 审核抓取）',
+            'twitter' => 'Twitter / X',
+            'linkedin' => 'LinkedIn',
+            'slack' => 'Slack',
+            'telegram' => 'Telegram',
+            'whatsapp' => 'WhatsApp',
+            'discord' => 'Discord',
+            'pinterest' => 'Pinterest',
+            'openai' => 'OpenAI',
+            'anthropic' => 'Anthropic',
+            'seo_tool' => 'SEO 工具',
+            'amazon' => 'Amazon',
+            'monitor' => '可用性监控',
+        ];
+        $official = [];
+        foreach (($s['platforms'] ?? []) as $pf => $info) {
+            $pf = (string) $pf;
+            if ($pf === '') {
+                continue;
+            }
+            $official[$pf] = [
+                'label' => $labels[$pf] ?? $pf,
+                'count' => (int) ($info['count'] ?? 0),
+                'last' => (string) ($info['last'] ?? ''),
+            ];
+        }
+        // 与广告审核最相关：Google（AdsBot-Google / InspectionTool）与 Meta（meta-externalagent）
+        $reviewRelevant = [];
+        foreach (['google', 'meta'] as $pf) {
+            if (isset($official[$pf])) {
+                $reviewRelevant[$pf] = $official[$pf];
+            }
+        }
+        return [
+            'days' => (int) ($s['days'] ?? $days),
+            'total' => (int) ($s['total'] ?? 0),
+            'human' => (int) ($s['human'] ?? 0),
+            'machine' => (int) ($s['machine'] ?? 0),
+            'human_ratio' => (float) ($s['human_ratio'] ?? 0),
+            'official' => $official,
+            'review_relevant' => $reviewRelevant,
+            'note' => '仅统计观测，不参与内容分流；审核方看到的内容与用户一致。',
+        ];
+    }
+
+    /**
      * 风险构成：最近 N 天的分档分布、平均分、高分是从哪些信号加上去的。
      *
      * 只服务两件事：统计剔除、流量排查。风险分不参与内容选择。
@@ -1274,12 +1339,34 @@ final class ResponsePool
         if ($items === []) {
             $warnings[] = '该响应槽还没有任何条目';
         }
+        $compared = 0;
+        $divergent = 0;
+        foreach ($items as $it) {
+            if ($it['similarity'] === null) {
+                continue;
+            }
+            $compared++;
+            if ((float) $it['similarity'] < 0.35) {
+                $divergent++;
+            }
+        }
+        $consistent = $compared > 0 && $divergent === 0;
+        $summary = $compared === 0
+            ? '暂无可对比的文案（缺兜底或内容为空）'
+            : ($consistent
+                ? '一致性良好：' . $compared . ' 条与兜底版本相似度均 ≥ 0.35'
+                : '有 ' . $divergent . ' 条与兜底版本差异较大，建议人工核对');
+
         return [
             'slot' => (string) $slot['ref'],
             'total' => count($items),
             'groups' => $groups,
             'items' => $items,
             'warnings' => $warnings,
+            'consistent' => $consistent,
+            'compared' => $compared,
+            'divergent' => $divergent,
+            'summary' => $summary,
         ];
     }
 

@@ -1,6 +1,6 @@
 <?php
 /** @var array $site */ /** @var array $summary */ /** @var array $daily */
-/** @var array $topPaths */ /** @var array $refs */ /** @var array $devices */ /** @var int $days */
+/** @var array $topPaths */ /** @var array $refs */ /** @var array $devices */ /** @var array $crawler */ /** @var int $days */
 $maxPv = 1;
 foreach ($daily as $d) {
     $maxPv = max($maxPv, (int) $d['pv']);
@@ -25,6 +25,55 @@ foreach ($daily as $d) {
   <div class="stat"><div class="k">访客 UV</div><div class="v"><?= (int) $summary['uv'] ?></div><div class="d">按日去重近似值</div></div>
   <div class="stat"><div class="k">人均浏览</div><div class="v"><?= $summary['uv'] > 0 ? round($summary['pv'] / $summary['uv'], 1) : '0' ?></div><div class="d">PV / UV</div></div>
   <div class="stat"><div class="k">独立来源</div><div class="v"><?= count($refs) ?></div><div class="d">含直接访问</div></div>
+</div>
+
+<div class="card" style="margin-bottom:var(--s4)">
+  <div class="card-head">
+    <h2>平台抓取观察（近 <?= (int) ($crawler['days'] ?? $days) ?> 天）</h2>
+    <span class="muted" style="font-size:12.5px">只统计谁来过，不参与内容分流</span>
+  </div>
+  <div class="card-pad">
+    <?php if (empty($crawler['machine'])): ?>
+      <div class="muted" style="font-size:12.5px">这段时间没有抓取记录。跑起量后，Google / Meta 等平台的抓取会在这里出数（数据来自访问事件流水）。</div>
+    <?php else: ?>
+      <div style="display:flex;gap:var(--s5);flex-wrap:wrap;margin-bottom:var(--s3)">
+        <div><div class="muted" style="font-size:12px">机器访问</div><div style="font-size:20px;font-weight:600"><?= (int) ($crawler['machine'] ?? 0) ?></div></div>
+        <div><div class="muted" style="font-size:12px">真人访问</div><div style="font-size:20px;font-weight:600"><?= (int) ($crawler['human'] ?? 0) ?></div></div>
+        <div><div class="muted" style="font-size:12px">真人占比</div><div style="font-size:20px;font-weight:600"><?= round(((float) ($crawler['human_ratio'] ?? 0)) * 100, 1) ?>%</div></div>
+      </div>
+      <?php if (!empty($crawler['review_relevant'])): ?>
+        <div class="muted" style="font-size:12px;margin-bottom:6px">与广告审核最相关（可能包含平台审核抓取）</div>
+        <table style="margin-bottom:var(--s3)">
+          <thead><tr><th>平台</th><th style="width:90px">次数</th><th style="width:170px">最近一次</th></tr></thead>
+          <tbody>
+          <?php foreach ($crawler['review_relevant'] as $pf => $info): ?>
+            <tr>
+              <td><?= Str::h((string) ($info['label'] ?? $pf)) ?></td>
+              <td><?= (int) ($info['count'] ?? 0) ?></td>
+              <td class="muted"><?= Str::h((string) (($info['last'] ?? '') !== '' ? Views::time((string) $info['last']) : '-')) ?></td>
+            </tr>
+          <?php endforeach; ?>
+          </tbody>
+        </table>
+      <?php endif; ?>
+      <?php if (!empty($crawler['official'])): ?>
+        <div class="muted" style="font-size:12px;margin-bottom:6px">全部平台抓取</div>
+        <table>
+          <thead><tr><th>平台</th><th style="width:90px">次数</th><th style="width:170px">最近一次</th></tr></thead>
+          <tbody>
+          <?php foreach ($crawler['official'] as $pf => $info): ?>
+            <tr>
+              <td><?= Str::h((string) ($info['label'] ?? $pf)) ?></td>
+              <td><?= (int) ($info['count'] ?? 0) ?></td>
+              <td class="muted"><?= Str::h((string) (($info['last'] ?? '') !== '' ? Views::time((string) $info['last']) : '-')) ?></td>
+            </tr>
+          <?php endforeach; ?>
+          </tbody>
+        </table>
+      <?php endif; ?>
+    <?php endif; ?>
+    <div class="muted" style="font-size:12px;margin-top:var(--s3)"><?= Str::h((string) ($crawler['note'] ?? '')) ?></div>
+  </div>
 </div>
 
 <div class="card" style="margin-bottom:var(--s4)">

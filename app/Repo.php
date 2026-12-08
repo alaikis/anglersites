@@ -711,21 +711,179 @@ final class Domains
         Audit::log('domain.remove', $siteId, 'domain', $domainId);
     }
 
-    /** 未接 Cloudflare API 时的自主探测：DNS 是否已指向本站 */
+    /**
+     * 自主巡检（不依赖 Cloudflare API）：DNS 解析 + HTTPS 连通 + 证书到期。
+     * 只做「可用性 / 到期」观测与告警，不参与任何规避平台拦截的决策。
+     */
     public static function verify(string $siteId, string $domainId): array
     {
         $d = Db::one('SELECT * FROM domains WHERE id = ? AND site_id = ?', [$domainId, $siteId]);
         if (!$d) {
             throw new HttpError('域名不存在', 404, 'DOMAIN_NOT_FOUND');
         }
-        $records = @dns_get_record($d['hostname'], DNS_A | DNS_CNAME | DNS_AAAA);
-        $found = is_array($records) && count($records) > 0;
-        $resolve = $found ? array_values(array_filter(array_map(
-            fn($r) => $r['ip'] ?? $r['target'] ?? $r['ipv6'] ?? null,
-            $records
-        ))) : [];
-        Db::q('UPDATE domains SET cf_status = ? WHERE id = ?', [$found ? 'active' : 'pending', $domainId]);
-        return ['hostname' => $d['hostname'], 'resolved' => $found, 'records' => array_slice($resolve, 0, 5), 'status' => $found ? 'active' : 'pending'];
+        $host = (string) $d['hostname'];
+
+        $dns = self::probeDns($host);
+        $http = $dns['ok'] ? self::probeHttp($host) : 0;
+        $tls = $dns['ok'] ? self::probeTls($host) : ['ok' => false, 'expires' => 0, 'error' => 'dns_not_ready'];
+        $health = self::assess((bool) $dns['ok'], (int) $http, (int) ($tls['expires'] ?? 0));
+        $now = Str::now();
+
+        Db::q(
+            'UPDATE domains SET dns_status = ?, cf_status = ?, ssl_status = ?, last_http_status = ?, ssl_expires_at = ?, last_checked_at = ?, updated_at = ? WHERE id = ? AND site_id = ?',
+            [
+                $dns['ok'] ? 'ok' : 'pending',
+                $dns['ok'] ? 'active' : 'pending',
+                $health['ssl_status'],
+                (int) $http,
+                $health['ssl_expires_at'],
+                $now,
+                $now,
+                $domainId,
+                $siteId,
+            ]
+        );
+
+        return [
+            'hostname' => $host,
+            'resolved' => (bool) $dns['ok'],
+            'records' => array_slice($dns['records'], 0, 5),
+            'dns_status' => $dns['ok'] ? 'ok' : 'pending',
+            'http_status' => (int) $http,
+            'ssl_status' => $health['ssl_status'],
+            'ssl_expires_at' => $health['ssl_expires_at'],
+            'message' => $health['message'],
+            'checked_at' => $now,
+        ];
+    }
+
+    /** DNS 解析：A / AAAA / CNAME 任一命中即可 */
+    private static function probeDns(string $host): array
+    {
+        $records = @dns_get_record($host, DNS_A | DNS_CNAME | DNS_AAAA);
+        if (!is_array($records) || $records === []) {
+            return ['ok' => false, 'records' => []];
+        }
+        $points = [];
+        foreach ($records as $r) {
+            $v = $r['ip'] ?? ($r['ipv6'] ?? ($r['target'] ?? null));
+            if (is_string($v) && $v !== '') {
+                $points[] = $v;
+            }
+        }
+        return ['ok' => $points !== [], 'records' => $points];
+    }
+
+    /** HTTPS 连通：HEAD 优先，失败再 GET（只取 1 字节）；始终短超时，失败返回 0 */
+    private static function probeHttp(string $host): int
+    {
+        foreach (['HEAD', 'GET'] as $method) {
+            $opts = [
+                'method' => $method,
+                'timeout' => 5,
+                'ignore_errors' => true,
+                'follow_location' => 0,
+                'max_redirects' => 0,
+                'user_agent' => 'angler-domain-health/1.0',
+            ];
+            if ($method === 'GET') {
+                $opts['header'] = "Range: bytes=0-0\r\n";
+            }
+            $ctx = stream_context_create(['http' => $opts]);
+            @file_get_contents('https://' . $host . '/', false, $ctx);
+            $code = self::statusFromHeaders($http_response_header ?? []);
+            if ($code > 0) {
+                return $code;
+            }
+        }
+        return 0;
+    }
+
+    /** TLS：抓对端证书并读到到期时间；失败返回 ok=false */
+    private static function probeTls(string $host): array
+    {
+        if (!function_exists('openssl_x509_parse')) {
+            return ['ok' => false, 'expires' => 0, 'error' => 'openssl_unavailable'];
+        }
+        $ctx = stream_context_create(['ssl' => [
+            'capture_peer_cert' => true,
+            'verify_peer' => true,
+            'verify_peer_name' => true,
+            'peer_name' => $host,
+            'SNI_enabled' => true,
+            'timeout' => 5,
+        ]]);
+        $errno = 0;
+        $errstr = '';
+        $fp = @stream_socket_client('ssl://' . $host . ':443', $errno, $errstr, 5, STREAM_CLIENT_CONNECT, $ctx);
+        if (!is_resource($fp)) {
+            return ['ok' => false, 'expires' => 0, 'error' => $errstr !== '' ? $errstr : 'tls_connect_failed'];
+        }
+        $params = stream_context_get_params($fp);
+        @fclose($fp);
+        $cert = $params['options']['ssl']['peer_certificate'] ?? null;
+        if (!$cert) {
+            return ['ok' => false, 'expires' => 0, 'error' => 'no_peer_cert'];
+        }
+        $info = @openssl_x509_parse($cert);
+        $exp = is_array($info) && isset($info['validTo_time_t']) ? (int) $info['validTo_time_t'] : 0;
+        return ['ok' => $exp > 0, 'expires' => $exp, 'error' => $exp > 0 ? '' : 'cert_parse_failed'];
+    }
+
+    /**
+     * 纯结算：把探测结果折算成状态与给人看的一句话。抽出来便于离线单测。
+     * @return array{dns_status:string,ssl_status:string,ssl_expires_at:?string,message:string}
+     */
+    public static function assess(bool $dnsOk, int $httpCode, int $certExpTs, ?int $now = null): array
+    {
+        $now = $now ?? time();
+        $sslStatus = 'pending';
+        $expDate = null;
+
+        if ($dnsOk) {
+            if ($certExpTs <= 0) {
+                $sslStatus = 'fail';
+            } else {
+                $expDate = gmdate('Y-m-d', $certExpTs);
+                $daysLeft = (int) floor(($certExpTs - $now) / 86400);
+                if ($certExpTs <= $now) {
+                    $sslStatus = 'fail';
+                } elseif ($daysLeft <= 14) {
+                    $sslStatus = 'expiring';
+                } else {
+                    $sslStatus = 'active';
+                }
+            }
+        }
+
+        if (!$dnsOk) {
+            $message = 'DNS 还没解析到本站，先按提示配置记录再检测';
+        } elseif ($httpCode >= 200 && $httpCode < 400) {
+            $message = 'HTTPS 返回 ' . $httpCode;
+            $message .= $expDate !== null ? '，证书有效期至 ' . $expDate : '，但没取到证书到期时间';
+        } elseif ($httpCode > 0) {
+            $message = 'HTTPS 返回 ' . $httpCode . '，请检查站点是否正常响应';
+        } else {
+            $message = 'DNS 正常，但 HTTPS 连接失败或超时，检查证书 / 端口 / 防火墙';
+        }
+
+        return [
+            'dns_status' => $dnsOk ? 'ok' : 'pending',
+            'ssl_status' => $sslStatus,
+            'ssl_expires_at' => $expDate,
+            'message' => $message,
+        ];
+    }
+
+    /** 从响应头里取状态码（file_get_contents 的 $http_response_header） */
+    private static function statusFromHeaders(array $headers): int
+    {
+        foreach ($headers as $h) {
+            if (preg_match('#^HTTP/\S+\s+(\d{3})#', (string) $h, $m)) {
+                return (int) $m[1];
+            }
+        }
+        return 0;
     }
 }
 

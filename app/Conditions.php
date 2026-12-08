@@ -38,6 +38,7 @@ final class Conditions
      */
     public const MACHINE_FIELDS = [
         'is_bot', 'bot_kind', 'bot_score', 'bot_reason', 'bot_platform',
+        'bot_verified', 'is_machine', 'crawl_kind', 'official_crawler',
         // 风险分（009）：同样只读观测，分高只能被看见，不能换来另一套内容
         'risk_score', 'risk_band', 'risk_parts', 'fp_weak',
         'is_reviewer', 'is_auditor',

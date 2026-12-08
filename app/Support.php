@@ -677,8 +677,15 @@ final class Analytics
     public static function collect(array $in, string $siteId): void
     {
         $ua = (string) ($_SERVER['HTTP_USER_AGENT'] ?? '');
-        $isBot = self::isBot($ua);
-        Db::insert('analytics_events', [
+        $bot = self::botOf($ua);
+        $botKind = (string) ($bot['kind'] ?? 'human');
+        // PV 口径保守：只有「明确的机器（声明/官方/预览）」才从浏览量里剔除；
+        // 空 UA 的埋点、以及仅缺请求头的疑似（suspect_bot）仍按人计入，避免漏计。
+        // 更细的档位仍完整写进 bot_kind / crawl_kind 供统计观察。
+        $isBot = self::isPvBot($botKind, $ua);
+        $crawl = self::crawlKindOf($botKind);
+
+        $row = [
             'id' => Str::shortuuid(),
             'ts' => Str::now(),
             'day' => Str::day(),
@@ -694,9 +701,27 @@ final class Analytics
             'browser' => self::browser($ua),
             'os' => self::os($ua),
             'is_bot' => $isBot ? 1 : 0,
+            // 观测列：只统计，不参与内容选择（021 迁移）
+            'bot_kind' => $botKind,
+            'bot_platform' => (string) ($bot['platform'] ?? ''),
+            'bot_score' => (int) ($bot['score'] ?? 0),
+            'crawl_kind' => $crawl,
+            'official_crawler' => $crawl !== 'human' && (string) ($bot['platform'] ?? '') !== '' ? 1 : 0,
             'duration_ms' => isset($in['duration_ms']) ? (int) $in['duration_ms'] : null,
             'request_id' => Req::requestId(),
-        ]);
+        ];
+        try {
+            Db::insert('analytics_events', $row);
+        } catch (Throwable $e) {
+            // 老库还没跑 021 迁移时降级：宁可丢观测列，也不能把事件本身丢了
+            foreach (['bot_kind', 'bot_platform', 'bot_score', 'crawl_kind', 'official_crawler'] as $k) {
+                unset($row[$k]);
+            }
+            Db::insert('analytics_events', $row);
+            if (class_exists('Log')) {
+                Log::warn('analytics_bot_columns_missing', ['msg' => $e->getMessage()]);
+            }
+        }
         if ($isBot) {
             return;
         }
@@ -715,6 +740,186 @@ final class Analytics
         if ($first->rowCount() > 0) {
             Db::q('UPDATE analytics_daily SET uv = uv + 1, sessions = sessions + 1 WHERE site_id = ? AND day = ? AND path = ?', [$siteId, $day, $path]);
         }
+    }
+
+    /**
+     * 统一用中间件（Context/Bot）的判定，拿不到再退回 UA 正则。
+     * 只读观测：结果只用于统计口径。
+     */
+    private static function botOf(string $ua): array
+    {
+        if (class_exists('Context', false)) {
+            try {
+                return Context::bot();
+            } catch (Throwable $e) {
+                // 退回 Bot 兜底
+            }
+        }
+        if (class_exists('Bot', false)) {
+            try {
+                return Bot::detect($ua, $_SERVER, null, false);
+            } catch (Throwable $e) {
+                // 退回正则兜底
+            }
+        }
+        return [
+            'kind' => self::isBot($ua) ? 'declared_bot' : 'human',
+            'platform' => '',
+            'score' => 0,
+            'verified' => false,
+        ];
+    }
+
+    /** 观测粗分类：human / search / preview / other */
+    private static function crawlKindOf(string $botKind): string
+    {
+        if ($botKind === 'human') {
+            return 'human';
+        }
+        if (in_array($botKind, ['search_bot', 'verified_bot'], true)) {
+            return 'search';
+        }
+        if ($botKind === 'preview_bot') {
+            return 'preview';
+        }
+        return 'other';
+    }
+
+    /**
+     * 浏览量（PV）口径的机器判定：只排除「明确的机器」。
+     * - 空 UA：多为服务端埋点/隐私客户端，不能据此判机器（否则漏计）；
+     * - suspect_bot：只是缺请求头等弱信号，真人隐私浏览器也会命中，保留计入；
+     * - verified_bot / search_bot / preview_bot / declared_bot（有 UA）：剔除。
+     */
+    private static function isPvBot(string $botKind, string $ua): bool
+    {
+        if (trim($ua) === '') {
+            return false;
+        }
+        return in_array($botKind, ['verified_bot', 'search_bot', 'preview_bot', 'declared_bot'], true);
+    }
+
+    /**
+     * 全站机器 / 爬虫观测：按档位与平台聚合访问事件。只读统计，不参与内容选择。
+     *
+     * @return array{days:int,total:int,human:int,machine:int,human_ratio:float,kinds:array<string,int>,official:array<string,array{label:string,count:int,last:string}>,review_relevant:array<string,array{label:string,count:int,last:string}>,note:string}
+     */
+    public static function crawlerStats(string $siteId, int $days = 7): array
+    {
+        $days = max(1, min(400, $days));
+        $from = self::fromDay($days);
+        try {
+            $rows = Db::all(
+                'SELECT crawl_kind, bot_kind, bot_platform, is_bot, COUNT(*) AS n, MAX(ts) AS last_at
+                   FROM analytics_events WHERE site_id = ? AND day >= ?
+                  GROUP BY crawl_kind, bot_kind, bot_platform, is_bot',
+                [$siteId, $from]
+            );
+        } catch (Throwable $e) {
+            $agg = Db::one(
+                'SELECT COUNT(*) AS total, COALESCE(SUM(CASE WHEN is_bot = 0 THEN 1 ELSE 0 END),0) AS human
+                   FROM analytics_events WHERE site_id = ? AND day >= ?',
+                [$siteId, $from]
+            ) ?? [];
+            $total = (int) ($agg['total'] ?? 0);
+            $human = (int) ($agg['human'] ?? 0);
+            return [
+                'days' => $days,
+                'total' => $total,
+                'human' => $human,
+                'machine' => $total - $human,
+                'human_ratio' => $total > 0 ? round($human / $total, 4) : 0.0,
+                'kinds' => [],
+                'official' => [],
+                'review_relevant' => [],
+                'note' => '库还没跑 021 迁移，先按 is_bot 粗口径统计。',
+            ];
+        }
+
+        $kinds = [];
+        $platforms = [];
+        $total = 0;
+        $human = 0;
+        foreach ($rows as $r) {
+            $ck = (string) ($r['crawl_kind'] ?? '');
+            $bk = (string) ($r['bot_kind'] ?? '');
+            if ($ck === '') {
+                $ck = ((int) ($r['is_bot'] ?? 0) === 1) ? 'other' : 'human';
+            }
+            if ($bk === '') {
+                $bk = $ck === 'human' ? 'human' : 'unknown';
+            }
+            $n = (int) ($r['n'] ?? 0);
+            $total += $n;
+            // 人/机口径与 PV 一致（is_bot），细节仍按 crawl_kind/bot_kind 展示
+            if ((int) ($r['is_bot'] ?? 0) === 0) {
+                $human += $n;
+            }
+            $kinds[$bk] = ($kinds[$bk] ?? 0) + $n;
+
+            $pf = (string) ($r['bot_platform'] ?? '');
+            if ($pf !== '' && $ck !== 'human') {
+                $cur = $platforms[$pf] ?? ['count' => 0, 'last' => ''];
+                $cur['count'] += $n;
+                $last = (string) ($r['last_at'] ?? '');
+                if ($last > $cur['last']) {
+                    $cur['last'] = $last;
+                }
+                $platforms[$pf] = $cur;
+            }
+        }
+        arsort($kinds);
+        arsort($platforms);
+
+        $official = [];
+        foreach ($platforms as $pf => $info) {
+            $official[$pf] = ['label' => self::platformLabel($pf), 'count' => (int) $info['count'], 'last' => (string) $info['last']];
+        }
+        $review = [];
+        foreach (['google', 'meta'] as $pf) {
+            if (isset($official[$pf])) {
+                $review[$pf] = $official[$pf];
+            }
+        }
+
+        return [
+            'days' => $days,
+            'total' => $total,
+            'human' => $human,
+            'machine' => $total - $human,
+            'human_ratio' => $total > 0 ? round($human / $total, 4) : 0.0,
+            'kinds' => $kinds,
+            'official' => $official,
+            'review_relevant' => $review,
+            'note' => '仅统计观测，不参与内容分流；审核方看到的内容与用户一致。',
+        ];
+    }
+
+    private static function platformLabel(string $pf): string
+    {
+        return [
+            'google' => 'Google（含 Googlebot / AdsBot / 审核抓取）',
+            'bing' => 'Bing',
+            'yandex' => 'Yandex',
+            'baidu' => '百度',
+            'duckduckgo' => 'DuckDuckGo',
+            'apple' => 'Apple',
+            'bytedance' => '字节 / ByteDance',
+            'cn_search' => '国内搜索（搜狗 / 360 / 神马）',
+            'meta' => 'Meta（外部链接预览 / 审核抓取）',
+            'twitter' => 'Twitter / X',
+            'linkedin' => 'LinkedIn',
+            'slack' => 'Slack',
+            'telegram' => 'Telegram',
+            'whatsapp' => 'WhatsApp',
+            'discord' => 'Discord',
+            'pinterest' => 'Pinterest',
+            'openai' => 'OpenAI',
+            'anthropic' => 'Anthropic',
+            'seo_tool' => 'SEO 工具',
+            'amazon' => 'Amazon',
+            'monitor' => '可用性监控',
+        ][$pf] ?? $pf;
     }
 
     private static function hostOf(string $url): ?string

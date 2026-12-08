@@ -956,6 +956,7 @@ final class Admin
             'topPaths' => Analytics::topPaths($sid, $days, 10),
             'refs' => Analytics::referrers($sid, $days, 8),
             'devices' => Analytics::devices($sid, $days),
+            'crawler' => Analytics::crawlerStats($sid, $days),
             'days' => $days,
         ], $c, '访问统计'));
     }

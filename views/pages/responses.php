@@ -328,10 +328,17 @@ $payloadText = static function ($raw): string {
 
       <?php if ($audit): ?>
         <div class="card" style="padding:var(--s4);margin-bottom:var(--s4)">
-          <b>内容一致性自查</b>
+          <div class="row" style="justify-content:space-between;align-items:center;gap:var(--s2)">
+            <b>内容一致性自查</b>
+            <?php $consistent = (bool) ($audit['consistent'] ?? false); ?>
+            <span class="badge <?= $consistent ? 'badge-success' : 'badge-warn' ?>"><?= $consistent ? '一致' : '需核对' ?></span>
+          </div>
           <p class="muted" style="font-size:12.5px;margin:4px 0 var(--s3)">
             给每条响应算指纹，和兜底版本比词袋相似度。同一入口在不同条件下文案差太多，广告平台或用户都会觉得前后不一致，建议人工确认。
           </p>
+          <?php if (!empty($audit['summary'])): ?>
+            <div class="muted" style="font-size:12.5px;margin-bottom:var(--s2)"><?= Str::h((string) $audit['summary']) ?></div>
+          <?php endif; ?>
           <table>
             <thead><tr><th>条目</th><th style="width:80px">分组</th><th style="width:120px">指纹</th><th style="width:100px">与兜底相似度</th><th>提示</th></tr></thead>
             <tbody>
