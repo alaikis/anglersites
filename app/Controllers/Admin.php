@@ -1448,6 +1448,13 @@ final class Admin
             Audit::log('site.compliance.update', $sidCached, 'settings', null, ['rating', 'deployment_mode', 'geo_mode']);
         }
 
+        // 合规页面正文（隐私政策 / 服务条款，portableText/HTML 字符串）
+        foreach (['privacy_page', 'terms_page'] as $ck) {
+            if (array_key_exists($ck, $post)) {
+                Settings::set($sidCached, $ck, (string) $post[$ck]);
+            }
+        }
+
         Audit::log('site.settings.update', $sidCached, 'settings', null, array_keys($map));
         self::go((string) $c['site']['slug'], '/settings#basic', '设置已保存');
     }

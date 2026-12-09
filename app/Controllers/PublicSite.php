@@ -41,6 +41,11 @@ final class PublicSite
             Res::securityHeaders();
             Res::html($out['html'], $out['status']);
         }
+        // 合规页面：/privacy 与 /terms（站点级，正文存 settings.privacy_page / terms_page）
+        if (!$preview && in_array($path, ['/privacy', '/terms'], true)) {
+            self::compliancePage($site, $path);
+            return;
+        }
         // 站内搜索：/search?q=keyword
         if ($path === '/search' && !$preview) {
             $q = trim((string) (Req::query('q') ?? ''));
@@ -67,10 +72,6 @@ final class PublicSite
         Res::html($out['html'], $out['status']);
     }
 
-    /**
-     * 租户内前台渲染：/tenant/{slug}{path} → 该租户下站点按 path 路由。
-     * 租户下多个站点时取首个 active 站点（或 path 含站点 slug 时精确定位）。
-     */
     public static function renderInTenant(array $tenant, string $path): void
     {
         $tenantId = (string) $tenant['id'];
@@ -85,6 +86,32 @@ final class PublicSite
         $site = $sites[0];
         // 把租户内的 path（已含 /admin 之外的部分）交给 render（path 不含 /tenant/ 前缀）
         self::render($site, $path === '' ? '/' : $path);
+    }
+
+    /** 合规页面：/privacy / /terms（正文存 settings.privacy_page / terms_page，portableText） */
+    public static function compliancePage(array $site, string $path): void
+    {
+        $siteId = (string) $site['id'];
+        $settings = Settings::all($siteId);
+        $key = $path === '/privacy' ? 'privacy_page' : 'terms_page';
+        $raw = (string) ($settings[$key] ?? '');
+        if (trim($raw) === '') {
+            Res::securityHeaders();
+            Res::html('该站点尚未设置' . ($path === '/privacy' ? '隐私政策' : '服务条款') . '。', 404);
+            return;
+        }
+        $title = $path === '/privacy' ? '隐私政策' : '服务条款';
+        $body = Render::entryBody(['site_id' => $siteId, 'data' => ['body' => $raw]]);
+        $noindex = ((string) ($settings['indexable'] ?? '1')) === '0';
+        $html = Views::render('compliance', [
+            'site' => $site,
+            'title' => $title,
+            'body' => $body,
+            'noindex' => $noindex,
+            'path' => $path,
+        ]);
+        Res::securityHeaders();
+        Res::html($html, 200);
     }
 
     /**
