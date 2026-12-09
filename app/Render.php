@@ -518,9 +518,54 @@ final class Render
         return $out;
     }
 
-    /** 前台主导航：固定入口 + 已发布的独立页面 */
+    /** 前台主导航：menus 表（有则按 sort 渲染，含外链/条件过滤）；空则回落自动取 pages 前 5（兼容） */
     public static function menu(array $site, array $pages): array
     {
+        $siteId = (string) ($site['id'] ?? '');
+        // 优先读 menus 表（自定义导航）
+        if ($siteId !== '') {
+            $menus = Menus::listOf($siteId);
+            if ($menus !== []) {
+                $ctx = null;
+                if (class_exists('Context')) {
+                    try {
+                        $ctx = Context::collect();
+                    } catch (Throwable) {
+                        $ctx = [];
+                    }
+                }
+                $filtered = Menus::filterByContext($menus, $ctx);
+                $items = [];
+                foreach ($filtered as $m) {
+                    $label = (string) ($m['label'] ?? '');
+                    $href = (string) ($m['href'] ?? '');
+                    if ($label === '') {
+                        continue;
+                    }
+                    $items[] = [
+                        'label' => $label,
+                        'href' => $href,
+                        'external' => (int) ($m['external'] ?? 0) === 1,
+                        'parent' => $m['parent_id'] !== null ? (string) $m['parent_id'] : null,
+                    ];
+                }
+                if ($items !== []) {
+                    // 首页固定入口（若 menus 未含根路径）
+                    $hasHome = false;
+                    foreach ($items as $it) {
+                        if ((string) ($it['href'] ?? '') === '/') {
+                            $hasHome = true;
+                            break;
+                        }
+                    }
+                    if (!$hasHome) {
+                        array_unshift($items, ['label' => '首页', 'href' => '/', 'external' => false, 'parent' => null]);
+                    }
+                    return $items;
+                }
+            }
+        }
+        // 回落：自动取 pages 前 5
         $items = [['label' => '首页', 'href' => '/']];
         foreach (array_slice($pages, 0, 5) as $p) {
             $slug = (string) ($p['data']['slug'] ?? $p['slug'] ?? '');

@@ -125,6 +125,11 @@ $r->post('/admin/tenants/new', [Admin::class, 'tenantStore']);
 $r->get('/admin/tenants/{id}', [Admin::class, 'tenantEdit']);
 $r->post('/admin/tenants/{id}', [Admin::class, 'tenantUpdate']);
 $r->post('/admin/tenants/{id}/status', [Admin::class, 'tenantStatus']);
+// 导航菜单管理
+$r->get('/admin/s/{site}/menus', [Admin::class, 'menus']);
+$r->post('/admin/s/{site}/menus', [Admin::class, 'menuCreate']);
+$r->post('/admin/s/{site}/menus/{id}', [Admin::class, 'menuUpdate']);
+$r->post('/admin/s/{site}/menus/{id}/delete', [Admin::class, 'menuDelete']);
 $r->get('/admin/s/{site}', [Admin::class, 'dashboard']);
 $r->get('/admin/s/{site}/setup', [Admin::class, 'setup']);
 $r->get('/admin/s/{site}/collections', [Admin::class, 'collections']);

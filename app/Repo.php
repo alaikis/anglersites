@@ -998,6 +998,129 @@ final class Tenants
 }
 
 /**
+ * 前台导航菜单（menus 表）。
+ * Render::menu 读 menus（有则按 sort 渲染，含外链/分组/条件显示；空则回落自动取 pages 前 5，兼容零回归）。
+ * conditions_json 存 geo/登录态/设备条件（复用 Conditions 白名单）。
+ * menus 项可作 variants.target=menu 做条件导航（快照/分身）。
+ */
+final class Menus
+{
+    public static function listOf(string $siteId): array
+    {
+        return Db::all(
+            'SELECT * FROM menus WHERE site_id = ? AND visible = 1 ORDER BY sort ASC, created_at ASC',
+            [$siteId]
+        );
+    }
+
+    /** 含隐藏项（后台管理用） */
+    public static function allOf(string $siteId): array
+    {
+        return Db::all('SELECT * FROM menus WHERE site_id = ? ORDER BY sort ASC, created_at ASC', [$siteId]);
+    }
+
+    public static function create(string $siteId, array $data): array
+    {
+        $id = Str::shortuuid();
+        $now = Str::now();
+        Db::insert('menus', [
+            'id' => $id,
+            'site_id' => $siteId,
+            'label' => trim((string) ($data['label'] ?? '')) !== '' ? trim((string) $data['label']) : '未命名',
+            'href' => (string) ($data['href'] ?? ''),
+            'parent_id' => $data['parent_id'] ?? null,
+            'sort' => (int) ($data['sort'] ?? 0),
+            'external' => !empty($data['external']) ? 1 : 0,
+            'visible' => array_key_exists('visible', $data) ? (int) (bool) $data['visible'] : 1,
+            'conditions_json' => json_encode(is_array($data['conditions'] ?? null) ? $data['conditions'] : [], JSON_UNESCAPED_UNICODE),
+            'created_at' => $now,
+            'updated_at' => $now,
+        ]);
+        return Db::one('SELECT * FROM menus WHERE id = ?', [$id]);
+    }
+
+    public static function update(string $siteId, string $id, array $data): array
+    {
+        $cur = Db::one('SELECT * FROM menus WHERE id = ? AND site_id = ?', [$id, $siteId]);
+        if (!$cur) {
+            throw new HttpError('菜单项不存在', 404, 'MENU_NOT_FOUND');
+        }
+        $set = [];
+        if (isset($data['label'])) {
+            $set['label'] = trim((string) $data['label']) !== '' ? trim((string) $data['label']) : '未命名';
+        }
+        if (isset($data['href'])) {
+            $set['href'] = (string) $data['href'];
+        }
+        if (isset($data['sort'])) {
+            $set['sort'] = (int) $data['sort'];
+        }
+        if (isset($data['external'])) {
+            $set['external'] = !empty($data['external']) ? 1 : 0;
+        }
+        if (isset($data['visible'])) {
+            $set['visible'] = (int) (bool) $data['visible'];
+        }
+        if (isset($data['conditions'])) {
+            $set['conditions_json'] = json_encode(is_array($data['conditions']) ? $data['conditions'] : [], JSON_UNESCAPED_UNICODE);
+        }
+        if ($set !== []) {
+            $set['updated_at'] = Str::now();
+            Db::update('menus', $set, 'id = :id AND site_id = :sid', ['id' => $id, 'sid' => $siteId]);
+        }
+        return Db::one('SELECT * FROM menus WHERE id = ?', [$id]);
+    }
+
+    public static function delete(string $siteId, string $id): void
+    {
+        Db::q('DELETE FROM menus WHERE id = ? AND site_id = ?', [$id, $siteId]);
+        Db::q('UPDATE menus SET parent_id = NULL WHERE parent_id = ? AND site_id = ?', [$id, $siteId]);
+    }
+
+    /** 条件过滤：按访客上下文过滤菜单项（ctx 缺失时全显示，不误藏） */
+    public static function filterByContext(array $menus, ?array $ctx = null): array
+    {
+        $ctx = is_array($ctx) ? $ctx : [];
+        $out = [];
+        foreach ($menus as $m) {
+            $conds = json_decode((string) ($m['conditions_json'] ?? '[]'), true);
+            if (!is_array($conds) || $conds === []) {
+                $out[] = $m;
+                continue;
+            }
+            if (self::conditionsMatch($conds, $ctx)) {
+                $out[] = $m;
+            }
+        }
+        return $out;
+    }
+
+    /** 条件匹配：geo/登录态/设备，全匹配才显示 */
+    private static function conditionsMatch(array $conds, array $ctx): bool
+    {
+        if (isset($conds['country']) && is_string($conds['country']) && $conds['country'] !== '') {
+            if (strtoupper((string) ($ctx['country'] ?? '')) !== strtoupper($conds['country'])) {
+                return false;
+            }
+        }
+        if (array_key_exists('logged_in', $conds)) {
+            $want = (bool) $conds['logged_in'];
+            $has = !empty($ctx['user_id']);
+            if ($want !== $has) {
+                return false;
+            }
+        }
+        if (isset($conds['device']) && is_string($conds['device']) && $conds['device'] !== '') {
+            $dev = strtolower((string) ($ctx['device'] ?? 'desktop'));
+            if ($dev !== strtolower($conds['device'])) {
+                return false;
+            }
+        }
+        return true;
+    }
+}
+
+/**
  * 全文搜索（SQLite FTS5）。
  * 条目 + 媒体资产关键词全文索引，支持相关性排序（bm25）与高亮摘要（snippet）。
  * FTS5 虚表缺失时（旧实例未跑 22_fts5.sql / SQLite < 3.43）自动降级 LIKE。
