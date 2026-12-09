@@ -1,14 +1,14 @@
 workflow: full
-phase: open
+phase: build
 issue_id: null
 issue_type: story
 context_compression: beta
-build_mode: null
+build_mode: executing-plans
 build_pause: null
 subagent_dispatch: null
 tdd_mode: null
 isolation: branch
-verify_mode: null
+verify_mode: light
 verify_strategy: standard
 review_profile: standard
 auto_transition: true
@@ -27,4 +27,4 @@ archived: false
 handoff_context: null
 handoff_hash: null
 state_managed_by: manual
-state_note: "open 产物已建，待 design。"
+state_note: "build 完成：settings privacy_page/terms_page + PublicSite::compliancePage（/privacy /terms）+ 后台编辑 + 页脚挂链。commit eedf1f6，测试 7/7。待合并。"
