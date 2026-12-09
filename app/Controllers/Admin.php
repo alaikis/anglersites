@@ -30,6 +30,92 @@ final class Admin
         ];
     }
 
+    /**
+     * 租户后台分发：/tenant/{slug}/admin/... → 该租户下站点后台。
+     * 简化：取租户下首个 active 站点；多站点租户按 site slug 精确定位（/tenant/{slug}/s/{site}/...）。
+     */
+    public static function tenantDispatch(array $tenant, string $path): void
+    {
+        // /tenant/{slug}/admin → 租户概览（站点列表）
+        if (trim($path, '/') === 'admin' || $path === '/admin' || $path === '/admin/') {
+            self::tenantDashboard($tenant);
+            return;
+        }
+        // /tenant/{slug}/admin/s/{site}/... → 站点后台
+        if (preg_match('#^/admin/s/([a-z0-9-]+)/?(.*)$#', $path, $m)) {
+            $siteSlug = $m[1];
+            $site = null;
+            foreach (Tenants::sitesOf((string) $tenant['id']) as $s) {
+                if ((string) $s['slug'] === $siteSlug) {
+                    $site = $s;
+                    break;
+                }
+            }
+            if (!$site) {
+                Res::securityHeaders();
+                Res::html('该租户下无此站点', 404);
+                return;
+            }
+            // 走原站点后台路由（复用 Admin:: 各 action，ctx 按 site slug 解析）
+            $rest = $m[2] ?? '';
+            $actionMap = self::tenantActionMap();
+            $action = $actionMap[$rest] ?? 'dashboard';
+            $args = ['site' => $siteSlug];
+            if ($rest === '/entries/{id}' || preg_match('#^/entries/([a-z0-9-]+)$#', '/' . $rest, $em)) {
+                $args['id'] = $em[1];
+            }
+            $handler = $actionMap[$rest] ?? 'dashboard';
+            if (method_exists(self::class, $handler)) {
+                self::$handler($args);
+            } else {
+                self::dashboard(['site' => $siteSlug]);
+            }
+            return;
+        }
+        // 兜底：租户概览
+        self::tenantDashboard($tenant);
+    }
+
+    /** 租户后台概览：站点列表 + 租户信息 */
+    public static function tenantDashboard(array $tenant): void
+    {
+        $user = Auth::requireUser();
+        // 租户管理员判定：该租户任一站点是 owner
+        $isAdmin = false;
+        foreach (Tenants::sitesOf((string) $tenant['id']) as $s) {
+            $m = Db::one('SELECT role FROM site_members WHERE site_id = ? AND user_id = ?', [(string) $s['id'], (string) $user['id']]);
+            if ($m && (string) $m['role'] === 'owner') {
+                $isAdmin = true;
+                break;
+            }
+        }
+        if (!$isAdmin) {
+            Res::securityHeaders();
+            Res::html('无权访问该租户后台', 403);
+            return;
+        }
+        $sites = Tenants::sitesOf((string) $tenant['id']);
+        $html = Views::render('admin_tenants', [
+            'tenant' => $tenant,
+            'sites' => $sites,
+            'user' => $user,
+        ]);
+        Res::securityHeaders();
+        Res::html($html, 200);
+    }
+
+    /** 租户内 action 映射（rest → Admin 方法名），简化仅列常用 */
+    private static function tenantActionMap(): array
+    {
+        return [
+            '' => 'dashboard',
+            '/setup' => 'setup',
+            '/collections' => 'collections',
+            '/entries' => 'entries',
+            '/settings' => 'settings',
+        ];
+    }
+
     /* ---------------- 后台访问控制：登录区域 / IP / 时段 ---------------- */
 
     /** 访问受限时的独立提示页（不走后台框架，避免嵌套菜单绕回受限页面） */
@@ -271,6 +357,12 @@ final class Admin
         if ($err !== '') {
             $q['err'] = $err;
         }
+        // 平台级路由（siteSlug 空且 path 以 /admin/ 开头）：不带 /s/{slug} 段
+        if ($siteSlug === '' && str_starts_with($path, '/admin/')) {
+            $url = $path . ($q ? '?' . http_build_query($q) : '');
+            Res::redirect($url);
+            return;
+        }
         $sep = str_contains($path, '?') ? '&' : '?';
         $url = '/admin/s/' . rawurlencode($siteSlug) . $path . ($q ? $sep . http_build_query($q) : '');
         Res::redirect($url);
@@ -286,6 +378,90 @@ final class Admin
             Res::redirect('/onboarding');
         }
         Res::redirect('/admin/s/' . rawurlencode((string) $sites[0]['slug']));
+    }
+
+    /* ---------------- 租户管理（平台级） ---------------- */
+
+    public static function tenants(array $args): void
+    {
+        Auth::requireUser();
+        $list = Tenants::all();
+        $withSites = array_map(static fn(array $t): array => $t + ['site_count' => count(Tenants::sitesOf((string) $t['id']))], $list);
+        Res::html(Views::admin('tenants', [
+            'tenants' => $withSites,
+        ], self::tenantCtx(), '租户管理'));
+    }
+
+    public static function tenantNew(array $args): void
+    {
+        Auth::requireUser();
+        Res::html(Views::admin('tenants', [
+            'form' => true,
+        ], self::tenantCtx(), '新建租户'));
+    }
+
+    public static function tenantStore(array $args): void
+    {
+        Auth::requireUser();
+        Auth::assertCsrf();
+        $slug = trim((string) (Req::post('slug') ?? ''));
+        $name = trim((string) (Req::post('name') ?? ''));
+        try {
+            $t = Tenants::create($slug, $name !== '' ? $name : $slug);
+        } catch (HttpError $e) {
+            self::go('', '/admin/tenants', '', $e->getMessage());
+            return;
+        }
+        self::go('', '/admin/tenants', '租户「' . (string) $t['name'] . '」已创建');
+    }
+
+    public static function tenantEdit(array $args): void
+    {
+        Auth::requireUser();
+        $t = Tenants::get((string) $args['id']);
+        Res::html(Views::admin('tenants', [
+            'editing' => $t,
+            'form' => true,
+        ], self::tenantCtx(), '编辑租户'));
+    }
+
+    public static function tenantUpdate(array $args): void
+    {
+        Auth::requireUser();
+        Auth::assertCsrf();
+        $name = trim((string) (Req::post('name') ?? ''));
+        try {
+            Tenants::update((string) $args['id'], ['name' => $name !== '' ? $name : null]);
+        } catch (HttpError $e) {
+            self::go('', '/admin/tenants', '', $e->getMessage());
+            return;
+        }
+        self::go('', '/admin/tenants', '租户已更新');
+    }
+
+    public static function tenantStatus(array $args): void
+    {
+        Auth::requireUser();
+        Auth::assertCsrf();
+        $status = (string) (Req::post('status') ?? 'active');
+        Tenants::setStatus((string) $args['id'], $status);
+        self::go('', '/admin/tenants', $status === 'disabled' ? '租户已停用' : '租户已启用');
+    }
+
+    /** 租户管理页外壳上下文（非站点级） */
+    private static function tenantCtx(): array
+    {
+        $user = Auth::requireUser();
+        return [
+            'user' => $user,
+            'site' => [],
+            'sites' => Membership::sitesOf((string) $user['id']),
+            'active' => 'tenants',
+            'flash' => [
+                'ok' => trim((string) (Req::query('ok') ?? '')),
+                'err' => trim((string) (Req::query('err') ?? '')),
+            ],
+        ];
     }
 
     /* ---------------- 仪表盘 ---------------- */

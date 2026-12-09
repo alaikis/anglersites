@@ -918,6 +918,86 @@ final class Settings
 }
 
 /**
+ * 租户（路径前缀多租户）。
+ * /tenant/{slug}/** 路由解析租户实体；sites.tenant_id 归属（NULL = 无租户单站，走原 byHost）。
+ */
+final class Tenants
+{
+    public static function all(): array
+    {
+        return Db::all('SELECT * FROM tenants ORDER BY created_at DESC');
+    }
+
+    public static function get(string $id): array
+    {
+        $t = Db::one('SELECT * FROM tenants WHERE id = ?', [$id]);
+        if (!$t) {
+            throw new HttpError('租户不存在', 404, 'TENANT_NOT_FOUND');
+        }
+        return $t;
+    }
+
+    public static function bySlug(string $slug): ?array
+    {
+        return Db::one('SELECT * FROM tenants WHERE slug = ?', [$slug]);
+    }
+
+    public static function create(string $slug, string $name): array
+    {
+        $slug = Str::slug($slug);
+        if ($slug === '') {
+            throw new HttpError('租户 slug 不能为空', 422, 'TENANT_SLUG_EMPTY');
+        }
+        if ($slug === 'tenant') {
+            throw new HttpError('「tenant」是保留前缀，不能作为租户 slug', 422, 'TENANT_SLUG_RESERVED');
+        }
+        if (self::bySlug($slug)) {
+            throw new HttpError('租户 ' . $slug . ' 已存在', 409, 'TENANT_EXISTS');
+        }
+        $id = Str::shortuuid();
+        $now = Str::now();
+        Db::insert('tenants', [
+            'id' => $id,
+            'slug' => $slug,
+            'name' => $name,
+            'status' => 'active',
+            'created_at' => $now,
+            'updated_at' => $now,
+        ]);
+        return self::get($id);
+    }
+
+    public static function update(string $id, array $data): array
+    {
+        self::get($id);
+        $set = [];
+        if (isset($data['name'])) {
+            $set['name'] = (string) $data['name'];
+        }
+        if (isset($data['status'])) {
+            $set['status'] = in_array((string) $data['status'], ['active', 'disabled'], true) ? (string) $data['status'] : 'active';
+        }
+        if ($set !== []) {
+            $set['updated_at'] = Str::now();
+            Db::update('tenants', $set, 'id = :id', ['id' => $id]);
+        }
+        return self::get($id);
+    }
+
+    public static function setStatus(string $id, string $status): array
+    {
+        $status = in_array($status, ['active', 'disabled'], true) ? $status : 'active';
+        return self::update($id, ['status' => $status]);
+    }
+
+    /** 该租户下 active 站点 */
+    public static function sitesOf(string $tenantId): array
+    {
+        return Db::all('SELECT * FROM sites WHERE tenant_id = ? AND status = ? AND deleted_at IS NULL', [$tenantId, 'active']);
+    }
+}
+
+/**
  * 全文搜索（SQLite FTS5）。
  * 条目 + 媒体资产关键词全文索引，支持相关性排序（bm25）与高亮摘要（snippet）。
  * FTS5 虚表缺失时（旧实例未跑 22_fts5.sql / SQLite < 3.43）自动降级 LIKE。

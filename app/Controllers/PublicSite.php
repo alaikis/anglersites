@@ -68,6 +68,26 @@ final class PublicSite
     }
 
     /**
+     * 租户内前台渲染：/tenant/{slug}{path} → 该租户下站点按 path 路由。
+     * 租户下多个站点时取首个 active 站点（或 path 含站点 slug 时精确定位）。
+     */
+    public static function renderInTenant(array $tenant, string $path): void
+    {
+        $tenantId = (string) $tenant['id'];
+        $sites = Tenants::sitesOf($tenantId);
+        if ($sites === []) {
+            Res::securityHeaders();
+            Res::html('该租户下暂无可用站点', 404);
+            return;
+        }
+        // path 形如 /p/{slug} 或 /t/{taxonomy}/{slug} 或 /{site_slug}/...
+        // 简化：取租户下第一个 active 站点渲染（多站点租户需站点 slug 前缀，后续可扩展）
+        $site = $sites[0];
+        // 把租户内的 path（已含 /admin 之外的部分）交给 render（path 不含 /tenant/ 前缀）
+        self::render($site, $path === '' ? '/' : $path);
+    }
+
+    /**
      * 生成前台 HTML，供正常访问与模板预览共用。
      * @param ?array $template 预览时传入临时模板，覆盖站点当前生效模板
      * @return array{status:int,html:string}
