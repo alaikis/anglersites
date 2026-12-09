@@ -127,8 +127,41 @@ final class Asset
         return Db::one('SELECT * FROM media_assets WHERE ref = ? AND site_id = ? AND deleted_at IS NULL', [$ref, $siteId]);
     }
 
-    public static function listOf(string $siteId, ?string $kind = null): array
+    /**
+     * 按语言取媒体版本：命中该 lang 版（locale）→ 回落默认版（locale NULL）→ 回落该 ref 任意 active 版。
+     * $locale 为空则直接按默认版取（兼容旧调用，行为同 byRef）。
+     */
+    public static function byRefLocale(string $siteId, string $ref, string $locale = ''): ?array
     {
+        if ($locale === '') {
+            return self::byRef($siteId, $ref);
+        }
+        $hit = Db::one(
+            'SELECT * FROM media_assets WHERE site_id=? AND ref=? AND lower(locale)=? AND status=? AND deleted_at IS NULL LIMIT 1',
+            [$siteId, $ref, strtolower($locale), 'active']
+        );
+        if ($hit) {
+            return $hit;
+        }
+        // 回落默认版
+        return Db::one(
+            'SELECT * FROM media_assets WHERE site_id=? AND ref=? AND locale IS NULL AND status=? AND deleted_at IS NULL LIMIT 1',
+            [$siteId, $ref, 'active']
+        );
+    }
+
+    public static function listOf(string $siteId, ?string $kind = null, ?string $locale = null): array
+    {
+        if ($locale !== null && $locale !== '') {
+            $rows = Db::all(
+                'SELECT * FROM media_assets WHERE site_id = ? AND locale = ? AND deleted_at IS NULL ORDER BY created_at DESC',
+                [$siteId, $locale]
+            );
+            if ($kind !== null && $kind !== '') {
+                return array_values(array_filter($rows, static fn($r): bool => (string) ($r['kind'] ?? '') === $kind));
+            }
+            return $rows;
+        }
         if ($kind !== null && $kind !== '') {
             return Db::all(
                 'SELECT * FROM media_assets WHERE site_id = ? AND kind = ? AND deleted_at IS NULL ORDER BY created_at DESC',

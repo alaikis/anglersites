@@ -238,8 +238,9 @@ final class PublicSite
 
         // 条件变体（合规门禁之后）：命中就用变体内容，没命中一个字节都不改。
         // 模板预览 / 后台预览不带 __ctx 时也走真实上下文，但不会写 debug 头。
+        $ctx = self::context($settings, $template !== null);
         if ($entry) {
-            [$variant, $from] = Variants::forEntry($siteId, (string) $entry['id'], self::context($settings, $template !== null));
+            [$variant, $from] = Variants::forEntry($siteId, (string) $entry['id'], $ctx);
             if ($variant !== null) {
                 Variants::bump((string) $variant['id']);
                 $entry = Variants::apply($entry, $variant);
@@ -269,13 +270,15 @@ final class PublicSite
         $themeBody = '';
         $bodySource = trim((string) ($theme['body'] ?? ''));
         if ($bodySource !== '') {
+            $viewerLocale = (string) ($ctx['language'] ?? '');
             $themeBody = TemplateTags::renderBody(
                 $bodySource,
                 $site,
-                self::context($settings, $template !== null),
+                $ctx,
                 $entry,
                 null,
-                $theme['tokens'] ?? []
+                $theme['tokens'] ?? [],
+                $viewerLocale
             );
         }
 
@@ -378,13 +381,15 @@ final class PublicSite
         $theme = Templates::active($siteId);
         $bodySource = trim((string) ($theme['body'] ?? ''));
         if ($bodySource !== '') {
+            $archCtx = self::context([], false);
             $inner = TemplateTags::renderBody(
                 $bodySource,
                 $site,
-                self::context([], false),
+                $archCtx,
                 null,
                 $term,
-                $theme['tokens'] ?? []
+                $theme['tokens'] ?? [],
+                (string) ($archCtx['language'] ?? '')
             );
             $siteName = Str::h((string) ($site['name'] ?? ''));
             $termName = Str::h((string) $term['name']);

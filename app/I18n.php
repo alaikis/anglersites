@@ -170,4 +170,41 @@ final class I18n
         }
         return $out;
     }
+
+    /**
+     * 按语言选媒体版本：命中该 lang 媒体版（locale）→ 回落默认版（locale IS NULL）→ 回落该 key 任意 ready 版。
+     * 与 pickEntryVersion 同构（回落链一致）。默认版约定 locale 为 NULL。
+     *
+     * @return array|null media 行（含 locale/filename 等），无匹配返回 null
+     */
+    public static function pickMediaVersion(string $siteId, string $key, string $lang, ?string $defaultTag = null): ?array
+    {
+        $byLocale = static function (string $locale) use ($siteId, $key): ?array {
+            if ($locale === '') {
+                return Db::one(
+                    'SELECT * FROM media WHERE site_id=? AND key=? AND locale IS NULL AND status=? LIMIT 1',
+                    [$siteId, $key, 'ready']
+                );
+            }
+            return Db::one(
+                'SELECT * FROM media WHERE site_id=? AND key=? AND lower(locale)=? AND status=? LIMIT 1',
+                [$siteId, $key, strtolower($locale), 'ready']
+            );
+        };
+
+        $l = self::normalizeTag($lang);
+        $hit = $l !== '' ? $byLocale($l) : null;
+        if ($hit) {
+            return $hit;
+        }
+        $def = $byLocale('');
+        if ($def) {
+            return $def;
+        }
+        // 兜底：该 key 任意 ready 版（最早创建优先）
+        return Db::one(
+            'SELECT * FROM media WHERE site_id=? AND key=? AND status=? ORDER BY created_at ASC LIMIT 1',
+            [$siteId, $key, 'ready']
+        );
+    }
 }

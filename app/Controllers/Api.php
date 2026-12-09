@@ -344,10 +344,12 @@ final class Api
     public static function mediaList(array $args): void
     {
         $c = self::auth('media:read');
+        $locale = trim((string) (Req::query('locale') ?? ''));
         self::json(Media::listOf(
             $c['site_id'],
             max(1, (int) (Req::query('page') ?? 1)),
-            min(100, max(1, (int) (Req::query('per') ?? 24)))
+            min(100, max(1, (int) (Req::query('per') ?? 24))),
+            $locale !== '' ? $locale : null
         ));
     }
 
@@ -360,7 +362,8 @@ final class Api
             (string) ($b['filename'] ?? 'upload.bin'),
             (string) ($b['mime'] ?? 'application/octet-stream'),
             (int) ($b['size'] ?? 0),
-            $b['sha256'] ?? null
+            $b['sha256'] ?? null,
+            trim((string) ($b['locale'] ?? '')) !== '' ? trim((string) $b['locale']) : null
         );
         Audit::log('media.begin', $c['site_id'], 'media', (string) ($res['media']['id'] ?? ''));
         self::json($res, 201);
