@@ -248,6 +248,89 @@ final class Media
         return $d;
     }
 
+    /* ---------------- 媒体内容加密（AES-256-CBC 混合加密） ----------------
+     * per-file 密钥随机生成 → AES-256-CBC 加密文件内容（iv(16)||cipher）
+     * per-file 密钥用主密钥（MEDIA_ENC_MASTER_KEY，Env/KMS）AES-256-CBC 加密存 media.enc_key
+     * S3 运维拿密文 + enc_key 但无主密钥 → 无法解密（纵深防御）
+     * 开关 MEDIA_ENCRYPTION（默认 off，灰度）；enc_key NULL = 旧明文
+     */
+
+    public static function encryptionEnabled(): bool
+    {
+        return in_array((string) Env::get('MEDIA_ENCRYPTION', '0'), ['1', 'true', 'on'], true);
+    }
+
+    /** 主密钥（32 字节）：hex 64 字符或 base64；格式错抛错不静默 */
+    public static function masterKey(): string
+    {
+        $raw = (string) Env::get('MEDIA_ENC_MASTER_KEY', '');
+        if ($raw === '') {
+            throw new RuntimeException('MEDIA_ENCRYPTION 开启但未配置 MEDIA_ENC_MASTER_KEY（32 字节）');
+        }
+        // hex（64 字符）
+        if (preg_match('/^[0-9a-fA-F]{64}$/', $raw)) {
+            return hex2bin($raw);
+        }
+        // base64（32 字节 → 44 字符含 padding）
+        $decoded = base64_decode($raw, true);
+        if ($decoded === false || strlen($decoded) !== 32) {
+            throw new RuntimeException('MEDIA_ENC_MASTER_KEY 长度/格式无效（需 32 字节 hex 或 base64）');
+        }
+        return $decoded;
+    }
+
+    /** per-file 密钥 → enc_key（主密钥 AES-256-CBC 加密，base64(iv||cipher)） */
+    public static function genEncKey(string $pfKey, ?string $masterKey = null): string
+    {
+        $mk = $masterKey ?? self::masterKey();
+        $iv = random_bytes(16);
+        $cipher = openssl_encrypt($pfKey, 'aes-256-cbc', $mk, OPENSSL_RAW_DATA, $iv);
+        return base64_encode($iv . $cipher);
+    }
+
+    /** enc_key → per-file 密钥（主密钥解密；解密失败抛错） */
+    public static function decryptPfKey(string $encKey, ?string $masterKey = null): string
+    {
+        $mk = $masterKey ?? self::masterKey();
+        $raw = base64_decode($encKey, true);
+        if ($raw === false || strlen($raw) < 33) {
+            throw new RuntimeException('enc_key 格式无效');
+        }
+        $iv = substr($raw, 0, 16);
+        $cipher = substr($raw, 16);
+        $pfKey = openssl_decrypt($cipher, 'aes-256-cbc', $mk, OPENSSL_RAW_DATA, $iv);
+        if ($pfKey === false || strlen($pfKey) !== 32) {
+            throw new RuntimeException('per-file 密钥解密失败（主密钥不匹配？）');
+        }
+        return $pfKey;
+    }
+
+    /** 明文 → 加密 blob（AES-256-CBC：iv(16)||cipher） */
+    public static function encryptBlob(string $plain, string $pfKey): string
+    {
+        $iv = random_bytes(16);
+        $cipher = openssl_encrypt($plain, 'aes-256-cbc', $pfKey, OPENSSL_RAW_DATA, $iv);
+        if ($cipher === false) {
+            throw new RuntimeException('AES-256-CBC 加密失败');
+        }
+        return $iv . $cipher;
+    }
+
+    /** 加密 blob → 明文（AES-256-CBC 解密） */
+    public static function decryptBlob(string $blob, string $pfKey): string
+    {
+        if (strlen($blob) < 17) {
+            throw new RuntimeException('加密 blob 过短');
+        }
+        $iv = substr($blob, 0, 16);
+        $cipher = substr($blob, 16);
+        $plain = openssl_decrypt($cipher, 'aes-256-cbc', $pfKey, OPENSSL_RAW_DATA, $iv);
+        if ($plain === false) {
+            throw new RuntimeException('AES-256-CBC 解密失败（密文被篡改或 per-file 密钥错误）');
+        }
+        return $plain;
+    }
+
     public static function begin(string $siteId, string $filename, string $mime, int $size, ?string $sha256 = null, ?string $locale = null): array
     {
         if ($size <= 0) {
@@ -272,6 +355,13 @@ final class Media
         $id = Str::shortuuid();
         $ext = strtolower(pathinfo($filename, PATHINFO_EXTENSION)) ?: self::extFromMime($mime);
         $key = sprintf('%s/%s/%s/%s/%s.%s', $siteId, 'uploads', gmdate('Y'), gmdate('m'), $id, $ext);
+        // 内容加密（MEDIA_ENCRYPTION=1）：生成 per-file 密钥 + 主密钥加密存 enc_key
+        $encKey = null;
+        if (self::encryptionEnabled()) {
+            $pfKey = random_bytes(32);
+            $encKey = self::genEncKey($pfKey);
+            // per-file 密钥需保留到 complete 时加密文件（会话态存 media.enc_key，下载时再解）
+        }
         Db::insert('media', [
             'id' => $id,
             'site_id' => $siteId,
@@ -282,6 +372,8 @@ final class Media
             'sha256' => $sha256 ?: '',
             'status' => 'uploading',
             'locale' => ($locale !== null && $locale !== '') ? $locale : null,
+            'enc_key' => $encKey,
+            'enc_algo' => 'aes-256-cbc',
             'created_at' => Str::now(),
         ]);
         $dir = (string) Env::get('TEMP_DIR', APP_ROOT . '/data/tmp');
@@ -354,7 +446,23 @@ final class Media
         }
         $dim = $partPath ? @getimagesize($partPath) : false;
         if ($partPath) {
-            self::driver()->putFile($m['key'], $partPath);
+            // 内容加密：per-file 密钥（主密钥加密存 enc_key）→ AES-256-CBC 加密 blob 写存储
+            if (!empty($m['enc_key']) && self::encryptionEnabled()) {
+                $pfKey = self::decryptPfKey((string) $m['enc_key']);
+                $plain = file_get_contents($partPath);
+                if ($plain === false) {
+                    throw new HttpError('读取上传内容失败', 500, 'READ_FAIL');
+                }
+                $blob = self::encryptBlob($plain, $pfKey);
+                // 写加密 blob（临时文件）
+                $encPart = $partPath . '.enc';
+                file_put_contents($encPart, $blob);
+                self::driver()->putFile($m['key'], $encPart);
+                @unlink($encPart);
+                @unlink($partPath);
+            } else {
+                self::driver()->putFile($m['key'], $partPath);
+            }
         }
         Db::update('media', [
             'status' => 'ready',
