@@ -312,6 +312,22 @@ if (preg_match('#^/media/([A-Za-z0-9]+)(?:/([^/]+))?$#', $path, $m)) {
         Res::header('Content-Disposition', 'attachment; filename="' . $filename . '"');
     }
 
+    /* 内容加密媒体：enc_key 非空 → 解密临时明文流出（主密钥解 per-file 密钥 → AES-CBC 解密）
+     * CBC 支持 Range（按块解密）；CDN 可缓存解密结果（CDN 不持主密钥） */
+    $encKey = (string) ($row['enc_key'] ?? '');
+    if ($encKey !== '' && Media::encryptionEnabled()) {
+        $pfKey = Media::decryptPfKey($encKey);
+        $blob = Media::driver()->readStream($key);
+        $blobData = is_resource($blob) ? stream_get_contents($blob) : (string) $blob;
+        if (is_resource($blob)) {
+            fclose($blob);
+        }
+        $plain = Media::decryptBlob((string) $blobData, $pfKey);
+        Res::header('Content-Length', (string) strlen($plain));
+        echo $plain;
+        exit;
+    }
+
     $inm = trim((string) (Req::header('if-none-match') ?? ''));
     if ($inm !== '' && $inm === $etag) {
         http_response_code(304);
