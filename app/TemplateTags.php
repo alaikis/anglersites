@@ -53,12 +53,13 @@ final class TemplateTags
         array $ctx = [],
         ?array $entry = null,
         ?array $term = null,
-        array $tokens = []
+        array $tokens = [],
+        string $locale = ''
     ): string {
         if (trim($body) === '') {
             return '';
         }
-        return self::expand(Render::sanitizeHtml($body), $site, $ctx, $entry, $term, $tokens);
+        return self::expand(Render::sanitizeHtml($body), $site, $ctx, $entry, $term, $tokens, $locale);
     }
 
     /** 在已净化的 HTML 上展开标签（正文里也能用） */
@@ -68,12 +69,13 @@ final class TemplateTags
         array $ctx = [],
         ?array $entry = null,
         ?array $term = null,
-        array $tokens = []
+        array $tokens = [],
+        string $locale = ''
     ): string {
         if (!str_contains($html, '[[')) {
             return $html;
         }
-        $out = preg_replace_callback(self::PATTERN, static function (array $m) use ($site, $ctx, $entry, $term, $tokens): string {
+        $out = preg_replace_callback(self::PATTERN, static function (array $m) use ($site, $ctx, $entry, $term, $tokens, $locale): string {
             try {
                 return self::one(
                     strtolower((string) $m[1]),
@@ -83,7 +85,8 @@ final class TemplateTags
                     $entry,
                     $term,
                     $tokens,
-                    (string) $m[0]
+                    (string) $m[0],
+                    $locale
                 );
             } catch (Throwable $e) {
                 // 模板作者写错参数不该把整页打挂，留原标签自己看
@@ -127,7 +130,8 @@ final class TemplateTags
         ?array $entry,
         ?array $term,
         array $tokens,
-        string $raw
+        string $raw,
+        string $locale = ''
     ): string {
         [$ref, $args] = self::parse($rest);
 
@@ -171,7 +175,7 @@ final class TemplateTags
             }
         }
 
-        $out = self::base($tag, $ref, $args, $site, $ctx, $entry, $term, $tokens, $raw);
+        $out = self::base($tag, $ref, $args, $site, $ctx, $entry, $term, $tokens, $raw, $locale);
 
         // html 覆盖整段结果；text 对纯文本型标签直接换文字
         if ($override['html'] !== '') {
@@ -192,7 +196,8 @@ final class TemplateTags
         ?array $entry,
         ?array $term,
         array $tokens,
-        string $raw
+        string $raw,
+        string $locale = ''
     ): string {
         $cls = isset($args['class']) && $args['class'] !== '1' ? ' class="' . Str::h((string) $args['class']) . '"' : '';
 
@@ -201,7 +206,7 @@ final class TemplateTags
             'site' => self::siteTag($ref, $args, $site, $cls),
             'token' => self::tokenTag($ref, $tokens, $cls),
             'list' => self::listTag($ref, $args, $site, $cls),
-            'media' => self::mediaTag($ref, $args, $site, $cls),
+            'media' => self::mediaTag($ref, $args, $site, $cls, $locale),
             default => in_array($tag, self::LEGACY, true)
                 ? Shortcodes::render($raw, $site)
                 : $raw,
@@ -341,14 +346,15 @@ final class TemplateTags
         return '<ul class="tag-list"' . $cls . '>' . $items . '</ul>';
     }
 
-    private static function mediaTag(string $ref, array $args, array $site, string $cls): string
+    private static function mediaTag(string $ref, array $args, array $site, string $cls, string $locale = ''): string
     {
         $siteId = (string) ($site['id'] ?? '');
         if ($siteId === '' || $ref === '') {
             return '';
         }
         try {
-            $asset = Asset::byRef($siteId, $ref);
+            // 多语言：按访客语言取媒体版（命中 locale → 回落默认 NULL → 回落任意 active）；locale 空走原 byRef
+            $asset = $locale !== '' ? Asset::byRefLocale($siteId, $ref, $locale) : Asset::byRef($siteId, $ref);
         } catch (Throwable) {
             return '';
         }

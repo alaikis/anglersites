@@ -248,7 +248,7 @@ final class Media
         return $d;
     }
 
-    public static function begin(string $siteId, string $filename, string $mime, int $size, ?string $sha256 = null): array
+    public static function begin(string $siteId, string $filename, string $mime, int $size, ?string $sha256 = null, ?string $locale = null): array
     {
         if ($size <= 0) {
             throw new HttpError('文件大小无效', 422, 'INVALID_SIZE');
@@ -259,7 +259,12 @@ final class Media
             throw new HttpError('媒体空间配额不足', 413, 'QUOTA_EXCEEDED', );
         }
         if ($sha256) {
-            $dup = Db::one("SELECT * FROM media WHERE site_id = ? AND sha256 = ? AND status = 'ready' LIMIT 1", [$siteId, $sha256]);
+            // 多语言：同 sha 同语言已存在 → 复用（不同语言版本各自独立）
+            $dupQ = $locale !== null && $locale !== ''
+                ? "SELECT * FROM media WHERE site_id = ? AND sha256 = ? AND status = 'ready' AND locale = ? LIMIT 1"
+                : "SELECT * FROM media WHERE site_id = ? AND sha256 = ? AND status = 'ready' AND locale IS NULL LIMIT 1";
+            $dupArgs = $locale !== null && $locale !== '' ? [$siteId, $sha256, $locale] : [$siteId, $sha256];
+            $dup = Db::one($dupQ, $dupArgs);
             if ($dup) {
                 return ['media' => $dup, 'reused' => true, 'upload' => null];
             }
@@ -276,6 +281,7 @@ final class Media
             'size' => $size,
             'sha256' => $sha256 ?: '',
             'status' => 'uploading',
+            'locale' => ($locale !== null && $locale !== '') ? $locale : null,
             'created_at' => Str::now(),
         ]);
         $dir = (string) Env::get('TEMP_DIR', APP_ROOT . '/data/tmp');
@@ -398,12 +404,18 @@ final class Media
         return Db::one('SELECT * FROM media WHERE id = ?', [$m['id']]);
     }
 
-    public static function listOf(string $siteId, int $page = 1, int $per = 24): array
+    public static function listOf(string $siteId, int $page = 1, int $per = 24, ?string $locale = null): array
     {
-        $total = (int) Db::val("SELECT COUNT(*) FROM media WHERE site_id = ? AND status != 'trashed'", [$siteId]);
+        $where = "site_id = ? AND status != 'trashed'";
+        $args = [$siteId];
+        if ($locale !== null && $locale !== '') {
+            $where .= ' AND locale = ?';
+            $args[] = $locale;
+        }
+        $total = (int) Db::val("SELECT COUNT(*) FROM media WHERE {$where}", $args);
         $rows = Db::all(
-            "SELECT * FROM media WHERE site_id = ? AND status != 'trashed' ORDER BY created_at DESC LIMIT ? OFFSET ?",
-            [$siteId, $per, max(0, ($page - 1) * $per)]
+            "SELECT * FROM media WHERE {$where} ORDER BY created_at DESC LIMIT ? OFFSET ?",
+            array_merge($args, [$per, max(0, ($page - 1) * $per)])
         );
         return ['total' => $total, 'page' => $page, 'items' => $rows];
     }
