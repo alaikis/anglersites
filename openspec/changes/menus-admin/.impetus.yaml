@@ -1,14 +1,14 @@
 workflow: full
-phase: open
+phase: build
 issue_id: null
 issue_type: story
 context_compression: beta
-build_mode: null
+build_mode: executing-plans
 build_pause: null
 subagent_dispatch: null
 tdd_mode: null
 isolation: branch
-verify_mode: null
+verify_mode: light
 verify_strategy: standard
 review_profile: standard
 auto_transition: true
@@ -27,4 +27,4 @@ archived: false
 handoff_context: null
 handoff_hash: null
 state_managed_by: manual
-state_note: "open 产物已建，待 design。"
+state_note: "build 完成：迁移 25（menus 表）+ Menus 类 + Render::menu 读 menus（条件过滤/兼容回落）+ 后台管理 + Variants::TARGETS 加 menu（快照/分身）。commit b2edf9d，测试 11/11 + 回归 34/34。待合并。"
