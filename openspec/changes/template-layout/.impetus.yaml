@@ -1,14 +1,14 @@
 workflow: full
-phase: open
+phase: build
 issue_id: null
 issue_type: story
 context_compression: beta
-build_mode: null
+build_mode: executing-plans
 build_pause: null
 subagent_dispatch: null
 tdd_mode: null
 isolation: branch
-verify_mode: null
+verify_mode: light
 verify_strategy: standard
 review_profile: standard
 auto_transition: true
@@ -27,4 +27,4 @@ archived: false
 handoff_context: null
 handoff_hash: null
 state_managed_by: manual
-state_note: "open 产物已建，待 design。"
+state_note: "build 完成：迁移 24（templates.layout）+ Templates::create/update layout 参数 + Render::applyLayout 套骨架（default 兼容）+ MCP 参数 + skills.md 5.3。commit f4e8e45，测试 12/12 + 回归 34/34。待合并。"
