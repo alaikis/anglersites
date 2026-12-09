@@ -116,7 +116,7 @@ if ($keep !== null) {
 }
 
 /* ---------- 1. 解析数据库位置（与 public/index.php 保持同一套规则） ---------- */
-$dbEnv = (string) (Env::get('DB_PATH') ?: 'data/app.sqlite');
+$dbEnv = Env::dbPath();
 $dbPath = backup_abs($dbEnv, $root);
 if (!is_file($dbPath)) {
     backup_fail('DB_NOT_FOUND', '数据库文件不存在：' . $dbPath, 1, $asJson);

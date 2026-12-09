@@ -25,7 +25,7 @@ require $root . '/app/Repo.php';
 require $root . '/app/Compliance.php';
 
 Env::load($root . '/.env');
-$dbPath = Env::get('DB_PATH') ?: ($root . '/data/app.sqlite');
+$dbPath = Env::dbPath();
 if (!str_starts_with($dbPath, '/') && !preg_match('#^[A-Za-z]:[\\\\/]#', $dbPath)) {
     $dbPath = $root . '/' . ltrim($dbPath, './');
 }

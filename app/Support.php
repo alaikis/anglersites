@@ -47,6 +47,26 @@ final class Env
         }
         return in_array(strtolower($v), ['1', 'true', 'yes', 'on'], true);
     }
+
+    /** 实例标识（APP_ID，trim；空表示未设，老实例兼容） */
+    public static function appId(): string
+    {
+        return trim((string) (self::get('APP_ID') ?? ''));
+    }
+
+    /**
+     * DB 路径派生：显式 DB_PATH 优先；否则 APP_ID → data/{APP_ID}/app.sqlite；空 → data/app.sqlite。
+     * 单机多应用部署靠 APP_ID 隔离数据目录，多实例互不覆盖。
+     */
+    public static function dbPath(): string
+    {
+        $explicit = trim((string) (self::get('DB_PATH') ?? ''));
+        if ($explicit !== '') {
+            return $explicit;
+        }
+        $id = self::appId();
+        return $id !== '' ? "data/{$id}/app.sqlite" : 'data/app.sqlite';
+    }
 }
 
 final class Db
