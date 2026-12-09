@@ -163,7 +163,7 @@ CSS;
         return $row ? self::decorate($row) : null;
     }
 
-    public static function create(string $siteId, string $name, array $tokens, string $css = '', string $body = ''): array
+    public static function create(string $siteId, string $name, array $tokens, string $css = '', string $body = '', string $layout = 'default'): array
     {
         $name = trim($name) === '' ? '未命名模板' : trim($name);
         $key = self::uniqueKey($siteId, $name);
@@ -179,10 +179,11 @@ CSS;
             'css' => self::guardCss($css),
             'body' => self::cleanBody($body),
             'format' => self::FORMAT,
+            'layout' => self::normalizeLayout($layout),
             'created_at' => $now,
             'updated_at' => $now,
         ]);
-        Audit::log('template.create', $siteId, 'template', $id, ['key' => $key]);
+        Audit::log('template.create', $siteId, 'template', $id, ['key' => $key, 'layout' => self::normalizeLayout($layout)]);
         return self::find($siteId, $id) ?? [];
     }
 
@@ -204,6 +205,9 @@ CSS;
         }
         if (array_key_exists('body', $patch)) {
             $set['body'] = self::cleanBody((string) $patch['body']);
+        }
+        if (array_key_exists('layout', $patch)) {
+            $set['layout'] = self::normalizeLayout((string) $patch['layout']);
         }
         if (isset($patch['format']) && is_string($patch['format']) && $patch['format'] !== '') {
             $set['format'] = self::FORMAT;
@@ -382,5 +386,25 @@ CSS;
             $i++;
         }
         return $key;
+    }
+
+    /** 页面 layout 预设（分栏骨架，只管结构不管观感） */
+    public const LAYOUTS = ['default', 'hero-split', 'feature-grid', 'cta-band'];
+
+    /** layout 归一：未知值回落 default（兼容旧数据） */
+    public static function normalizeLayout(string $layout): string
+    {
+        return in_array($layout, self::LAYOUTS, true) ? $layout : 'default';
+    }
+
+    /** layout 预设清单（含说明，供后台选择器 / MCP 文档用） */
+    public static function layoutPresets(): array
+    {
+        return [
+            ['key' => 'default', 'label' => '纵向堆叠', 'desc' => '块按顺序从上到下（默认，兼容旧数据）'],
+            ['key' => 'hero-split', 'label' => '双栏 hero', 'desc' => '左文案右图（着陆页首屏常用）'],
+            ['key' => 'feature-grid', 'label' => '特性网格', 'desc' => '多特性卡并排（2-4 列自适应）'],
+            ['key' => 'cta-band', 'label' => '通栏 CTA', 'desc' => '底部行动召唤横幅'],
+        ];
     }
 }

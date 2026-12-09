@@ -444,24 +444,26 @@ MD;
             ],
             [
                 'name' => 'template_create',
-                'description' => '新建模板外观并返回模板 id。tokens 为外观键值：accent/bg/fg/muted 用 #rrggbb，radius 0-28，width 600-1200，font_size 14-20，font_family 取 sans|serif|mono，header_style 取 split|center|minimal，list_style 取 card|plain，hero_title/footer_text 为纯文本',
+                'description' => '新建模板外观并返回模板 id。tokens 为外观键值：accent/bg/fg/muted 用 #rrggbb，radius 0-28，width 600-1200，font_size 14-20，font_family 取 sans|serif|mono，header_style 取 split|center|minimal，list_style 取 card|plain，hero_title/footer_text 为纯文本；layout 取 default|hero-split|feature-grid|cta-band（页面分栏骨架，默认 default）',
                 'scope' => 'site:write',
                 'inputSchema' => $obj([
                     'name' => $str('模板名称'),
                     'tokens' => ['type' => 'object', 'description' => '外观 token 键值对', 'additionalProperties' => true],
                     'css' => $str('自定义 CSS（可选，会过滤脚本与外部链接）'),
+                    'layout' => ['type' => 'string', 'description' => '页面 layout 预设：default|hero-split|feature-grid|cta-band', 'enum' => ['default', 'hero-split', 'feature-grid', 'cta-band']],
                     'apply' => $bool('创建后立即启用'),
                 ], ['name']),
             ],
             [
                 'name' => 'template_update',
-                'description' => '修改模板外观：只传要改的字段，tokens 为增量覆盖',
+                'description' => '修改模板外观：只传要改的字段，tokens 为增量覆盖；layout 可改页面分栏骨架',
                 'scope' => 'site:write',
                 'inputSchema' => $obj([
                     'id' => $str('模板 ID'),
                     'name' => $str('新名称（可选）'),
                     'tokens' => ['type' => 'object', 'description' => '要覆盖的 token（可选）', 'additionalProperties' => true],
                     'css' => $str('自定义 CSS（可选，传空串可清空）'),
+                    'layout' => ['type' => 'string', 'description' => '页面 layout 预设（可选）', 'enum' => ['default', 'hero-split', 'feature-grid', 'cta-band']],
                     'apply' => $bool('保存后立即启用'),
                 ], ['id']),
             ],
@@ -664,7 +666,8 @@ MD;
                     (string) ($in['name'] ?? ''),
                     is_array($in['tokens'] ?? null) ? $in['tokens'] : [],
                     (string) ($in['css'] ?? ''),
-                    (string) ($in['body'] ?? '')
+                    (string) ($in['body'] ?? ''),
+                    (string) ($in['layout'] ?? 'default')
                 );
                 if (!empty($in['apply'])) {
                     Templates::apply($sid, (string) ($tpl['id'] ?? ''));
@@ -685,6 +688,9 @@ MD;
                 }
                 if (array_key_exists('body', $in)) {
                     $patch['body'] = (string) $in['body'];
+                }
+                if (array_key_exists('layout', $in)) {
+                    $patch['layout'] = (string) $in['layout'];
                 }
                 $tpl = Templates::update($sid, $id, $patch);
                 if (!empty($in['apply'])) {
