@@ -118,6 +118,13 @@ $r->post('/onboarding', [AuthPages::class, 'onboarding']);
 
 // 后台
 $r->get('/admin', [Admin::class, 'index']);
+// 租户管理（平台级，非站点级）
+$r->get('/admin/tenants', [Admin::class, 'tenants']);
+$r->get('/admin/tenants/new', [Admin::class, 'tenantNew']);
+$r->post('/admin/tenants/new', [Admin::class, 'tenantStore']);
+$r->get('/admin/tenants/{id}', [Admin::class, 'tenantEdit']);
+$r->post('/admin/tenants/{id}', [Admin::class, 'tenantUpdate']);
+$r->post('/admin/tenants/{id}/status', [Admin::class, 'tenantStatus']);
 $r->get('/admin/s/{site}', [Admin::class, 'dashboard']);
 $r->get('/admin/s/{site}/setup', [Admin::class, 'setup']);
 $r->get('/admin/s/{site}/collections', [Admin::class, 'collections']);
@@ -368,14 +375,31 @@ if (str_starts_with($path, '/preview/')) {
     PublicSite::render($site, $sub, true);
 }
 
-/* ============ 4. 前台站点（按 Host 定位） ============ */
-$reserved = ['/admin', '/api', '/login', '/register', '/logout', '/onboarding', '/assets', '/healthz', '/mcp', '/docs', '/skills.md'];
+/* ============ 4. 前台站点（按 Host 定位；/tenant/ 前缀按租户定位） ============ */
+$reserved = ['/admin', '/api', '/login', '/register', '/logout', '/onboarding', '/assets', '/healthz', '/mcp', '/docs', '/skills.md', '/tenant'];
 $isReserved = false;
 foreach ($reserved as $prefix) {
     if ($path === $prefix || str_starts_with($path, $prefix . '/')) {
         $isReserved = true;
         break;
     }
+}
+
+// 租户路径前缀：/tenant/{slug}/** 按租户定位（sites.tenant_id 过滤）
+if (preg_match('#^/tenant/([a-z0-9-]+)(/.*)?$#', $path, $tm)) {
+    $tenant = Tenants::bySlug($tm[1]);
+    if (!$tenant || $tenant['status'] !== 'active') {
+        Res::securityHeaders();
+        Res::html('租户不存在或已停用', 404);
+        exit;
+    }
+    $tRest = $tm[2] ?? '/';
+    if (str_starts_with($tRest, '/admin')) {
+        Admin::tenantDispatch($tenant, $tRest);
+        exit;
+    }
+    PublicSite::renderInTenant($tenant, $tRest);
+    exit;
 }
 
 if (!$isReserved) {
