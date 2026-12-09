@@ -121,6 +121,7 @@ mcp:
 1. 后台「设置与令牌 → API 令牌」建一个令牌，权限勾上 `site:read`、`schema:read`、`schema:write`、`content:read`、`content:write`、`content:publish`、`site:write`（想让它做模板就必须给 `site:write`）。
 2. 在智能体里新增一个 MCP 服务，地址填 `{$base}/mcp`，请求头带 `Authorization: Bearer <令牌>`。
 3. 连上后先调 `site_info` 核对站点，再按下面流程干活。
+   - 多租户场景：站点归属租户时，按 `X-Site-Id` 头指定目标站点；租户停用则其站点不可访问。
 
 ## 1. MCP 客户端配置
 
@@ -149,6 +150,19 @@ mcp:
 3. `home_set` 把这条设成首页；想还原成文章列表就 `home_clear`。
 4. 打开站点主域名，根路径就是这张页面。
 
+## 3.1 全文搜索（自动收录，无需建索引）
+
+内容（条目正文 / 标题 / 路径 / 媒体名）自动进 SQLite FTS5 索引，访客可经站点 `/search?q=关键词` 检索。
+- 你 `entry_create` / `entry_update` 写的正文即时可搜，不用额外调用。
+- 中文整词可命中；子串搜索自动降级模糊匹配（仍可命中）。
+- 无对应 MCP 写工具——搜索是只读能力，建好内容即生效。
+
+## 3.2 多租户语境（/tenant/ 前缀）
+
+站点归属租户时，MCP 调用按 `X-Site-Id` 头或站点上下文定位，`/tenant/{slug}/...` 前缀不影响工具调用。
+- 租户下多站点：先 `site_info` 确认当前站点，再按 `X-Site-Id` 指定目标站点操作。
+- 租户停用（status=disabled）时其站点不可访问，MCP 调用返回 `SITE_NOT_FOUND`。
+
 ## 4. 正文写法
 
 后台有两种编辑器，对应两种字段类型：
@@ -170,6 +184,18 @@ mcp:
 可用块类型：`paragraph`、`h1`、`h2`、`h3`、`quote`、`code`、`ul`、`ol`、`image`、`hr`。
 不给结构化数组时也可以直接传纯文本（空行分段、`## ` 标题、`> ` 引用），系统会自己转。
 
+### 4.1 块布局画布（layout 自由定位）
+
+每个块可选 `layout` 键做自由画布定位（1200 基线，百分比/px）：
+
+```json
+{"type":"paragraph","text":"...","layout":{"mode":"free","x":0,"y":0,"w":50,"z":0}}
+```
+
+- `mode`：`flow`（默认纵向流）或 `free`（自由定位）
+- `x/y/w/h/z`：坐标与层级（取整钳制，越界上游拦截）
+- 未设 `layout` 的块走纵向堆叠，旧数据像素级不变
+
 ## 5. 外观模板
 
 模板只改观感，不动内容结构，所以可以让智能体放心生成。
@@ -187,7 +213,20 @@ mcp:
 3. `template_apply` 启用；不满意就 `template_update` 微调，或 `template_delete` 回内置默认。
 4. 需要上面没覆盖的细节时，`template_create`/`template_update` 的 `css` 参数可写补充样式（会过滤 `@import`、脚本、外链 url）。
 
-## 5.1 决策方式（强制：单选/多选 + 录入）
+### 5.3 页面 layout 预设（分栏骨架）
+
+模板可选 `layout` 预设套页面骨架（只管结构，观感仍由 token 定）：
+
+| 预设 | 含义 |
+| --- | --- |
+| `default` | 纵向堆叠（默认，兼容旧数据） |
+| `hero-split` | 双栏 hero（左文案右图） |
+| `feature-grid` | 特性卡网格 |
+| `cta-band` | 通栏 CTA 区块 |
+
+`template_create` / `template_update` 的 `layout` 参数选预设；条目 `data.layout` 可覆盖单页骨架。未设走 `default`。
+
+## 5.5 决策方式（强制：单选/多选 + 录入）
 
 做模板或内容前，凡需用户选择处，必须用「单选 / 多选 + 录入(填空)」让用户拍板，禁止只抛开放式文字问答：
 - 选项明确 → 单选（风格 tech/business/minimal/magazine、是否启用模板、首页用哪条）
@@ -195,7 +234,7 @@ mcp:
 - 需具体值 → 录入（品牌名、主色、文案、域名）
 一次问清关键项；可给推荐项，但由用户决定。
 
-## 5.2 模板设计 SOP（内置常规主题 token 预设）
+## 5.6 模板设计 SOP（内置常规主题 token 预设）
 
 内置预设：tech / business / minimal / magazine（用 theme_presets 工具获取，或直接采用）。
 步骤：
@@ -204,7 +243,7 @@ mcp:
 3. template_apply 启用；不满意用 template_update 调 tokens/css/body。
 4. 预览：/admin/s/{site}/templates/preview 。
 
-## 5.3 内容 AI 生成 SOP
+## 5.4 内容 AI 生成 SOP
 
 1. collections_list 确认集合（缺则 collection_create）。
 2. 生成内容：text 字段写富文本 HTML；或 portableText 写块数组（paragraph/h1..h3/quote/code/ul/ol/image/hr）。
@@ -225,6 +264,7 @@ mcp:
 - 人读文档页：`{$base}/docs`
 - 本文档：`{$base}/skills.md`
 - MCP 资源：`anglersites://skills.md`
+- 站内搜索：`{$base}/search?q=关键词`（全文检索，自动收录内容，无需建索引）
 
 MD;
     }
