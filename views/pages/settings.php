@@ -127,6 +127,19 @@ if ($curCurrency !== '' && !in_array($curCurrency, $currencyCodes, true)) {
         </label>
       </div>
       <div style="height:1px;background:var(--c-border);margin:var(--s4) 0"></div>
+      <h3 style="font-size:14px;margin:0 0 var(--s3)">合规页面</h3>
+      <p class="muted" style="font-size:12.5px;margin:0 0 var(--s3);line-height:1.7">
+        隐私政策与服务条款正文，前台 <code>/privacy</code> 与 <code>/terms</code> 自动渲染；页脚自动挂链。留空则对应路由 404。
+      </p>
+      <div class="field">
+        <label for="s-privacy-page">隐私政策正文</label>
+        <textarea id="s-privacy-page" name="privacy_page" rows="6" class="input" placeholder="支持富文本 HTML 或纯文本（空行分段 / ## 标题 / &gt; 引用）"><?= Str::h((string) ($settings['privacy_page'] ?? '')) ?></textarea>
+      </div>
+      <div class="field">
+        <label for="s-terms-page">服务条款正文</label>
+        <textarea id="s-terms-page" name="terms_page" rows="6" class="input" placeholder="支持富文本 HTML 或纯文本"><?= Str::h((string) ($settings['terms_page'] ?? '')) ?></textarea>
+      </div>
+      <div style="height:1px;background:var(--c-border);margin:var(--s4) 0"></div>
       <h3 style="font-size:14px;margin:0 0 var(--s3)">内容分级与合规</h3>
       <p class="muted" style="font-size:12.5px;margin:0 0 var(--s3);line-height:1.7">
         非「通用」分级不允许跑在共享 SaaS 层，需先切到租户自带域名或独立部署。地理规则决定不同国家 / 地区的展示策略；访客位置无法识别时按最严格策略处理，宁可挡住也不放行。

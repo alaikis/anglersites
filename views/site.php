@@ -131,6 +131,19 @@ $ads = Ads::config((string) $site['id']);
 
 <footer style="border-top:1px solid var(--c-border);margin-top:var(--s7);padding:var(--s5) 0;text-align:center;font-size:12.5px;color:var(--c-muted)">
   <?php if ($footerText !== ''): ?><?= Str::h($footerText) ?><?php else: ?><?= Str::h((string) $site['name']) ?> · 由 渔夫建站 驱动<?php endif; ?>
+  <?php
+  // 合规页脚链接：隐私政策 / 服务条款（settings 有正文才显示）
+  $__cp = \Settings::all((string) $site['id']);
+  $__showPrivacy = trim((string) ($__cp['privacy_page'] ?? '')) !== '';
+  $__showTerms = trim((string) ($__cp['terms_page'] ?? '')) !== '';
+  if ($__showPrivacy || $__showTerms):
+  ?>
+  <span style="display:block;margin-top:6px">
+    <?php if ($__showPrivacy): ?><a href="/privacy" style="color:inherit;text-decoration:none">隐私政策</a><?php endif; ?>
+    <?php if ($__showPrivacy && $__showTerms): ?> · <?php endif; ?>
+    <?php if ($__showTerms): ?><a href="/terms" style="color:inherit;text-decoration:none">服务条款</a><?php endif; ?>
+  </span>
+  <?php endif; ?>
 </footer>
 <?php require __DIR__ . '/_consent.php'; ?>
 </body>
