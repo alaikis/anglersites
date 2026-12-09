@@ -1,0 +1,31 @@
+﻿workflow: full
+phase: archive
+issue_id: null
+issue_type: story
+context_compression: beta
+build_mode: null
+build_pause: null
+subagent_dispatch: null
+tdd_mode: null
+isolation: branch
+verify_mode: null
+verify_strategy: standard
+review_profile: standard
+auto_transition: true
+solution_doc: null
+solution_version: 1
+solution_status: active
+base_ref: 54bc41c
+design_doc: docs/superpowers/specs/2026-12-09-tenant-prefix-design.md
+plan: null
+verify_result: pass
+verification_report: docs/superpowers/reports/2026-12-09-tenant-prefix-verify.md
+branch_status: handled
+created_at: 2026-12-09
+verified_at: 2026-12-09
+archived: true
+handoff_context: null
+handoff_hash: null
+state_managed_by: manual
+state_note: "宸插綊妗ｏ紙2026-12-09锛夈€俈erify light PASS锛?6/16 娴嬭瘯 + 鍥炲綊 34/34+18/18+14/14銆傚垎鏀凡鏈湴鍚堝苟鍒?main锛坢erge e12b500锛夛紝ai/administrator/tenant-prefix 宸插垹銆傝矾寰勫墠缂€澶氱鎴凤細/tenant/{slug} + tenants 琛?+ 鍚庡彴绉熸埛绠＄悊锛泃enant_id NULL 鍏煎闆跺洖褰掋€?
+
