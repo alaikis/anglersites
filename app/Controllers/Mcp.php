@@ -226,13 +226,71 @@ mcp:
 
 `template_create` / `template_update` 的 `layout` 参数选预设；条目 `data.layout` 可覆盖单页骨架。未设走 `default`。
 
+### 5.4 模板编辑小白指南（照抄即可用）
+
+不想懂 token 原理，直接套 4 个内置预设 + 改 3 处文案，三步出活：
+
+**第 1 步：选风格预设（让用户单选）**
+
+调 `theme_presets` 拿 4 套内置 token 预设，让用户在「单选」里挑一个风格：
+
+| 预设 | 气质 | 主色 | 适用 |
+| --- | --- | --- | --- |
+| `tech` | 科技/产品 | 靛蓝 #4f46e5 | SaaS、AI 工具、开发者 |
+| `business` | 企业/信赖 | 墨绿 #0f6f5c | 金融、咨询、B2B |
+| `minimal` | 极简/文艺 | 炭黑 #111827 | 个人站、作品集 |
+| `magazine` | 杂志/暖色 | 砖红 #c2410c | 媒体、博客、电商 |
+
+**第 2 步：一键建模板（套预设 + 改 3 处文案）**
+
+```
+template_create：
+  name   = 用户起的模板名
+  tokens = theme_presets 返回的对应预设（整包传入，别手填 token）
+  layout = 按场景选（见 5.3）
+  apply  = false（先不启用，预览满意再 apply）
+```
+
+建完只改 3 处即可个性化，其余全走预设默认：
+1. `hero_title`：首页大标题（如「用 AI 把官网、内容与多语言一起长出来」）
+2. `footer_text`：页脚版权（如「© 2026 你的公司」）
+3. `accent`：想换主色就只改这一个（如 #c2410c），其它 token 保持预设
+
+**第 3 步：启用 + 预览**
+
+```
+template_apply（启用）
+→ 浏览器开 /admin/s/{site}/templates/preview 看效果
+→ 不满意：template_update 调 tokens（增量覆盖）或 css（补充样式，自动过滤 @import/脚本/外链）
+→ 回退：template_delete 删掉，回内置默认
+```
+
+**需要自定义细节才动这些（平时不用碰）：**
+
+- 换字体：`font_family` = sans/serif/mono
+- 调圆角：`radius` 0-28（杂志风小、科技风大）
+- 调内容宽度：`width` 600-1200（文章窄、落地页宽）
+- 页头布局：`header_style` = split（品牌左菜单右）/ center（居中）/ minimal（无菜单）
+- 列表样式：`list_style` = card（卡片）/ plain（纯文字）
+- 补充 CSS：`css` 参数写自定义样式（只追加，不改系统 token 变量）
+
+**模板编辑边界（别越界）：**
+- 模板只改观感（token/css/body 骨架），**不动内容数据**（条目正文走 5.4 内容 SOP）
+- 内容放块编辑器（portableText），模板只定「穿什么衣服」，块定「站什么位置」
+- 页面分栏（hero-split 等）是模板的 layout 预设，块自由定位是块的 layout 键，两者分工不冲突
+
 ## 5.5 决策方式（强制：单选/多选 + 录入）
 
 做模板或内容前，凡需用户选择处，必须用「单选 / 多选 + 录入(填空)」让用户拍板，禁止只抛开放式文字问答：
 - 选项明确 → 单选（风格 tech/business/minimal/magazine、是否启用模板、首页用哪条）
 - 可多个 → 多选（需要哪些页面/区块/字段）
 - 需具体值 → 录入（品牌名、主色、文案、域名）
-一次问清关键项；可给推荐项，但由用户决定。
+
+**模板小白接入（3 步出活，照 5.4 即可）**：
+1. `theme_presets` → 让用户单选 1 个风格预设
+2. `template_create`（tokens=整包预设 + layout + 改 3 处文案 hero_title/footer_text/accent）
+3. `template_apply` → 预览 → 不满意 `template_update` 微调
+不懂 token 原理也能套预设直接出模板，只有要个性化细节才动单条 token。
 
 ## 5.6 模板设计 SOP（内置常规主题 token 预设）
 
@@ -243,7 +301,7 @@ mcp:
 3. template_apply 启用；不满意用 template_update 调 tokens/css/body。
 4. 预览：/admin/s/{site}/templates/preview 。
 
-## 5.4 内容 AI 生成 SOP
+## 5.7 内容 AI 生成 SOP
 
 1. collections_list 确认集合（缺则 collection_create）。
 2. 生成内容：text 字段写富文本 HTML；或 portableText 写块数组（paragraph/h1..h3/quote/code/ul/ol/image/hr）。
