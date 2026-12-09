@@ -14,7 +14,7 @@ declare(strict_types=1);
 
 final class Variants
 {
-    public const TARGETS = ['entry', 'block', 'tag', 'field'];
+    public const TARGETS = ['entry', 'block', 'tag', 'field', 'menu'];
     public const STATUSES = ['draft', 'active', 'paused'];
 
     /** @var array<string,array{0:?array,1:string}> */

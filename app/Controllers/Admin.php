@@ -464,6 +464,56 @@ final class Admin
         ];
     }
 
+    /* ---------------- 导航菜单管理 ---------------- */
+
+    public static function menus(array $args): void
+    {
+        $c = self::ctx((string) $args['site'], 'menus');
+        $sid = (string) $c['site']['id'];
+        Res::html(Views::admin('menus', [
+            'site' => $c['site'],
+            'menus' => Menus::allOf($sid),
+            'ctx' => $c,
+        ], $c['site'], '导航菜单'));
+    }
+
+    public static function menuCreate(array $args): void
+    {
+        Auth::assertCsrf();
+        $c = self::ctx((string) $args['site'], 'menus');
+        $sid = (string) $c['site']['id'];
+        $post = Req::body();
+        Menus::create($sid, $post);
+        Audit::log('menu.create', $sid, 'menu', null, ['label' => (string) ($post['label'] ?? '')]);
+        self::go((string) $c['site']['slug'], '/menus', '菜单项已添加');
+    }
+
+    public static function menuUpdate(array $args): void
+    {
+        Auth::assertCsrf();
+        $c = self::ctx((string) $args['site'], 'menus');
+        $sid = (string) $c['site']['id'];
+        $post = Req::body();
+        try {
+            Menus::update($sid, (string) $args['id'], $post);
+        } catch (HttpError $e) {
+            self::go((string) $c['site']['slug'], '/menus', '', $e->getMessage());
+            return;
+        }
+        Audit::log('menu.update', $sid, 'menu', (string) $args['id']);
+        self::go((string) $c['site']['slug'], '/menus', '菜单项已更新');
+    }
+
+    public static function menuDelete(array $args): void
+    {
+        Auth::assertCsrf();
+        $c = self::ctx((string) $args['site'], 'menus');
+        $sid = (string) $c['site']['id'];
+        Menus::delete($sid, (string) $args['id']);
+        Audit::log('menu.delete', $sid, 'menu', (string) $args['id']);
+        self::go((string) $c['site']['slug'], '/menus', '菜单项已删除');
+    }
+
     /* ---------------- 仪表盘 ---------------- */
 
     /**
