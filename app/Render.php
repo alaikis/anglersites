@@ -29,12 +29,12 @@ final class Render
                 (string) ($entry['id'] ?? '')
             );
             if (trim($html) !== '') {
-                return $html;
+                return self::applyLayout($entry, $html);
             }
         }
         $body = $entry['data']['body'] ?? '';
         if (!is_array($body)) {
-            return self::portableToHtml($body);
+            return self::applyLayout($entry, self::portableToHtml($body));
         }
         $siteId = (string) ($entry['site_id'] ?? '');
         $entryId = (string) ($entry['id'] ?? '');
@@ -66,7 +66,60 @@ final class Render
             }
             $out[] = $block;
         }
-        return self::portableToHtml($out);
+        return self::applyLayout($entry, self::portableToHtml($out));
+    }
+
+    /**
+     * 按条目/模板 layout 预设套页面骨架（分栏结构）。
+     * layout 来源：条目 data.layout 优先，否则模板 layout，否则 default。
+     * default = 原样返回（兼容零回归）；其它预设包一层语义化分栏容器。
+     */
+    private static function applyLayout(array $entry, string $html): string
+    {
+        $layout = (string) ($entry['data']['layout'] ?? '');
+        if ($layout === '') {
+            // 取当前生效模板的 layout（经 settings template.active，非 active 列）
+            $siteId = (string) ($entry['site_id'] ?? '');
+            if ($siteId !== '') {
+                $tpl = \Templates::active($siteId);
+                $layout = (string) ($tpl['layout'] ?? 'default');
+            }
+        }
+        $layout = \Templates::normalizeLayout($layout);
+        if ($layout === 'default') {
+            return $html;
+        }
+        // 分栏骨架：把 $html 按块拆段（<section>/<div class="block">边界），套预设容器
+        // hero-split：前 1/3 内容左栏 + 后 2/3 右栏（简化：前后两半）
+        // feature-grid：拆成卡片网格
+        // cta-band：整体套通栏横幅
+        $sections = preg_split('/(<section[\s>])/i', $html, -1, PREG_SPLIT_DELIM_CAPTURE);
+        $blocks = [];
+        $buf = '';
+        foreach ($sections as $seg) {
+            if (str_starts_with($seg, '<section')) {
+                if (trim($buf) !== '') $blocks[] = $buf;
+                $buf = $seg;
+            } else {
+                $buf .= $seg;
+            }
+        }
+        if (trim($buf) !== '') $blocks[] = $buf;
+        $html = implode('', $blocks);
+
+        return match ($layout) {
+            'hero-split' => '<div class="layout-hero-split"><div class="hero-copy">' . self::half($blocks, 0) . '</div><div class="hero-media">' . self::half($blocks, 1) . '</div></div>',
+            'feature-grid' => '<div class="layout-feature-grid">' . implode('', array_map(static fn($b): string => '<div class="feature-card">' . $b . '</div>', $blocks)) . '</div>',
+            'cta-band' => '<div class="layout-cta-band">' . $html . '</div>',
+            default => $html,
+        };
+    }
+
+    /** 取块数组的前半（col=0）或后半（col=1） */
+    private static function half(array $blocks, int $col): string
+    {
+        $n = intdiv(count($blocks) + 1, 2);
+        return $col === 0 ? implode('', array_slice($blocks, 0, $n)) : implode('', array_slice($blocks, $n));
     }
 
     /** 兼容两种写法：纯字符串（按空行分段）与块数组（可视化编辑产物） */
