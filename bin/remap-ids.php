@@ -26,7 +26,7 @@ foreach ($argv ?? [] as $a) {
     elseif ($a === '--dry-run') { $opt['dry-run'] = true; }
 }
 
-$dbPath = $opt['db'] ?: (Env::get('DB_PATH') ?: 'data/app.sqlite');
+$dbPath = $opt['db'] ?: Env::dbPath();
 if (!str_starts_with($dbPath, '/') && !preg_match('#^[A-Za-z]:[\\\\/]#', $dbPath)) {
     $dbPath = $root . '/' . ltrim($dbPath, './');
 }

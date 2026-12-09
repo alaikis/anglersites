@@ -57,7 +57,7 @@ if (!Env::get('APP_SECRET')) {
     exit;
 }
 
-$dbPath = Env::get('DB_PATH') ?: 'data/app.sqlite';
+$dbPath = Env::dbPath();
 if (!str_starts_with($dbPath, '/') && !preg_match('#^[A-Za-z]:[\\\\/]#', $dbPath)) {
     $dbPath = $root . '/' . ltrim($dbPath, './');
 }

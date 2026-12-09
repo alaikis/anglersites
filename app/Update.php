@@ -96,24 +96,46 @@ final class Update
 
     public static function dataDir(): string
     {
-        $db = (string) (Env::get('DB_PATH') ?? 'data/app.sqlite');
-        $dir = str_replace('\\', '/', dirname($db));
-        return self::abs($dir === '.' ? 'data' : $dir, 'data');
+        // 显式 DB_PATH 设定时用其父目录（兼容绝对路径部署）
+        $db = trim((string) (Env::get('DB_PATH') ?? ''));
+        if ($db !== '') {
+            $dir = str_replace('\\', '/', dirname($db));
+            return self::abs($dir === '.' ? 'data' : $dir, 'data');
+        }
+        // 未设 DB_PATH：APP_ID 隔离数据目录（多应用部署互不覆盖），空回退 data/
+        $id = Env::appId();
+        return self::abs($id !== '' ? "data/{$id}" : 'data', 'data');
     }
 
     public static function tempDir(): string
     {
-        return self::abs((string) (Env::get('TEMP_DIR') ?? 'data/tmp'), 'data/tmp');
+        $explicit = trim((string) (Env::get('TEMP_DIR') ?? ''));
+        if ($explicit !== '') {
+            return self::abs($explicit, 'data/tmp');
+        }
+        $id = Env::appId();
+        return self::abs($id !== '' ? "data/{$id}/tmp" : 'data/tmp', 'data/tmp');
     }
 
     public static function logDir(): string
     {
-        return self::abs((string) (Env::get('LOG_DIR') ?? 'data/logs'), 'data/logs');
+        $explicit = trim((string) (Env::get('LOG_DIR') ?? ''));
+        if ($explicit !== '') {
+            return self::abs($explicit, 'data/logs');
+        }
+        $id = Env::appId();
+        return self::abs($id !== '' ? "data/{$id}/logs" : 'data/logs', 'data/logs');
     }
 
     public static function backupDir(): string
     {
-        return self::abs((string) (Env::get('BACKUP_DIR') ?? 'backups'), 'backups');
+        $explicit = trim((string) (Env::get('BACKUP_DIR') ?? ''));
+        if ($explicit !== '') {
+            return self::abs($explicit, 'backups');
+        }
+        // 多实例备份进 data/{APP_ID}/backups（不再顶层 backups/），老实例（APP_ID 空）仍顶层 backups/
+        $id = Env::appId();
+        return self::abs($id !== '' ? "data/{$id}/backups" : 'backups', 'backups');
     }
 
     private static function cacheFile(): string
@@ -373,8 +395,10 @@ final class Update
             }
             $out['steps'][] = '覆盖前预检通过（目标目录可写）';
 
-            /* 4. 备份现有代码 */
-            $backup = self::backupDir() . '/code-' . $from . '-' . $stamp . '.zip';
+            /* 4. 备份现有代码（文件名加 APP_ID 前缀，多实例同目录不撞名） */
+            $id = Env::appId();
+            $prefix = $id !== '' ? "code-{$id}-" : 'code-';
+            $backup = self::backupDir() . '/' . $prefix . $from . '-' . $stamp . '.zip';
             $bk = self::zipTree(self::root(), $backup);
             if (!$bk['ok']) {
                 $out['message'] = '备份现有代码失败（' . $bk['error'] . '），未做任何修改，已中止。';
@@ -913,7 +937,10 @@ final class Update
 
     private static function pruneBackups(): void
     {
-        $files = glob(self::backupDir() . '/code-*.zip') ?: [];
+        // 仅清理本实例的备份（APP_ID 前缀匹配），不误删其它实例
+        $id = Env::appId();
+        $pattern = $id !== '' ? "code-{$id}-*.zip" : 'code-*.zip';
+        $files = glob(self::backupDir() . '/' . $pattern) ?: [];
         if (count($files) <= self::KEEP_BACKUPS) {
             return;
         }

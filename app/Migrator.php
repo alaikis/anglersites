@@ -58,7 +58,7 @@ final class Migrator
     {
         $raw = '';
         if (class_exists('Env')) {
-            $raw = (string) (Env::get('DB_PATH') ?? '');
+            $raw = (string) Env::dbPath();
         }
         if ($raw === '') {
             $raw = 'data/app.sqlite';
