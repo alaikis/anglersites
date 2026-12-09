@@ -301,7 +301,99 @@ template_apply（启用）
 3. template_apply 启用；不满意用 template_update 调 tokens/css/body。
 4. 预览：/admin/s/{site}/templates/preview 。
 
-## 5.7 内容 AI 生成 SOP
+## 5.8 模板标签速查（body 里写 [[tag]]，比 WordPress shortcode 更强）
+
+模板 `body` 里用 `[[tag:ref 参数...]]` 展开成真实内容。双层括号（与 HTML 属性区分）。
+不执行 PHP，输出过净化；未识别标签原样保留；缺数据输出空串，任何情况不 500。
+
+**模板源专用标签（5 种）**：
+
+| 标签 | 作用 | 常用参数 |
+| --- | --- | --- |
+| `[[field:title]]` | 条目标题 | `as=h1`（包 h1/h2/p/span）、`variant=` |
+| `[[field:body]]` | 条目正文（已含区块分身替换） | `variant=` |
+| `[[field:excerpt limit=120]]` | 正文摘要 | `limit`、`as` |
+| `[[field:date]]` | 发布时间 | `as` |
+| `[[field:url]]` | 条目地址 / 出链接 | `link`、`label`、`as=a` |
+| `[[field:任意自定义键]]` | 取条目 data 里任意字段 | 纯文本输出 |
+| `[[site:name]]` | 站点名 | 也支持 `[[site:url]]`、`[[site:year]]` |
+| `[[token:accent]]` | 外观 token 取值（颜色/字号等） | 见 5 节 token 表 |
+| `[[list:posts limit=5]]` | 集合文章列表 | `limit`（ref 写集合 slug，缺省 posts） |
+| `[[media:ref]]` | 图片/视频（签名 URL） | `url`（纯地址）、`link`、`alt`、`width` |
+
+**正文/模板通用标签（5 种，Shortcodes）**：
+
+| 标签 | 作用 |
+| --- | --- |
+| `[[slot:主ref label="文案"]]` | 响应槽链接（按条件池/兜底池出内容） |
+| `[[asset:apk-main]]` | 签名下载链接；`img` 参数内联成图片 |
+| `[[route:spring-promo]]` | slug 路由跳转 |
+| `[[term:category/guides list=5]]` | 分类归档链接 / 该分类下文章列表 |
+| `[[terms:category]]` | 全部分类/标签列表 |
+
+**两个通用参数（WordPress 没有的超集）**：
+
+- `variant="ref"`：引用一个 `target=tag` 的分身，按访客条件覆盖该标签结果（A/B 换文案/换图）
+  例：`[[field:title variant=hero-title]]` → 命中分身则出分身文案，否则原标题
+- `when="cond"`：就地条件判断，不成立整段不输出
+  例：`[[media:promo when="device=mobile"]]`、`[[site:url when="country in JP,US"]]`
+  条件语法：`field op value; field op value`，op 取 `=` `!=` `>` `>=` `<` `<=` `in` `not_in`
+
+### 5.9 多语言说明（多语言站点操作）
+
+渔夫建站多语言（i18n）已内置，智能体建多语言站点流程：
+
+1. **语言解析优先级**：cookie 偏好 → `Accept-Language` → `?lang=` 查询 → 站点默认（`locale` 设置）
+2. **按语言建条目**：`entry_create` 同 slug 不同 `locale`（`zh-CN`/`ja`/`en`…），默认版 `locale` 留空
+   - 命中该语言版 → 回落默认版（locale NULL）→ 回落任意已发布版
+3. **hreflang 自动出**：某 slug 有 ≥2 个已发布语言版本 → 页面自动出 `<link rel="alternate">` + `x-default`
+4. **语言前缀路由**：`/ja/articles/1` 自动选日文版（无需手动改 URL 结构）
+5. **后台多语言面板**：`/admin/s/{site}/i18n` 管理各语言版条目
+
+**媒体多语言限制**：当前 `media_assets` 无 `locale` 维度，媒体 alt/封面**不分语言版本**（日本访客与中文访客看同一张图同一份 alt）。如需媒体多语言（按语言出 alt/本地化封面），需后续扩展（迁移加 `media_assets.locale` + `I18n::pickMediaVersion`）——见独立变更 `media-i18n`。
+
+### 5.10 三个可抄的模板 body 骨架
+
+**默认文章页**（单条目详情）：
+
+```html
+<article>
+  <h1 class="hero-title">[[field:title]]</h1>
+  <p class="meta">[[field:date]] · [[site:name]]</p>
+  [[field:body]]
+  <p><a href="[[field:url]]">分享本页</a></p>
+</article>
+```
+
+**落地页**（hero + 特性列表 + CTA）：
+
+```html
+<section class="hero">
+  <h1>[[field:title variant=hero-title]]</h1>
+  <p>[[field:excerpt limit=160]]</p>
+  <img src="[[media:hero url]]" alt="[[site:name]]">
+  <a class="btn" href="[[asset:apk-main]]">[[slot:main label="免费下载"]]</a>
+</section>
+<section class="features">
+  <h2>最新动态</h2>
+  [[list:posts limit=5]]
+</section>
+<section class="cta" when="device=mobile">
+  <p>移动端专属优惠</p>
+</section>
+```
+
+**归档页**（分类列表）：
+
+```html
+<h1>[[term:category/{slug}]]</h1>
+[[term:category/{slug} list=10]]
+<p><a href="[[route:home]]">返回首页</a></p>
+```
+
+照抄改文案即可，标签自动展开成真实内容；`variant`/`when` 按需加。
+
+## 5.11 内容 AI 生成 SOP
 
 1. collections_list 确认集合（缺则 collection_create）。
 2. 生成内容：text 字段写富文本 HTML；或 portableText 写块数组（paragraph/h1..h3/quote/code/ul/ol/image/hr）。
