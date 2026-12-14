@@ -60,7 +60,7 @@ const AnglerSites = (() => {
 
   // 媒体上传：三段式（begin -> put -> complete）
   async function uploadFile(file, siteSlug, onProgress) {
-    const begin = await fetch('/api/media/begin', {
+    const begin = await fetch('/api/v1/media/begin', {
       method: 'POST', credentials: 'same-origin',
       headers: { 'Content-Type': 'application/json', 'X-Site-Id': siteSlug },
       body: JSON.stringify({ filename: file.name, mime: file.type || 'application/octet-stream', size: file.size })
@@ -82,7 +82,7 @@ const AnglerSites = (() => {
       offset += chunkSize;
       if (onProgress) onProgress(Math.min(100, Math.round(offset / file.size * 100)));
     }
-    const done = await fetch('/api/media/' + b.media.id + '/complete', {
+    const done = await fetch('/api/v1/media/' + b.media.id + '/complete', {
       method: 'POST', credentials: 'same-origin',
       headers: { 'Content-Type': 'application/json', 'X-Site-Id': siteSlug },
       body: JSON.stringify({})
