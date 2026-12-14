@@ -99,16 +99,18 @@ final class Mcp
             $slots .= '| `' . $k . '` | ' . $s['label'] . ' | ' . $rule . ' | ' . ($def === '' ? '（空）' : $def) . " |\n";
         }
 
+        $appVersion = trim((string) @file_get_contents(APP_ROOT . '/VERSION')) ?: '1.0.0';
+
         return <<<MD
 ---
 name: anglersites
 title: 渔夫建站（AnglerSites）
 description: 用智能体管理站点：建内容模型、写页面、把页面设为首页、生成整套外观模板。
-version: 1.1.0
+version: {$appVersion}
 mcp:
   transport: http
   url: {$base}/mcp
-  auth: "Authorization: Bearer <站点访问令牌>"
+  auth: "Authorization: Bearer <站点访问令牌>（或 HTTP Basic：邮箱:密码 + ?site=<slug>）"
   resources: ["anglersites://skills.md"]
 ---
 
@@ -120,8 +122,9 @@ mcp:
 
 1. 后台「设置与令牌 → API 令牌」建一个令牌，权限勾上 `site:read`、`schema:read`、`schema:write`、`content:read`、`content:write`、`content:publish`、`site:write`（想让它做模板就必须给 `site:write`）。
 2. 在智能体里新增一个 MCP 服务，地址填 `{$base}/mcp`，请求头带 `Authorization: Bearer <令牌>`。
+   - 令牌绑定单个站点：所有工具调用都作用在该令牌所属站点上，无需也无法在调用中切换站点。
+   - 备选鉴权：HTTP Basic（请求头 `Authorization: Basic <base64(邮箱:密码)>`），可用 `?site=<slug>` 指定该账号下的站点，否则取账号第一个站点；Basic 凭据拥有全部权限。
 3. 连上后先调 `site_info` 核对站点，再按下面流程干活。
-   - 多租户场景：站点归属租户时，按 `X-Site-Id` 头指定目标站点；租户停用则其站点不可访问。
 
 ## 1. MCP 客户端配置
 
@@ -159,9 +162,10 @@ mcp:
 
 ## 3.2 多租户语境（/tenant/ 前缀）
 
-站点归属租户时，MCP 调用按 `X-Site-Id` 头或站点上下文定位，`/tenant/{slug}/...` 前缀不影响工具调用。
-- 租户下多站点：先 `site_info` 确认当前站点，再按 `X-Site-Id` 指定目标站点操作。
-- 租户停用（status=disabled）时其站点不可访问，MCP 调用返回 `SITE_NOT_FOUND`。
+站点归属租户时，前台按 `/tenant/{slug}/...` 前缀访问；MCP 调用与此无关：
+- MCP 站点由鉴权决定：Bearer 令牌绑定固定站点；Basic 凭据按 `?site=<slug>` 或账号站点解析。**不读 `X-Site-Id` 头**，传了也无效。
+- 想在租户下多站点操作：给每个站点各建一个令牌（或用 Basic + `?site=`），换站点即换令牌。
+- 租户停用（status=disabled）只影响前台 `/tenant/{slug}/...` 路径（404）；只要站点行未删除，MCP 调用照常可用，不会返回 `SITE_NOT_FOUND`。
 
 ## 4. 正文写法
 
@@ -211,7 +215,9 @@ mcp:
 1. `template_list` 看现有模板与 `slots` 规则。
 2. `template_create`：给 `name` 和一组 `tokens`（比如主色 `#c2410c`、衬线字体、卡片列表），先不启用。
 3. `template_apply` 启用；不满意就 `template_update` 微调，或 `template_delete` 回内置默认。
-4. 需要上面没覆盖的细节时，`template_create`/`template_update` 的 `css` 参数可写补充样式（会过滤 `@import`、脚本、外链 url）。
+4. 需要上面没覆盖的细节时，`template_create`/`template_update` 还有两个参数：
+   - `css`：写补充样式（会过滤 `@import`、脚本、外链 url）；
+   - `body`：模板页面骨架 HTML，可写 `[[tag]]` 短标签展开真实内容（见 5.8），留空则用内置默认骨架。
 
 ### 5.3 页面 layout 预设（分栏骨架）
 
@@ -344,7 +350,7 @@ template_apply（启用）
 渔夫建站多语言（i18n）已内置，智能体建多语言站点流程：
 
 1. **语言解析优先级**：cookie 偏好 → `Accept-Language` → `?lang=` 查询 → 站点默认（`locale` 设置）
-2. **按语言建条目**：`entry_create` 同 slug 不同 `locale`（`zh-CN`/`ja`/`en`…），默认版 `locale` 留空
+2. **按语言建条目**：`entry_create` 的 `data.locale` 传语言 tag（`zh-CN`/`ja`/`en`…，条目维度特殊键，不进字段数据），同 slug 不同 locale 即多语言版本；默认版 `locale` 留空
    - 命中该语言版 → 回落默认版（locale NULL）→ 回落任意已发布版
 3. **hreflang 自动出**：某 slug 有 ≥2 个已发布语言版本 → 页面自动出 `<link rel="alternate">` + `x-default`
 4. **语言前缀路由**：`/ja/articles/1` 自动选日文版（无需手动改 URL 结构）
@@ -404,6 +410,9 @@ template_apply（启用）
 
 - `UNAUTHENTICATED`：令牌没带上或已失效。
 - `INSUFFICIENT_SCOPE`：令牌缺权限范围。
+- `BAD_CREDENTIALS`：HTTP Basic 账号或密码不正确。
+- `NO_SITE`：Basic 凭据名下没有可用站点。
+- `SITE_NOT_FOUND`：令牌所属站点不存在或已删除。
 - `FIELDS_EMPTY`：字段结构不能为空，至少留一个字段。
 - `TEMPLATE_NOT_FOUND`：模板 id/key 不存在。
 - `VALIDATION`：字段校验没过，按返回的字段名补数据。

@@ -494,7 +494,7 @@ final class Entries
             'updated_at' => Str::now(),
         ], 'id = :id', ['id' => $entryId]);
         self::revision($entryId, $rev, $data, 'published');
-        Audit::log('content.publish', $siteId, $entryId, ['rev' => $rev]);
+        Audit::log('content.publish', $siteId, 'entry', $entryId);
         Search::syncEntry(self::get($siteId, $entryId));
         return self::get($siteId, $entryId);
     }

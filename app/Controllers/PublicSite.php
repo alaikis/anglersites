@@ -42,8 +42,32 @@ final class PublicSite
             Res::html($out['html'], $out['status']);
         }
         // 合规页面：/privacy 与 /terms（站点级，正文存 settings.privacy_page / terms_page）
-        if (!$preview && in_array($path, ['/privacy', '/terms'], true)) {
-            self::compliancePage($site, $path);
+        // settings 未配置时回落到已发布的 pages 条目（slug=privacy/terms），让智能体经 MCP 建的政策页可用
+        $compPath = rtrim($path, '/');
+        if (!$preview && in_array($compPath, ['/privacy', '/terms'], true)) {
+            $settings = Settings::all($siteId);
+            $key = $compPath === '/privacy' ? 'privacy_page' : 'terms_page';
+            if (trim((string) ($settings[$key] ?? '')) !== '') {
+                self::compliancePage($site, $compPath);
+                return;
+            }
+            $pagesCol = null;
+            foreach (Collections::listOf($siteId) as $c) {
+                if ((string) $c['slug'] === 'pages') {
+                    $pagesCol = $c;
+                    break;
+                }
+            }
+            $entry = $pagesCol !== null ? Entries::publicFind($siteId, $pagesCol, trim($compPath, '/')) : null;
+            if ($entry !== null) {
+                $out = self::build($site, $compPath, null, $lang);
+                $out['html'] = Shortcodes::render($out['html'], $site);
+                Res::securityHeaders();
+                Res::html($out['html'], $out['status']);
+                return;
+            }
+            Res::securityHeaders();
+            Res::html('该站点尚未设置' . ($compPath === '/privacy' ? '隐私政策' : '服务条款') . '。', 404);
             return;
         }
         // 站内搜索：/search?q=keyword

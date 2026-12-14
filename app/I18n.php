@@ -166,7 +166,10 @@ final class I18n
         }
         $out = [];
         foreach (array_keys($versions) as $k) {
-            $out[] = ['lang' => $k, 'href' => $baseUrl . '/' . $slug, 'xDefault' => $k === (string) $defaultTag];
+            $isDefault = $k === (string) $defaultTag || $k === 'default';
+            // 默认版走裸路径，其它语言版走 /{lang}/{slug} 前缀路径（与前台路由一致）
+            $url = $isDefault ? '/' . $slug : '/' . $k . '/' . $slug;
+            $out[] = ['lang' => $k, 'href' => $baseUrl . $url, 'xDefault' => $isDefault];
         }
         return $out;
     }

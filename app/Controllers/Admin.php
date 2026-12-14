@@ -357,14 +357,19 @@ final class Admin
         if ($err !== '') {
             $q['err'] = $err;
         }
+        $frag = '';
+        if (($hashPos = strpos($path, '#')) !== false) {
+            $frag = substr($path, $hashPos);
+            $path = substr($path, 0, $hashPos);
+        }
         // 平台级路由（siteSlug 空且 path 以 /admin/ 开头）：不带 /s/{slug} 段
         if ($siteSlug === '' && str_starts_with($path, '/admin/')) {
-            $url = $path . ($q ? '?' . http_build_query($q) : '');
+            $url = $path . ($q ? '?' . http_build_query($q) : '') . $frag;
             Res::redirect($url);
             return;
         }
         $sep = str_contains($path, '?') ? '&' : '?';
-        $url = '/admin/s/' . rawurlencode($siteSlug) . $path . ($q ? $sep . http_build_query($q) : '');
+        $url = '/admin/s/' . rawurlencode($siteSlug) . $path . ($q ? $sep . http_build_query($q) : '') . $frag;
         Res::redirect($url);
     }
 
