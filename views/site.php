@@ -69,15 +69,46 @@ $ads = Ads::config((string) $site['id']);
 </head>
 <body data-site-id="<?= Str::h((string) ($site['id'] ?? '')) ?>">
 <header class="site-header">
-  <div class="wrap">
+  <div class="wrap row" style="align-items:center;justify-content:space-between">
     <a href="/" class="brand" style="color:inherit"><span class="brand-mark"><?= Str::h(mb_substr((string) $site['name'], 0, 1)) ?></span> <?= Str::h((string) $site['name']) ?></a>
     <nav class="row" style="gap:var(--s4);font-size:13.5px">
       <?php foreach ($menu as $m): ?>
         <a href="<?= Str::h((string) $m['href']) ?>"><?= Str::h((string) $m['label']) ?></a>
       <?php endforeach; ?>
+      <?php
+        // 多语言切换器：站点注册了 ≥2 语言时显示。浏览器自动识别已由 Accept-Language 完成，
+        // 这里提供人工下拉；选项走 /{lang}/{path} 前缀路由（写 lang_pref cookie 后跳转）。
+        $__langs = array_filter(array_map('strval', $langs ?? []));
+        $__cur = (string) ($lang ?? '');
+        $__path = (string) ($path ?? '');
+        if (count($__langs) >= 2):
+        ?>
+        <label class="lang-switch" style="display:flex;align-items:center;gap:6px;font-size:13px;color:var(--c-muted)">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="flex:none"><circle cx="12" cy="12" r="10"/><path d="M2 12h20M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg>
+          <select data-lang-switch="<?= Str::h($__path) ?>">
+            <option value="" <?= ($__cur === '' || $__cur === null) ? 'selected' : '' ?>>自动识别</option>
+            <?php foreach ($__langs as $__l): ?>
+              <option value="<?= Str::h($__l) ?>" <?= $__cur === $__l ? 'selected' : '' ?>><?= Str::h((string) $__l) ?></option>
+            <?php endforeach; ?>
+          </select>
+        </label>
+        <?php endif; ?>
     </nav>
   </div>
 </header>
+<script>
+(function(){
+  var s = document.querySelector('select[data-lang-switch]');
+  if (!s) return;
+  s.addEventListener('change', function () {
+    var v = this.value;
+    var base = this.getAttribute('data-lang-switch') || '/';
+    var target = v ? '/' + v + base : base;
+    document.cookie = 'lang_pref=' + (v || '') + ';path=/;max-age=31536000';
+    location.href = target;
+  });
+})();
+</script>
 
 <main class="site-body">
 <?php if (($theme_body ?? '') !== ''): ?>
@@ -132,10 +163,21 @@ $ads = Ads::config((string) $site['id']);
 <footer style="border-top:1px solid var(--c-border);margin-top:var(--s7);padding:var(--s5) 0;text-align:center;font-size:12.5px;color:var(--c-muted)">
   <?php if ($footerText !== ''): ?><?= Str::h($footerText) ?><?php else: ?><?= Str::h((string) $site['name']) ?> · 由 渔夫建站 驱动<?php endif; ?>
   <?php
-  // 合规页脚链接：隐私政策 / 服务条款（settings 有正文才显示）
+  // 合规页脚链接：隐私政策 / 服务条款（settings 正文优先；未配置时按已发布的 pages 条目回落）
   $__cp = \Settings::all((string) $site['id']);
   $__showPrivacy = trim((string) ($__cp['privacy_page'] ?? '')) !== '';
   $__showTerms = trim((string) ($__cp['terms_page'] ?? '')) !== '';
+  if (!$__showPrivacy || !$__showTerms):
+    $__col = \Db::one("SELECT id FROM collections WHERE site_id = ? AND slug = 'pages' AND deleted_at IS NULL", [(string) $site['id']]);
+    if ($__col !== null):
+      foreach (['privacy' => &$__showPrivacy, 'terms' => &$__showTerms] as $__slug => &$__flag):
+        if (!$__flag):
+          $__e = \Db::one('SELECT id FROM entries WHERE site_id = ? AND collection_id = ? AND slug = ? AND status = ? AND deleted_at IS NULL', [(string) $site['id'], (string) $__col['id'], $__slug, 'published']);
+          $__flag = $__e !== null;
+        endif;
+      endforeach;
+    endif;
+  endif;
   if ($__showPrivacy || $__showTerms):
   ?>
   <span style="display:block;margin-top:6px">

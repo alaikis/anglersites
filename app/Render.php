@@ -89,15 +89,15 @@ final class Render
         if ($layout === 'default') {
             return $html;
         }
-        // 分栏骨架：把 $html 按块拆段（<section>/<div class="block">边界），套预设容器
+        // 分栏骨架：把 $html 按块拆段（<section> 或 <h2> 边界——内容多为 h2 分段而非 section），套预设容器
         // hero-split：前 1/3 内容左栏 + 后 2/3 右栏（简化：前后两半）
         // feature-grid：拆成卡片网格
         // cta-band：整体套通栏横幅
-        $sections = preg_split('/(<section[\s>])/i', $html, -1, PREG_SPLIT_DELIM_CAPTURE);
+        $sections = preg_split('/(<section[\s>]|<h2[\s>])/i', $html, -1, PREG_SPLIT_DELIM_CAPTURE);
         $blocks = [];
         $buf = '';
         foreach ($sections as $seg) {
-            if (str_starts_with($seg, '<section')) {
+            if (preg_match('#^(<section|<h2)[\s>]#i', $seg)) {
                 if (trim($buf) !== '') $blocks[] = $buf;
                 $buf = $seg;
             } else {

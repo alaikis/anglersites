@@ -306,6 +306,25 @@ final class PublicSite
             );
         }
 
+        // 多语言切换器数据源：站点注册语言优先；未注册时回落到页面条目的实际语言集合
+        $langs = array_map(static fn(array $r): string => (string) $r['tag'], Sites::languages($siteId));
+        if (count($langs) < 2) {
+            $pagesCol = null;
+            foreach (Collections::listOf($siteId) as $c) {
+                if ((string) $c['slug'] === 'pages') {
+                    $pagesCol = $c;
+                    break;
+                }
+            }
+            if ($pagesCol !== null) {
+                $rows = Db::all(
+                    'SELECT DISTINCT lower(locale) AS locale FROM entries WHERE site_id = ? AND collection_id = ? AND status = ? AND deleted_at IS NULL AND locale IS NOT NULL AND locale != ?',
+                    [$siteId, (string) $pagesCol['id'], 'published', '']
+                );
+                $langs = array_values(array_unique(array_merge($langs, array_map(static fn(array $r): string => (string) $r['locale'], $rows))));
+            }
+        }
+
         $html = Views::render('site', [
             'site' => $site,
             'view' => $view,
@@ -316,6 +335,9 @@ final class PublicSite
             'theme' => $theme,
             'theme_css' => $themeCss,
             'theme_body' => $themeBody,
+            'langs' => $langs,
+            'lang' => $lang,
+            'path' => $path,
         ]);
 
         return ['status' => 200, 'html' => $html];
