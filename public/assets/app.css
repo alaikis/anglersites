@@ -703,8 +703,15 @@ body.blk-fullscreen .blk-fs-toolbar{display:flex}
 .layout-cta-band{margin:var(--s6) 0;padding:var(--s7) var(--s5);border-radius:var(--r,14px);background:linear-gradient(135deg,var(--c-accent,#4f46e5),var(--c-accent-2,#2f6fed));color:#fff;text-align:center}
 .layout-cta-band .prose,.layout-cta-band h1,.layout-cta-band h2,.layout-cta-band a{color:#fff}
 .layout-cta-band a{display:inline-block;margin-top:var(--s3);padding:var(--s3) var(--s6);border-radius:var(--r,14px);background:#fff;color:var(--c-accent,#4f46e5);text-decoration:none;font-weight:600}
-/* 语言切换器 */
-.site-header .lang-switch select{padding:4px 8px;border:1px solid var(--c-border);border-radius:8px;background:var(--c-card,#fff);color:inherit;font-size:13px;max-width:120px}
+/* 语言切换器（精美模式） */
+.lang-switch{position:relative}
+.lang-switch select{-webkit-appearance:none;-moz-appearance:none;appearance:none;padding:8px 34px 8px 14px;border:1px solid rgba(0,0,0,.1);border-radius:999px;background:rgba(255,255,255,.92);color:var(--t-fg);font-size:13px;font-weight:600;max-width:150px;cursor:pointer;box-shadow:0 1px 3px rgba(0,0,0,.05);transition:border-color .18s ease,box-shadow .18s ease,background .18s ease}
+.lang-switch select:hover{border-color:color-mix(in srgb,var(--t-accent) 45%,transparent);box-shadow:0 3px 10px color-mix(in srgb,var(--t-accent) 14%,transparent)}
+.lang-switch select:focus-visible{outline:2px solid color-mix(in srgb,var(--t-accent) 60%,transparent);outline-offset:2px}
+.lang-switch select option{background:#fff;color:var(--t-fg);font-weight:500}
+.lang-switch::after{content:'';position:absolute;right:13px;top:50%;width:7px;height:7px;border-right:2px solid var(--t-muted);border-bottom:2px solid var(--t-muted);transform:translateY(-70%) rotate(45deg);pointer-events:none;transition:transform .15s ease}
+.lang-switch:has(select:focus-visible)::after{transform:translateY(-70%) rotate(225deg)}
+@media (max-width:640px){.lang-switch select{max-width:118px;padding:7px 30px 7px 12px;font-size:12.5px}}
 /* ===== 精致 header / footer ===== */
 .app-header{position:sticky;top:0;z-index:50;background:color-mix(in srgb,var(--t-bg,#fff) 82%,transparent);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);border-bottom:1px solid rgba(0,0,0,.055)}
 .app-header-inner{max-width:var(--t-wrap);margin:0 auto;display:flex;align-items:center;justify-content:space-between;gap:var(--s4);padding:12px var(--s3)}
