@@ -2,6 +2,7 @@
 change: i18n-multilingual
 design-doc: docs/superpowers/specs/2026-12-07-i18n-multilingual-design.md
 base-ref: a37c36c006ed572f633b924f89667ea388b8c71e
+archived-with: 2026-12-16-i18n-multilingual
 ---
 
 # i18n-multilingual Implementation Plan
@@ -34,6 +35,7 @@ base-ref: a37c36c006ed572f633b924f89667ea388b8c71e
 - Single-language page emits no `hreflang`; ≥2 versions emit alternates + x-default (Task 5 `testHreflangOnlyWhenMulti`).
 - Site with zero language setup renders identically to pre-change output (Task 6 `testZeroChangeForUnconfiguredSite`).
 
+archived-with: 2026-12-16-i18n-multilingual
 ---
 
 ### Task 1: languages table migration + Sites::languages

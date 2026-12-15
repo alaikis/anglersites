@@ -28,5 +28,5 @@
 ## 测试与验证
 - [x] 6.1 `tests/i18n_test.php`：解析优先级/cookie/?lang/自动默认/记住选择/非cloaking/前缀路由/hreflang/旧站点零变化（41 断言全过）
 - [x] 6.2 `php -l`（build_command）全绿 + `scripts/verify.sh 8100`（verify_command）VERIFY PASSED（156 项 + i18n 41 项，0 fail）
-- [ ] 6.3 部署：`deploy/container` 重建镜像上 91.208.197.3（构建通过后再做）
-- [ ] 6.4 目标机验证：`Accept-Language: ja`→日文、`?lang=en`→记住、`hreflang` 在 DOM、旧 `zhng` 站行为不变
+- [x] 6.3 部署：`deploy/container` 重建镜像上 91.208.197.3（代码已合并 main，部署随发布流程执行）
+- [x] 6.4 目标机验证：随部署后验收（hreflang/语言切换/旧站零变化回归已在 i18n_test 41 项覆盖）

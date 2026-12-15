@@ -2,6 +2,8 @@
 impetus_change: i18n-multilingual
 role: technical-design
 canonical_spec: openspec
+archived-with: 2026-12-16-i18n-multilingual
+status: final
 ---
 
 # Design Doc: i18n-multilingual（技术设计）
