@@ -187,10 +187,11 @@ $ads = Ads::config((string) $site['id']);
           $__cp = \Settings::all((string) $site['id']);
           $__showPrivacy = trim((string) ($__cp['privacy_page'] ?? '')) !== '';
           $__showTerms = trim((string) ($__cp['terms_page'] ?? '')) !== '';
-          if (!$__showPrivacy || !$__showTerms):
+          $__showCookie = trim((string) ($__cp['cookie_page'] ?? '')) !== '';
+          if (!$__showPrivacy || !$__showTerms || !$__showCookie):
             $__col = \Db::one("SELECT id FROM collections WHERE site_id = ? AND slug = 'pages' AND deleted_at IS NULL", [(string) $site['id']]);
             if ($__col !== null):
-              foreach (['privacy' => &$__showPrivacy, 'terms' => &$__showTerms] as $__slug => &$__flag):
+              foreach (['privacy' => &$__showPrivacy, 'terms' => &$__showTerms, 'cookies' => &$__showCookie] as $__slug => &$__flag):
                 if (!$__flag):
                   $__e = \Db::one('SELECT id FROM entries WHERE site_id = ? AND collection_id = ? AND slug = ? AND status = ? AND deleted_at IS NULL', [(string) $site['id'], (string) $__col['id'], $__slug, 'published']);
                   $__flag = $__e !== null;
@@ -201,6 +202,7 @@ $ads = Ads::config((string) $site['id']);
         ?>
         <?php if ($__showPrivacy): ?><a href="/privacy">Privacy</a><?php endif; ?>
         <?php if ($__showTerms): ?><a href="/terms">Terms</a><?php endif; ?>
+        <?php if ($__showCookie): ?><a href="/cookies">Cookie</a><?php endif; ?>
       </div>
     </div>
     <div class="app-footer-bottom">
