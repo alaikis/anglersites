@@ -1,0 +1,7 @@
+{
+  "gate": "PASS",
+  "profile": "standard",
+  "summary": "当前 JVM/Java 规则集未找到可审查文件（PHP 项目），无阻塞问题。",
+  "conclusion": "无问题，可以合并。",
+  "issues": []
+}

@@ -18,6 +18,7 @@ require $root . '/app/Context.php';
 require $root . '/app/Conditions.php';
 require $root . '/app/Variants.php';
 require $root . '/app/Render.php';
+require $root . '/app/Templates.php';
 require $root . '/app/Blocks.php';
 
 Env::load($root . '/.env');

@@ -1,0 +1,41 @@
+{
+  "title": "代码评审报告",
+  "generatedAt": "2026-12-15T22:01:00+08:00",
+  "repoPath": "E:/workspace/angaler-sites",
+  "mode": "local",
+  "baseBranch": "7bc17d7",
+  "targetBranch": "eedf1f6",
+  "compareRef": "7bc17d7..eedf1f6",
+  "includedGlobs": ["*.java", "*.xml", "*.yml", "*.yaml", "*.properties", "*.sql"],
+  "excludedGlobs": ["*.md", "*.txt", "docs/**", "README*"],
+  "summary": {
+    "totalChangedFiles": 20,
+    "reviewableFiles": 0,
+    "filteredOutFiles": 20,
+    "totalAdditions": 0,
+    "totalDeletions": 0
+  },
+  "files": [],
+  "ignoredFiles": [
+    {"path": "app/Controllers/Admin.php", "reason": "excluded-by-pattern"},
+    {"path": "app/Controllers/Mcp.php", "reason": "excluded-by-pattern"},
+    {"path": "app/Controllers/PublicSite.php", "reason": "excluded-by-pattern"},
+    {"path": "app/Render.php", "reason": "excluded-by-pattern"},
+    {"path": "app/Templates.php", "reason": "excluded-by-pattern"},
+    {"path": "migrations/24_template_layout.sql", "reason": "excluded-by-pattern"},
+    {"path": "openspec/changes/compliance-pages/.impetus.yaml", "reason": "excluded-by-pattern"},
+    {"path": "openspec/changes/compliance-pages/.openspec.yaml", "reason": "excluded-by-pattern"},
+    {"path": "openspec/changes/compliance-pages/proposal.md", "reason": "excluded-by-pattern"},
+    {"path": "openspec/changes/skills-doc-sync/.impetus.yaml", "reason": "excluded-by-pattern"},
+    {"path": "openspec/changes/skills-doc-sync/.openspec.yaml", "reason": "excluded-by-pattern"},
+    {"path": "openspec/changes/skills-doc-sync/proposal.md", "reason": "excluded-by-pattern"},
+    {"path": "openspec/changes/template-layout/.impetus.yaml", "reason": "excluded-by-pattern"},
+    {"path": "openspec/changes/template-layout/.openspec.yaml", "reason": "excluded-by-pattern"},
+    {"path": "openspec/changes/template-layout/proposal.md", "reason": "excluded-by-pattern"},
+    {"path": "tests/compliance_pages_test.php", "reason": "excluded-by-pattern"},
+    {"path": "tests/layout_test.php", "reason": "excluded-by-pattern"},
+    {"path": "views/compliance.php", "reason": "excluded-by-pattern"},
+    {"path": "views/pages/settings.php", "reason": "excluded-by-pattern"},
+    {"path": "views/site.php", "reason": "excluded-by-pattern"}
+  ]
+}
