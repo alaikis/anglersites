@@ -1,3 +1,8 @@
+---
+archived-with: 2026-12-16-media-encryption
+status: final
+status: final
+---
 # Design: media-encryption
 
 ## 现状
