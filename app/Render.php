@@ -236,6 +236,8 @@ final class Render
             'a', 'img', 'figure', 'figcaption', 'br', 'hr', 'code', 'pre',
             // 模板源（template-tags）需要的骨架标签：只有结构语义，没有脚本能力
             'section', 'div', 'span', 'header', 'footer', 'main', 'nav', 'aside', 'article',
+            // 视频块（模板源）：只留 src/poster/controls 能力，无脚本
+            'video', 'source',
             'table', 'thead', 'tbody', 'tfoot', 'tr', 'th', 'td', 'caption', 'dl', 'dt', 'dd', 'small'];
         $html = preg_replace('#<(script|style|iframe|object|embed|form)\b[^>]*>.*?</\1>#is', '', $html) ?? $html;
         $html = preg_replace('#<(script|style|iframe|object|embed|form)\b[^>]*/?>#i', '', $html) ?? $html;
@@ -268,7 +270,7 @@ final class Render
                 // 站内媒体只允许走 /media/{id} 代理，杜绝直连对象存储
                 // 严格模式只认 /media/{id} 代理；模板源（loose）额外放行 https 图片，别的协议一律丢弃
                 $srcOk = preg_match('#^/media/[A-Za-z0-9]{6,40}$#', $src) === 1
-                    || ($loose && preg_match('#^https://#i', $src) === 1);
+                    || ($loose && preg_match('#^(https?://|/assets/|/media/)#i', $src) === 1);
                 if ($src !== '' && !$srcOk) {
                     return '';
                 }
@@ -277,6 +279,20 @@ final class Render
                     $attrs .= ' alt="' . Str::h($a[1]) . '"';
                 }
                 $attrs .= ' loading="lazy"';
+            }
+            if ($tag === 'video') {
+                // 视频：src/poster 只认 /media/{id} 代理或 https（模板源），controls 等布尔属性重建
+                foreach (['src', 'poster'] as $vAttr) {
+                    if (preg_match('#' . $vAttr . '\s*=\s*"([^"]*)"#i', $m[2], $v)) {
+                        $vVal = (string) $v[1];
+                        $ok = preg_match('#^/media/[A-Za-z0-9]{6,40}$#', $vVal) === 1
+                            || ($loose && preg_match('#^(https?://|/assets/|/media/)#i', $vVal) === 1);
+                        if ($vVal !== '' && $ok) {
+                            $attrs .= ' ' . $vAttr . '="' . Str::h($vVal) . '"';
+                        }
+                    }
+                }
+                $attrs .= ' controls preload="metadata" playsinline';
             }
             return '<' . $tag . $attrs . '>';
         }, $html);

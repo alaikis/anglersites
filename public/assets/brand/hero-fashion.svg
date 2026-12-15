@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="540" viewBox="0 0 960 540">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#fff1ee"/>
+      <stop offset="1" stop-color="#eef7f3"/>
+    </linearGradient>
+    <linearGradient id="g1" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#ff6f61"/>
+      <stop offset="1" stop-color="#0f6f5c"/>
+    </linearGradient>
+  </defs>
+  <rect width="960" height="540" fill="url(#bg)"/>
+  <circle cx="180" cy="120" r="70" fill="#ffd9d2" opacity=".7"/>
+  <circle cx="820" cy="430" r="90" fill="#d2eee4" opacity=".7"/>
+  <!-- 衣架图形 -->
+  <g transform="translate(480 250)" fill="none" stroke="url(#g1)" stroke-width="10" stroke-linecap="round">
+    <path d="M0 -90 C-8 -90 -8 -78 0 -74 C8 -78 8 -90 0 -90" fill="url(#g1)" stroke="none"/>
+    <path d="M0 -74 L0 -40 L-110 60 Q-118 72 -104 76 L104 76 Q118 72 110 60 L0 -40" fill="#ffffff" fill-opacity=".55"/>
+    <path d="M0 -40 L0 -40" stroke-width="14"/>
+    <circle cx="0" cy="-78" r="7" fill="url(#g1)" stroke="none"/>
+  </g>
+  <!-- 价格标签 -->
+  <g transform="translate(700 150) rotate(8)">
+    <rect x="-52" y="-30" width="104" height="60" rx="10" fill="#ffffff" fill-opacity=".8" stroke="#e5e7eb"/>
+    <text x="0" y="6" text-anchor="middle" font-family="Arial,sans-serif" font-size="20" font-weight="700" fill="url(#g1)">¥199</text>
+    <path d="M-52 -30 L-64 -42 M-52 30 L-64 42" stroke="#d1d5db" stroke-width="4"/>
+  </g>
+  <text x="480" y="480" text-anchor="middle" font-family="'Trebuchet MS',sans-serif" font-size="26" font-weight="800" fill="#111827">pre-loved fashion, new adventure</text>
+</svg>

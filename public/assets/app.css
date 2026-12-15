@@ -740,3 +740,9 @@ body.blk-fullscreen .blk-fs-toolbar{display:flex}
 /* Vinted 风格品牌字标（小写圆角，自有名称不侵权） */
 .app-header .brand-name{font-size:19px;font-weight:800;letter-spacing:-.02em;text-transform:lowercase;font-family:'Trebuchet MS','Segoe UI',-apple-system,BlinkMacSystemFont,'PingFang SC','Microsoft YaHei',sans-serif}
 .app-footer-brand .brand-name{font-size:16px;font-weight:800;letter-spacing:-.02em;text-transform:lowercase;font-family:'Trebuchet MS','Segoe UI',-apple-system,sans-serif}
+
+/* ===== hero 媒体 + 视频块 ===== */
+.le-hero-media{max-width:960px;margin:var(--s6) auto 0;border-radius:calc(var(--t-radius)*1.6);overflow:hidden;box-shadow:0 8px 30px rgba(0,0,0,.1)}
+.le-hero-media img{width:100%;display:block}
+.prose video{width:100%;border-radius:calc(var(--t-radius));display:block;margin:var(--s4) 0;background:#000}
+.prose video::-webkit-media-controls-panel{background:#1f2937}

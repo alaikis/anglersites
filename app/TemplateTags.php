@@ -59,7 +59,7 @@ final class TemplateTags
         if (trim($body) === '') {
             return '';
         }
-        return self::expand(Render::sanitizeHtml($body), $site, $ctx, $entry, $term, $tokens, $locale);
+        return self::expand(Render::sanitizeHtml($body, true), $site, $ctx, $entry, $term, $tokens, $locale);
     }
 
     /** 在已净化的 HTML 上展开标签（正文里也能用） */
