@@ -107,6 +107,46 @@ $r->get('/healthz', static function (array $a): void {
     Res::json(['ok' => true, 'time' => Str::now(), 'mt' => filemtime(__FILE__), 'n' => substr_count((string) file_get_contents(__FILE__), '$r->get')]);
 });
 
+// 版本查询（公开，供外部监控/自动升级服务轮询）
+$r->get('/_version', static function (array $a): void {
+    $info = \Update::check(true);
+    Res::json([
+        'current' => \Update::current(),
+        'latest' => (string) ($info['latest'] ?? ''),
+        'update_available' => (bool) ($info['update_available'] ?? false),
+        'error' => (string) ($info['error'] ?? ''),
+    ]);
+});
+
+// HTTP 触发自动更新（供外部 cron 服务或监控系统调用，无需登录）
+// 用法：POST /_update?token=<UPDATE_WEBHOOK_TOKEN>
+//   mode=check  (默认) — 仅检查，返回是否有新版本
+//   mode=apply           — 检查并自动安装（安全：仅安装更新版本，自动备份+回滚）
+$r->post('/_update', static function (array $a): void {
+    $token = trim((string) (Env::get('UPDATE_WEBHOOK_TOKEN') ?? ''));
+    $reqToken = trim((string) (Req::query('token') ?? ''));
+    if ($token !== '' && $reqToken !== $token) {
+        Res::err('UNAUTHORIZED', '无效的更新令牌', 401);
+        return;
+    }
+    $mode = (string) (Req::query('mode') ?? 'check');
+    $info = \Update::check(true);
+    if (!$info['ok']) {
+        Res::json(['ok' => false, 'error' => (string) ($info['error'] ?? '检查更新失败'), 'current' => \Update::current()]);
+        return;
+    }
+    if ($mode === 'apply') {
+        if (empty($info['update_available'])) {
+            Res::json(['ok' => true, 'already_latest' => true, 'current' => \Update::current(), 'latest' => (string) ($info['latest'] ?? '')]);
+            return;
+        }
+        $result = \Update::apply($info);
+        Res::json(array_merge(['ok' => (bool) ($result['ok'] ?? false), 'from' => (string) ($result['from'] ?? ''), 'to' => (string) ($result['to'] ?? '')], $result));
+        return;
+    }
+    Res::json(['ok' => true, 'update_available' => (bool) ($info['update_available'] ?? false), 'current' => \Update::current(), 'latest' => (string) ($info['latest'] ?? '')]);
+});
+
 // 认证
 $r->get('/login', static fn(array $a) => AuthPages::show('login'));
 $r->post('/login', [AuthPages::class, 'login']);
@@ -397,7 +437,7 @@ if (str_starts_with($path, '/preview/')) {
 }
 
 /* ============ 4. 前台站点（按 Host 定位；/tenant/ 前缀按租户定位） ============ */
-$reserved = ['/admin', '/api', '/login', '/register', '/logout', '/onboarding', '/assets', '/healthz', '/mcp', '/docs', '/skills.md', '/tenant'];
+$reserved = ['/admin', '/api', '/login', '/register', '/logout', '/onboarding', '/assets', '/healthz', '/mcp', '/docs', '/skills.md', '/tenant', '/_version', '/_update'];
 $isReserved = false;
 foreach ($reserved as $prefix) {
     if ($path === $prefix || str_starts_with($path, $prefix . '/')) {
