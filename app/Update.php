@@ -187,6 +187,31 @@ final class Update
         ];
 
         if (!$res['ok']) {
+            // 降级：API 失败时从 releases Atom feed 获取最新版本（不受 API 限流）
+            $feedUrl = 'https://github.com/' . self::repoSlug() . '/releases.atom';
+            $feedRes = self::httpGet($feedUrl, 10);
+            if ($feedRes['ok']) {
+                $feed = (string) $feedRes['body'];
+                if (preg_match('#<title>(?:[^<]*)\s*[/—]\s*(v[\d.]+)</title>#i', $feed, $fm)) {
+                    $latest = self::normalize($fm[1]);
+                    $zipUrl = 'https://github.com/' . self::repoSlug() . '/releases/download/' . $fm[1] . '/anglersites-' . $latest . '.zip';
+                    $shaUrl = 'https://github.com/' . self::repoSlug() . '/releases/download/' . $fm[1] . '/SHA256SUMS.txt';
+                    $out = $base + [
+                        'ok' => true,
+                        'error' => '',
+                        'latest' => $latest,
+                        'update_available' => version_compare(self::current(), $latest, '<'),
+                        'zip_url' => $zipUrl,
+                        'zip_name' => 'anglersites-' . $latest . '.zip',
+                        'zip_size' => 0,
+                        'sha_url' => $shaUrl,
+                        'sha_name' => 'SHA256SUMS.txt',
+                        'via' => 'atom-feed',
+                    ];
+                    self::writeCache($out);
+                    return $out;
+                }
+            }
             $out = $base + [
                 'ok' => false,
                 'error' => self::errorText($res),
