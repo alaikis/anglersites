@@ -178,8 +178,7 @@ $ads = Ads::config((string) $site['id']);
     <div class="app-footer-cols">
       <div class="app-footer-col">
         <h4>公式 / Official</h4>
-        <a href="https://www.mercari.com/">mercari.com</a>
-        <a href="https://jp.mercari.com/">jp.mercari.com</a>
+        <a href="https://vintedl.live/">vintedl.live</a>
       </div>
       <div class="app-footer-col">
         <h4>サポート / Support</h4>
