@@ -68,10 +68,13 @@ $ads = Ads::config((string) $site['id']);
 <?php require __DIR__ . '/_ads_head.php'; ?>
 </head>
 <body data-site-id="<?= Str::h((string) ($site['id'] ?? '')) ?>">
-<header class="site-header">
-  <div class="wrap row" style="align-items:center;justify-content:space-between">
-    <a href="/" class="brand" style="color:inherit"><span class="brand-mark"><?= Str::h(mb_substr((string) $site['name'], 0, 1)) ?></span> <?= Str::h((string) $site['name']) ?></a>
-    <nav class="row" style="gap:var(--s4);font-size:13.5px">
+<header class="site-header app-header">
+  <div class="wrap app-header-inner">
+    <a href="/" class="brand">
+      <span class="brand-mark"><?= Str::h(mb_substr((string) $site['name'], 0, 1)) ?></span>
+      <span class="brand-name"><?= Str::h((string) $site['name']) ?></span>
+    </a>
+    <nav class="app-nav">
       <?php foreach ($menu as $m): ?>
         <a href="<?= Str::h((string) $m['href']) ?>"><?= Str::h((string) $m['label']) ?></a>
       <?php endforeach; ?>
@@ -83,15 +86,15 @@ $ads = Ads::config((string) $site['id']);
         $__path = (string) ($path ?? '');
         if (count($__langs) >= 2):
         ?>
-        <label class="lang-switch" style="display:flex;align-items:center;gap:6px;font-size:13px;color:var(--c-muted)">
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="flex:none"><circle cx="12" cy="12" r="10"/><path d="M2 12h20M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg>
-          <select data-lang-switch="<?= Str::h($__path) ?>">
-            <option value="" <?= ($__cur === '' || $__cur === null) ? 'selected' : '' ?>>自动识别</option>
+        <div class="lang-switch">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M2 12h20M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg>
+          <select data-lang-switch="<?= Str::h($__path) ?>" aria-label="Language">
+            <option value="" <?= ($__cur === '' || $__cur === null) ? 'selected' : '' ?>>自动识别 / Auto</option>
             <?php foreach ($__langs as $__l): ?>
               <option value="<?= Str::h($__l) ?>" <?= $__cur === $__l ? 'selected' : '' ?>><?= Str::h((string) $__l) ?></option>
             <?php endforeach; ?>
           </select>
-        </label>
+        </div>
         <?php endif; ?>
     </nav>
   </div>
@@ -160,32 +163,50 @@ $ads = Ads::config((string) $site['id']);
 <?php endif; ?>
 </main>
 
-<footer style="border-top:1px solid var(--c-border);margin-top:var(--s7);padding:var(--s5) 0;text-align:center;font-size:12.5px;color:var(--c-muted)">
-  <?php if ($footerText !== ''): ?><?= Str::h($footerText) ?><?php else: ?><?= Str::h((string) $site['name']) ?> · 由 渔夫建站 驱动<?php endif; ?>
-  <?php
-  // 合规页脚链接：隐私政策 / 服务条款（settings 正文优先；未配置时按已发布的 pages 条目回落）
-  $__cp = \Settings::all((string) $site['id']);
-  $__showPrivacy = trim((string) ($__cp['privacy_page'] ?? '')) !== '';
-  $__showTerms = trim((string) ($__cp['terms_page'] ?? '')) !== '';
-  if (!$__showPrivacy || !$__showTerms):
-    $__col = \Db::one("SELECT id FROM collections WHERE site_id = ? AND slug = 'pages' AND deleted_at IS NULL", [(string) $site['id']]);
-    if ($__col !== null):
-      foreach (['privacy' => &$__showPrivacy, 'terms' => &$__showTerms] as $__slug => &$__flag):
-        if (!$__flag):
-          $__e = \Db::one('SELECT id FROM entries WHERE site_id = ? AND collection_id = ? AND slug = ? AND status = ? AND deleted_at IS NULL', [(string) $site['id'], (string) $__col['id'], $__slug, 'published']);
-          $__flag = $__e !== null;
-        endif;
-      endforeach;
-    endif;
-  endif;
-  if ($__showPrivacy || $__showTerms):
-  ?>
-  <span style="display:block;margin-top:6px">
-    <?php if ($__showPrivacy): ?><a href="/privacy" style="color:inherit;text-decoration:none">隐私政策</a><?php endif; ?>
-    <?php if ($__showPrivacy && $__showTerms): ?> · <?php endif; ?>
-    <?php if ($__showTerms): ?><a href="/terms" style="color:inherit;text-decoration:none">服务条款</a><?php endif; ?>
-  </span>
-  <?php endif; ?>
+<footer class="app-footer">
+  <div class="wrap app-footer-inner">
+    <div class="app-footer-brand">
+      <a href="/" class="brand"><span class="brand-mark"><?= Str::h(mb_substr((string) $site['name'], 0, 1)) ?></span><span class="brand-name"><?= Str::h((string) $site['name']) ?></span></a>
+      <p class="app-footer-tag"><?= Str::h($footerText !== '' ? $footerText : ((string) $site['name']) . ' · 由 渔夫建站 驱动') ?></p>
+    </div>
+    <div class="app-footer-cols">
+      <div class="app-footer-col">
+        <h4>アプリ / App</h4>
+        <a href="https://apps.apple.com/jp/app/mercari/id420401851">App Store（日本）</a>
+        <a href="https://apps.apple.com/us/app/mercari/id420401851">App Store（米国）</a>
+        <a href="https://play.google.com/store/apps/details?id=com.mercari.app">Google Play</a>
+        <a href="https://www.mercari.com/">mercari.com</a>
+        <a href="https://jp.mercari.com/">jp.mercari.com</a>
+      </div>
+      <div class="app-footer-col">
+        <h4>サポート / Support</h4>
+        <a href="mailto:support@meicaier.com">お問い合わせ / Contact</a>
+        <?php
+          // 合规页脚链接：隐私政策 / 服务条款（settings 正文优先；未配置时按已发布的 pages 条目回落）
+          $__cp = \Settings::all((string) $site['id']);
+          $__showPrivacy = trim((string) ($__cp['privacy_page'] ?? '')) !== '';
+          $__showTerms = trim((string) ($__cp['terms_page'] ?? '')) !== '';
+          if (!$__showPrivacy || !$__showTerms):
+            $__col = \Db::one("SELECT id FROM collections WHERE site_id = ? AND slug = 'pages' AND deleted_at IS NULL", [(string) $site['id']]);
+            if ($__col !== null):
+              foreach (['privacy' => &$__showPrivacy, 'terms' => &$__showTerms] as $__slug => &$__flag):
+                if (!$__flag):
+                  $__e = \Db::one('SELECT id FROM entries WHERE site_id = ? AND collection_id = ? AND slug = ? AND status = ? AND deleted_at IS NULL', [(string) $site['id'], (string) $__col['id'], $__slug, 'published']);
+                  $__flag = $__e !== null;
+                endif;
+              endforeach;
+            endif;
+          endif;
+        ?>
+        <?php if ($__showPrivacy): ?><a href="/privacy">プライバシーポリシー / Privacy</a><?php endif; ?>
+        <?php if ($__showTerms): ?><a href="/terms">利用規約 / Terms</a><?php endif; ?>
+      </div>
+    </div>
+    <div class="app-footer-bottom">
+      <span>© <?= Str::h((string) (isset($seo['jsonld']['datePublished']) ? date('Y') : date('Y'))) ?> Meicaier. All rights reserved.</span>
+      <span class="app-footer-made">由 渔夫建站 提供技术支持</span>
+    </div>
+  </div>
 </footer>
 <?php require __DIR__ . '/_consent.php'; ?>
 </body>
