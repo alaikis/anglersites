@@ -123,17 +123,18 @@ final class I18n
         $l = I18n::normalizeTag($lang);
         $hit = $l !== '' ? $byLocale($l) : null;
         if ($hit) {
-            return $hit;
+            return \Entries::decorate($hit);
         }
         $def = $byLocale('');
         if ($def) {
-            return $def;
+            return \Entries::decorate($def);
         }
         // 兜底：该 slug 任意已发布版本（最早创建者优先）
-        return Db::one(
+        $any = Db::one(
             'SELECT * FROM entries WHERE site_id=? AND collection_id=? AND slug=? AND status=? AND deleted_at IS NULL ORDER BY created_at ASC LIMIT 1',
             [$siteId, $colId, $slug, 'published']
         );
+        return $any === null ? null : \Entries::decorate($any);
     }
 
     /** hreflang：该 slug 有 ≥2 个已发布语言版本时出 alternate + x-default，否则 [] */
