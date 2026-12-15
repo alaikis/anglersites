@@ -759,3 +759,17 @@ body.blk-fullscreen .blk-fs-toolbar{display:flex}
 .w-body .prose h2:first-of-type+.paragraph{color:var(--t-fg);font-size:15.5px}
 .w-body .prose .paragraph{line-height:1.75}
 .w-body .prose .quote{border-left:3px solid var(--t-accent);background:#f8fafc;padding:var(--s3) var(--s4);border-radius:0 12px 12px 0;font-size:15px}
+
+/* ===== 时尚展示动画（替代视频） ===== */
+.w-anim-svg{width:100%;height:auto;display:block;border-radius:calc(var(--t-radius)*1.8);box-shadow:0 16px 48px rgba(10,37,64,.22)}
+.anim-item{opacity:0;transform:translateY(26px)}
+.w-anim-svg .item-dress{animation:animIn .9s ease .15s forwards}
+.w-anim-svg .item-bag{animation:animIn .9s ease .45s forwards}
+.w-anim-svg .item-shoes{animation:animIn .9s ease .75s forwards}
+@keyframes animIn{to{opacity:1;transform:translateY(0)}}
+@media (prefers-reduced-motion:reduce){.anim-item{animation:none;opacity:1;transform:none}}
+
+/* 时尚展示 figure */
+.w-showcase{margin:0 auto;max-width:960px;border-radius:calc(var(--t-radius)*1.8);overflow:hidden;box-shadow:0 16px 48px rgba(10,37,64,.16);background:#0a2540}
+.w-showcase img{width:100%;display:block}
+.w-showcase figcaption{background:#0a2540;color:rgba(255,255,255,.75);font-size:13.5px;text-align:center;padding:var(--s3) var(--s4);font-weight:600;letter-spacing:.02em}
