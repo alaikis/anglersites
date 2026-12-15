@@ -218,6 +218,11 @@ $r->post('/admin/s/{site}/entries/{id}/outline', [Admin::class, 'entryOutline'])
 $r->post('/admin/s/{site}/templates/{id}/ai/style', [Admin::class, 'templateAiStyle']);
 $r->post('/admin/s/{site}/templates/{id}/ai/apply', [Admin::class, 'templateAiApply']);
 $r->post('/admin/s/{site}/media/{id}/ai/parse', [Admin::class, 'mediaAiParse']);
+$r->get('/admin/s/{site}/ai/topics', [Admin::class, 'topicIndex']);
+$r->post('/admin/s/{site}/ai/topics/save', [Admin::class, 'topicSave']);
+$r->post('/admin/s/{site}/ai/topics/{id}/delete', [Admin::class, 'topicDelete']);
+$r->post('/admin/s/{site}/ai/topics/{id}/generate', [Admin::class, 'topicGenerate']);
+$r->post('/admin/s/{site}/entries/{id}/full-generate', [Admin::class, 'entryFullGenerate']);
 // 分身（条目级变体）+ 灵魂（可复用条件组）
 $r->post('/admin/s/{site}/variants', [Admin::class, 'variantCreate']);
 $r->post('/admin/s/{site}/variants/{id}/toggle', [Admin::class, 'variantToggle']);

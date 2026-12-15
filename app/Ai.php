@@ -794,6 +794,101 @@ final class AiClient
 }
 
 /* ============================================================
+ * 选题库（ai_topics）：存选题，一键 AI 成文
+ * ============================================================ */
+final class AiTopics
+{
+    public static function listOf(?string $siteId): array
+    {
+        if ($siteId === null || $siteId === '') {
+            return [];
+        }
+        $rows = Db::all(
+            'SELECT * FROM ai_topics WHERE site_id = ? AND status = ? ORDER BY updated_at DESC',
+            [$siteId, 'active']
+        );
+        return array_map(static fn(array $r): array => [
+            'id' => (string) $r['id'],
+            'title' => (string) $r['title'],
+            'notes' => (string) $r['notes'],
+            'language' => (string) $r['language'],
+            'tone' => (string) $r['tone'],
+            'run_count' => (int) $r['run_count'],
+            'last_run_at' => $r['last_run_at'] !== null ? (string) $r['last_run_at'] : '',
+            'updated_at' => (string) $r['updated_at'],
+        ], $rows);
+    }
+
+    public static function get(string $siteId, string $id): ?array
+    {
+        $r = Db::one('SELECT * FROM ai_topics WHERE site_id = ? AND id = ?', [$siteId, $id]);
+        return $r === null ? null : self::shape($r);
+    }
+
+    public static function save(?string $siteId, array $in): string
+    {
+        $now = Str::now();
+        $id = (string) ($in['id'] ?? '');
+        $title = trim((string) ($in['title'] ?? ''));
+        if ($title === '') {
+            throw new HttpError('选题标题不能为空', 422, 'VALIDATION');
+        }
+        if ($siteId === null || $siteId === '') {
+            $siteId = null;
+        }
+        $row = [
+            'title' => mb_substr($title, 0, 200),
+            'notes' => mb_substr(trim((string) ($in['notes'] ?? '')), 0, 2000),
+            'language' => mb_substr(trim((string) ($in['language'] ?? '')), 0, 20),
+            'tone' => mb_substr(trim((string) ($in['tone'] ?? '')), 0, 40),
+            'status' => 'active',
+            'created_at' => $now,
+            'updated_at' => $now,
+        ];
+        if ($id !== '' && self::get((string) $siteId, $id) !== null) {
+            Db::q(
+                'UPDATE ai_topics SET title=?, notes=?, language=?, tone=?, updated_at=? WHERE site_id=? AND id=?',
+                [$row['title'], $row['notes'], $row['language'], $row['tone'], $now, $siteId, $id]
+            );
+            return $id;
+        }
+        $id = Str::shortuuid();
+        Db::q(
+            'INSERT INTO ai_topics(id, site_id, title, notes, language, tone, status, created_at, updated_at) VALUES(?,?,?,?,?,?,?,?,?)',
+            [$id, $siteId, $row['title'], $row['notes'], $row['language'], $row['tone'], 'active', $now, $now]
+        );
+        return $id;
+    }
+
+    public static function remove(string $siteId, string $id): void
+    {
+        Db::q('UPDATE ai_topics SET status = ?, updated_at = ? WHERE site_id = ? AND id = ?', ['archived', Str::now(), $siteId, $id]);
+    }
+
+    public static function markRun(string $siteId, string $id): void
+    {
+        Db::q(
+            'UPDATE ai_topics SET run_count = run_count + 1, last_run_at = ?, updated_at = ? WHERE site_id = ? AND id = ?',
+            [Str::now(), Str::now(), $siteId, $id]
+        );
+    }
+
+    private static function shape(array $r): array
+    {
+        return [
+            'id' => (string) $r['id'],
+            'title' => (string) $r['title'],
+            'notes' => (string) $r['notes'],
+            'language' => (string) $r['language'],
+            'tone' => (string) $r['tone'],
+            'run_count' => (int) $r['run_count'],
+            'last_run_at' => $r['last_run_at'] !== null ? (string) $r['last_run_at'] : '',
+            'updated_at' => (string) $r['updated_at'],
+        ];
+    }
+}
+
+/* ============================================================
  * 门面
  * ============================================================ */
 

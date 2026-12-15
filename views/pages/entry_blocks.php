@@ -46,9 +46,59 @@ $entryTitle = (string) ($entry['data']['title'] ?? $entry['slug']);
     <button class="btn btn-sm btn-outline" type="button" data-open-canvas>整页预览</button>
     <a class="btn btn-sm btn-outline" href="<?= Str::h($publicUrl) ?>" target="_blank" rel="noopener">看前台</a>
     <button class="btn btn-sm btn-outline" type="button" data-fullscreen-toggle title="全屏沉浸编辑（隐藏后台壳）">全屏</button>
+    <button class="btn btn-sm" type="button" id="blk-full-gen-open">一键成文</button>
     <button class="btn btn-sm btn-primary" type="submit" form="blocks-form">保存页面</button>
   </div>
 </div>
+
+<!-- 一键成文弹窗：主题 → AI 完整初稿覆盖草稿 -->
+<div class="modal" id="blk-full-gen" hidden>
+  <div class="modal-box" style="max-width:520px">
+    <div class="modal-head"><h3>一键成文（AI 完整初稿）</h3><button class="modal-x" type="button" data-close>✕</button></div>
+    <div class="modal-body">
+      <div class="hint" style="margin-bottom:var(--s3)">填一句话主题，AI 直接生成完整页面初稿（大纲 + 正文块），覆盖当前草稿。成稿后逐块修改。</div>
+      <form id="blk-full-gen-form" method="post">
+        <input type="hidden" name="_csrf" value="<?= Str::h(Auth::csrf()) ?>">
+        <div class="field">
+          <label>一句话主题 *</label>
+          <input type="text" name="title" id="blk-full-gen-title" placeholder="例：秋季新品毛衣怎么拍更好卖" required maxlength="200">
+        </div>
+        <div class="grid-2">
+          <div class="field">
+            <label>语言（留空走站点默认）</label>
+            <input type="text" name="language" id="blk-full-gen-lang" placeholder="例：ja / en" maxlength="20">
+          </div>
+          <div class="field">
+            <label>语气 / 风格</label>
+            <input type="text" name="tone" id="blk-full-gen-tone" placeholder="例：轻松活泼" maxlength="40">
+          </div>
+        </div>
+        <div class="field">
+          <label>补充要求（可选）</label>
+          <textarea name="notes" id="blk-full-gen-notes" rows="3" placeholder="目标读者、重点覆盖、忌讳表达……" maxlength="2000"></textarea>
+        </div>
+        <button class="btn btn-primary" type="submit">生成初稿</button>
+      </form>
+    </div>
+  </div>
+</div>
+<script>
+(function(){
+  var openBtn = document.getElementById('blk-full-gen-open');
+  var modal = document.getElementById('blk-full-gen');
+  if (!openBtn || !modal) return;
+  openBtn.addEventListener('click', function(){ modal.hidden = false; });
+  modal.addEventListener('click', function(e){ if (e.target === modal) modal.hidden = true; });
+  var form = document.getElementById('blk-full-gen-form');
+  form.addEventListener('submit', function(e){
+    e.preventDefault();
+    var title = document.getElementById('blk-full-gen-title').value.trim();
+    if (title === '') { document.getElementById('blk-full-gen-title').focus(); return; }
+    form.action = <?= json_encode($base . '/entries/' . rawurlencode($entryId) . '/full-generate', JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>;
+    form.submit();
+  });
+})();
+</script>
 
 <!-- 全屏沉浸工具条（仅 body.blk-fullscreen 时显示）：返回 / 保存 / 退出全屏 / 缩放 -->
 <div class="blk-fs-toolbar" id="blk-fs-toolbar" hidden>

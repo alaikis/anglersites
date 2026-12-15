@@ -781,4 +781,176 @@ trait AiAdminTrait
         AiRuns::markApplied((string) $run['id']);
         self::go((string) $c['site']['slug'], $back, '皮肤已更新：' . (count($changed) > 0 ? implode('、', array_slice($changed, 0, 6)) : '仅骨架'));
     }
+
+    /* ============================================================
+     * 选题库 + 一键成文（橙篇式：选题 → AI 长文直接落草稿）
+     * ============================================================ */
+
+    public static function topicIndex(array $args): void
+    {
+        $c = self::ctx((string) $args['site'], 'ai');
+        $sid = (string) $c['site']['id'];
+        $topics = AiTopics::listOf($sid);
+        Res::html(Views::admin('topics', [
+            'topics' => $topics,
+            'csrf' => Auth::csrf(),
+        ], $c, '选题库'));
+    }
+
+    public static function topicSave(array $args): void
+    {
+        $c = self::ctx((string) $args['site'], 'ai');
+        Auth::assertCsrf();
+        $sid = (string) $c['site']['id'];
+        $in = Req::body();
+        try {
+            $id = AiTopics::save($sid, [
+                'id' => (string) ($in['id'] ?? ''),
+                'title' => (string) ($in['title'] ?? ''),
+                'notes' => (string) ($in['notes'] ?? ''),
+                'language' => (string) ($in['language'] ?? ''),
+                'tone' => (string) ($in['tone'] ?? ''),
+            ]);
+        } catch (HttpError $e) {
+            self::go((string) $c['site']['slug'], '/ai/topics', '', $e->getMessage());
+            return;
+        }
+        self::go((string) $c['site']['slug'], '/ai/topics', $id !== '' ? '选题已保存' : '选题已建立');
+    }
+
+    public static function topicDelete(array $args): void
+    {
+        $c = self::ctx((string) $args['site'], 'ai');
+        Auth::assertCsrf();
+        AiTopics::remove((string) $c['site']['id'], (string) $args['id']);
+        self::go((string) $c['site']['slug'], '/ai/topics', '选题已归档');
+    }
+
+    /** 一键成文：选题 → writer agent → 完整块文档 → 落草稿 */
+    public static function topicGenerate(array $args): void
+    {
+        $c = self::ctx((string) $args['site'], 'entries');
+        Auth::assertCsrf();
+        $sid = (string) $c['site']['id'];
+        $topic = AiTopics::get($sid, (string) $args['id']);
+        if ($topic === null) {
+            self::go((string) $c['site']['slug'], '/ai/topics', '', '选题不存在');
+            return;
+        }
+        self::fullGenerate($c, $sid, [
+            'title' => (string) $topic['title'],
+            'notes' => (string) $topic['notes'],
+            'language' => (string) $topic['language'],
+            'tone' => (string) $topic['tone'],
+        ], $topic['id']);
+    }
+
+    /** 条目编辑页一键成文：把当前主题直接生成完整初稿（覆盖草稿块） */
+    public static function entryFullGenerate(array $args): void
+    {
+        $c = self::ctx((string) $args['site'], 'entries');
+        Auth::assertCsrf();
+        $sid = (string) $c['site']['id'];
+        $in = Req::body();
+        self::fullGenerate($c, $sid, [
+            'title' => (string) ($in['title'] ?? ''),
+            'notes' => (string) ($in['notes'] ?? ''),
+            'language' => (string) ($in['language'] ?? ''),
+            'tone' => (string) ($in['tone'] ?? ''),
+        ], null);
+    }
+
+    /** 共用生成管线：建草稿 → writer 出全文 → 块落库 */
+    private static function fullGenerate(array $c, string $sid, array $topic, ?string $topicId): void
+    {
+        $title = trim((string) $topic['title']);
+        if ($title === '') {
+            self::go((string) $c['site']['slug'], '/ai/topics', '', '给一句话主题，AI 才能开工');
+            return;
+        }
+        $lang = trim((string) $topic['language']);
+        $tone = trim((string) $topic['tone']);
+
+        // 主题简报：标题 + 备注 + 语言/语气要求
+        $brief = "写一篇可直接上线的页面初稿。\n";
+        $brief .= "主题：" . $title . "\n";
+        if ($topic['notes'] !== '') {
+            $brief .= "补充要求：" . mb_substr((string) $topic['notes'], 0, 1500) . "\n";
+        }
+        if ($lang !== '') {
+            $brief .= "语言：" . $lang . "\n";
+        }
+        if ($tone !== '') {
+            $brief .= "语气：" . $tone . "\n";
+        }
+        $brief .= "输出 JSON：{\"title\":\"页面标题\",\"summary\":\"一句话摘要\",\"blocks\":[{\"type\":\"heading\",\"data\":{\"text\":\"小标题\",\"level\":\"2\"}},{\"type\":\"paragraph\",\"data\":{\"text\":\"段落正文\"}},{\"type\":\"list\",\"data\":{\"items\":[\"要点一\",\"要点二\"]}},{\"type\":\"quote\",\"data\":{\"text\":\"引用\"}}]}\n";
+        $brief .= "结构：3-6 个 h2 小节，每节 1-3 段；段落短而具体；不用营销腔；缺资料写通用内容，绝不编造数据。";
+
+        $res = Ai::run($sid, 'writer', [
+            'subject' => $brief,
+            'json' => true,
+            'user_id' => (string) $c['user']['id'],
+            'context' => ['site' => $c['site']],
+            'max_tokens' => 3000,
+        ]);
+        if (!$res['ok']) {
+            self::go((string) $c['site']['slug'], $topicId !== null ? '/ai/topics' : '/entries', '', '生成失败：' . (string) $res['error']);
+            return;
+        }
+        $json = (array) ($res['json'] ?? []);
+        $newTitle = trim((string) ($json['title'] ?? ''));
+        if ($newTitle === '') {
+            $newTitle = $title;
+        }
+        $blocksRaw = (array) ($json['blocks'] ?? []);
+        $blocks = [];
+        foreach ($blocksRaw as $b) {
+            if (is_array($b)) {
+            $nb = Blocks::normalize($b);
+            if ($nb !== null) {
+                $blocks[] = $nb;
+            }
+        }
+        }
+        if ($blocks === []) {
+            self::go((string) $c['site']['slug'], $topicId !== null ? '/ai/topics' : '/entries', '', '模型没给出可用结构，换个说法再试');
+            return;
+        }
+
+        // 落草稿：posts 集合优先，没有就用 pages
+        $col = null;
+        foreach (Collections::listOf($sid) as $cc) {
+            if ((string) $cc['slug'] === 'posts') {
+                $col = $cc;
+                break;
+        }
+        }
+        if ($col === null) {
+            foreach (Collections::listOf($sid) as $cc) {
+                $col = $cc;
+                break;
+            }
+        }
+        if ($col === null) {
+            self::go((string) $c['site']['slug'], '/ai/topics', '', '站点还没有任何内容模型，先建一个 posts 或 pages');
+            return;
+        }
+
+        $entry = Entries::create($sid, $col, ['title' => $newTitle, 'slug' => Str::slug($newTitle)], 'draft');
+        $entryId = (string) $entry['id'];
+        $saved = Blocks::saveDocument($sid, $entry, $blocks);
+        if ($saved === false) {
+            self::go((string) $c['site']['slug'], '/entries/' . rawurlencode($entryId) . '/blocks', '', '草稿保存时被人改过，刷新重试');
+            return;
+        }
+        if ($topicId !== null) {
+            AiTopics::markRun($sid, $topicId);
+        }
+        AiRuns::markApplied((string) ($res['run_id'] ?? ''));
+        self::go(
+            (string) $c['site']['slug'],
+            '/entries/' . rawurlencode($entryId) . '/blocks',
+            '初稿已生成（' . count($blocks) . ' 块），发布前可以逐块改'
+        );
+    }
 }

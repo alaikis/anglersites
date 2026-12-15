@@ -21,6 +21,16 @@ foreach ($tools as $t) {
 
 <div class="card" style="margin-bottom:var(--s4)">
   <div class="card-head">
+    <h2>选题库与一键成文</h2>
+  </div>
+  <div class="card-pad">
+    <a class="btn btn-primary" href="<?= Str::h($base) ?>/ai/topics">管理选题库 →</a>
+    <span class="muted" style="margin-left:var(--s3);font-size:13px">存一句话选题，一键让 AI 生成完整初稿（大纲 + 正文块），直接落草稿箱。</span>
+  </div>
+</div>
+
+<div class="card" style="margin-bottom:var(--s4)">
+  <div class="card-head">
     <h2>开关与状态</h2>
     <?php if ($enabled): ?>
       <span class="badge badge-success"><span class="dot"></span>已开启</span>
