@@ -61,7 +61,7 @@ $ads = Ads::config((string) $site['id']);
 <?php if (!empty($seo['jsonld'])): ?>
 <script type="application/ld+json"><?= json_encode($seo['jsonld'], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?></script>
 <?php endif; ?>
-<link rel="stylesheet" href="<?= Str::asset('/assets/app.css') ?>">
+<link rel="stylesheet" href="<?= Str::asset('/assets/app.v2.css') ?>">
 <?php if ($theme_css !== ''): ?>
 <style id="theme-css"><?= $theme_css /* 已由 Templates::css 净化 */ ?></style>
 <?php endif; ?>

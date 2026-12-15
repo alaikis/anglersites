@@ -746,3 +746,9 @@ body.blk-fullscreen .blk-fs-toolbar{display:flex}
 .le-hero-media img{width:100%;display:block}
 .prose video{width:100%;border-radius:calc(var(--t-radius));display:block;margin:var(--s4) 0;background:#000}
 .prose video::-webkit-media-controls-panel{background:#1f2937}
+
+/* 视频区figure */
+.le-media-video{margin:0}
+.le-media-video video{width:100%;border-radius:calc(var(--t-radius)*1.6);display:block;background:#000}
+.le-media-row{max-width:var(--t-wrap,1040px);margin:0 auto var(--s5);padding:0 var(--s3)}
+@media (max-width:640px){.le-media-row{margin:0 auto var(--s3)}}
