@@ -70,9 +70,10 @@ $ads = Ads::config((string) $site['id']);
 <body data-site-id="<?= Str::h((string) ($site['id'] ?? '')) ?>">
 <header class="site-header app-header">
   <div class="wrap app-header-inner">
-    <a href="/" class="brand">
-      <span class="brand-mark"><?= Str::h(mb_substr((string) $site['name'], 0, 1)) ?></span>
-      <span class="brand-name"><?= Str::h((string) $site['name']) ?></span>
+    <a href="/" class="brand" aria-label="<?= Str::h((string) $site['name']) ?>">
+      <?php $__name = (string) ($site['name'] ?? ''); $__initial = mb_strlen($__name) > 0 ? mb_substr($__name, 0, 1) : 'V'; ?>
+      <img src="data:image/svg+xml;utf8,<?= urlencode('<svg xmlns="http://www.w3.org/2000/svg" width="46" height="46" viewBox="0 0 46 46"><defs><linearGradient id="vg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ff6f61"/><stop offset="1" stop-color="#0f6f5c"/></linearGradient></defs><rect width="46" height="46" rx="13" fill="url(#vg)"/><circle cx="23" cy="23" r="15" fill="none" stroke="#fff" stroke-width="2.4" opacity=".85"/><path d="M16.5 29.5c3.2.4 5.6-1.6 6.4-4.1.5-1.6-.2-3.3.9-3.9 2.2-.4 1.1-1.4 1.7-2.5 1.5-1.5-.2-2.6-1.3-2.8-2.7-.3-2.2 1.6-4 4-4.4M22.6 17.4c-4.6 0-8.3 3.7-8.3 8.3 0 4.6 3.7 8.3 8.3 8.3s8.3-3.7 8.3-8.3c0-4.6-3.7-8.3-8.3-8.3z" fill="#fff"/></svg>') ?>" alt="<?= Str::h($__initial) ?>" class="brand-logo">
+      <span class="brand-name"><?= Str::h($__name) ?></span>
     </a>
     <nav class="app-nav">
       <?php foreach ($menu as $m): ?>
@@ -166,7 +167,7 @@ $ads = Ads::config((string) $site['id']);
 <footer class="app-footer">
   <div class="wrap app-footer-inner">
     <div class="app-footer-brand">
-      <a href="/" class="brand"><span class="brand-mark"><?= Str::h(mb_substr((string) $site['name'], 0, 1)) ?></span><span class="brand-name"><?= Str::h((string) $site['name']) ?></span></a>
+      <a href="/" class="brand"><img src="data:image/svg+xml;utf8,<?= urlencode('<svg xmlns="http://www.w3.org/2000/svg" width="46" height="46" viewBox="0 0 46 46"><defs><linearGradient id="vg2" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ff6f61"/><stop offset="1" stop-color="#0f6f5c"/></linearGradient></defs><rect width="46" height="46" rx="13" fill="url(#vg2)"/><circle cx="23" cy="23" r="15" fill="none" stroke="#fff" stroke-width="2.4" opacity=".85"/><path d="M16.5 29.5c3.2.4 5.6-1.6 6.4-4.1.5-1.6-.2-3.3.9-3.9 2.2-.4 1.1-1.4 1.7-2.5 1.5-1.5-.2-2.6-1.3-2.8-2.7-.3-2.2 1.6-4 4-4.4M22.6 17.4c-4.6 0-8.3 3.7-8.3 8.3 0 4.6 3.7 8.3 8.3 8.3s8.3-3.7 8.3-8.3c0-4.6-3.7-8.3-8.3-8.3z" fill="#fff"/></svg>') ?>" alt="v" class="brand-logo"><span class="brand-name"><?= Str::h((string) $site['name']) ?></span></a>
       <p class="app-footer-tag"><?= Str::h($footerText !== '' ? $footerText : ((string) $site['name']) . ' · 由 渔夫建站 驱动') ?></p>
     </div>
     <div class="app-footer-cols">

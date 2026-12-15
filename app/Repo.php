@@ -567,10 +567,17 @@ final class Entries
 
     public static function publicFind(string $siteId, array $collection, string $slug): ?array
     {
+        // 裸路径优先取默认版（locale IS NULL）；无默认版时回落任意已发布版
         $r = Db::one(
-            'SELECT * FROM entries WHERE site_id = ? AND collection_id = ? AND slug = ? AND status = ? AND deleted_at IS NULL',
+            'SELECT * FROM entries WHERE site_id = ? AND collection_id = ? AND slug = ? AND status = ? AND deleted_at IS NULL AND locale IS NULL',
             [$siteId, $collection['id'], $slug, 'published']
         );
+        if ($r === null) {
+            $r = Db::one(
+                'SELECT * FROM entries WHERE site_id = ? AND collection_id = ? AND slug = ? AND status = ? AND deleted_at IS NULL',
+                [$siteId, $collection['id'], $slug, 'published']
+            );
+        }
         return $r ? self::decorate($r) : null;
     }
 
