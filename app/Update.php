@@ -983,12 +983,33 @@ final class Update
         if (!is_file($script)) {
             return ['ok' => false, 'output' => '未找到 bin/migrate.php'];
         }
-        $php = PHP_BINARY !== '' ? PHP_BINARY : 'php';
+        // CLI 解析：PHP_BINARY 在 php-fpm 进程里指向 php-fpm8.4（不接受脚本参数），
+        // 必须解析出真正的 CLI 二进制（php），否则迁移以 FPM 用法报错。
+        $php = self::cliPhp();
         $cmd = escapeshellarg($php) . ' ' . escapeshellarg($script);
         $lines = [];
         $code = 0;
         @exec($cmd . ' 2>&1', $lines, $code);
         return ['ok' => $code === 0, 'output' => implode("\n", $lines)];
+    }
+
+    /** 解析 CLI php 二进制：PHP_BINARY 非 fpm 时直接用；否则从 PATH 找 php */
+    private static function cliPhp(): string
+    {
+        $bin = PHP_BINARY !== '' ? PHP_BINARY : '';
+        if ($bin !== '' && preg_match('#php-fpm#i', $bin) !== 1 && is_executable($bin)) {
+            return $bin;
+        }
+        foreach (['php', '/usr/bin/php', '/usr/local/bin/php'] as $candidate) {
+            if ($candidate === '') {
+                continue;
+            }
+            $found = trim((string) shell_exec('command -v ' . escapeshellarg($candidate) . ' 2>/dev/null'));
+            if ($found !== '' && is_executable($found)) {
+                return $found;
+            }
+        }
+        return $bin !== '' ? $bin : 'php';
     }
 
     private static function lock()
