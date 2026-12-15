@@ -703,26 +703,28 @@ body.blk-fullscreen .blk-fs-toolbar{display:flex}
 .layout-cta-band{margin:var(--s6) 0;padding:var(--s7) var(--s5);border-radius:var(--r,14px);background:linear-gradient(135deg,var(--c-accent,#4f46e5),var(--c-accent-2,#2f6fed));color:#fff;text-align:center}
 .layout-cta-band .prose,.layout-cta-band h1,.layout-cta-band h2,.layout-cta-band a{color:#fff}
 .layout-cta-band a{display:inline-block;margin-top:var(--s3);padding:var(--s3) var(--s6);border-radius:var(--r,14px);background:#fff;color:var(--c-accent,#4f46e5);text-decoration:none;font-weight:600}
-/* 语言切换器（精美模式） */
-.lang-switch{position:relative}
-.lang-switch select{-webkit-appearance:none;-moz-appearance:none;appearance:none;padding:8px 34px 8px 14px;border:1px solid rgba(0,0,0,.1);border-radius:999px;background:rgba(255,255,255,.92);color:var(--t-fg);font-size:13px;font-weight:600;max-width:150px;cursor:pointer;box-shadow:0 1px 3px rgba(0,0,0,.05);transition:border-color .18s ease,box-shadow .18s ease,background .18s ease}
-.lang-switch select:hover{border-color:color-mix(in srgb,var(--t-accent) 45%,transparent);box-shadow:0 3px 10px color-mix(in srgb,var(--t-accent) 14%,transparent)}
-.lang-switch select:focus-visible{outline:2px solid color-mix(in srgb,var(--t-accent) 60%,transparent);outline-offset:2px}
-.lang-switch select option{background:#fff;color:var(--t-fg);font-weight:500}
-.lang-switch::after{content:'';position:absolute;right:13px;top:50%;width:7px;height:7px;border-right:2px solid var(--t-muted);border-bottom:2px solid var(--t-muted);transform:translateY(-70%) rotate(45deg);pointer-events:none;transition:transform .15s ease}
-.lang-switch:has(select:focus-visible)::after{transform:translateY(-70%) rotate(225deg)}
-@media (max-width:640px){.lang-switch select{max-width:118px;padding:7px 30px 7px 12px;font-size:12.5px}}
-/* ===== 精致 header / footer ===== */
-.app-header{position:sticky;top:0;z-index:50;background:color-mix(in srgb,var(--t-bg,#fff) 82%,transparent);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);border-bottom:1px solid rgba(0,0,0,.055)}
-.app-header-inner{max-width:var(--t-wrap);margin:0 auto;display:flex;align-items:center;justify-content:space-between;gap:var(--s4);padding:12px var(--s3)}
-.app-header .brand{display:inline-flex;align-items:center;gap:10px;text-decoration:none;color:var(--t-fg)}
-.app-header .brand-logo{width:38px;height:38px;border-radius:11px;display:block;flex:none;box-shadow:0 3px 10px rgba(0,0,0,.14)}
-.app-header .brand-name{font-weight:700;font-size:15.5px;letter-spacing:.01em}
-.app-nav{display:flex;align-items:center;gap:var(--s2);font-size:13.5px}
-.app-nav a{color:var(--t-muted);text-decoration:none;padding:7px 13px;border-radius:999px;transition:background .15s ease,color .15s ease}
-.app-nav a:hover{background:rgba(0,0,0,.05);color:var(--t-fg)}
-.lang-switch{display:flex;align-items:center;gap:6px;color:var(--t-muted);margin-left:var(--s2)}
-.lang-switch select{padding:6px 10px;border:1px solid rgba(0,0,0,.1);border-radius:999px;background:#fff;color:var(--t-fg);font-size:12.5px;max-width:128px;cursor:pointer}
+/* ===== 全新 header（vh 体系） ===== */
+.vh{position:sticky;top:0;z-index:100;background:rgba(255,255,255,.72);backdrop-filter:saturate(180%) blur(20px);-webkit-backdrop-filter:saturate(180%) blur(20px);border-bottom:1px solid rgba(0,0,0,.06);transition:box-shadow .3s ease,background .3s ease}
+.vh.scrolled{box-shadow:0 2px 20px rgba(0,0,0,.07);background:rgba(255,255,255,.88)}
+.vh-inner{max-width:var(--t-wrap,1040px);margin:0 auto;display:flex;align-items:center;justify-content:space-between;gap:var(--s4);padding:0 var(--s3);height:64px}
+.vh-brand{display:inline-flex;align-items:center;gap:11px;text-decoration:none;color:var(--t-fg);flex:none}
+.vh-logo{width:36px;height:36px;border-radius:10px;display:block;flex:none;box-shadow:0 2px 8px rgba(0,0,0,.12);transition:transform .25s cubic-bezier(.34,1.56,.64,1)}
+.vh-brand:hover .vh-logo{transform:scale(1.08) rotate(-3deg)}
+.vh-name{font-size:18px;font-weight:800;letter-spacing:-.025em;text-transform:lowercase;font-family:'Trebuchet MS','Segoe UI',-apple-system,BlinkMacSystemFont,'PingFang SC','Microsoft YaHei',sans-serif;line-height:1.1}
+.vh-nav{display:flex;align-items:center;gap:2px;font-size:13.5px}
+.vh-link{color:var(--t-muted);text-decoration:none;padding:8px 14px;border-radius:999px;font-weight:500;transition:color .2s ease,background .2s ease;position:relative}
+.vh-link:hover{color:var(--t-fg);background:rgba(0,0,0,.045)}
+.vh-link:active{background:rgba(0,0,0,.08)}
+.vh-lang{display:flex;align-items:center;gap:7px;margin-left:var(--s3);padding-left:var(--s4);border-left:1px solid rgba(0,0,0,.08)}
+.vh-globe{color:var(--t-muted);transition:color .2s ease}
+.vh-lang:hover .vh-globe{color:var(--t-accent)}
+.vh-lang select{-webkit-appearance:none;-moz-appearance:none;appearance:none;padding:7px 30px 7px 12px;border:1.5px solid rgba(0,0,0,.1);border-radius:999px;background:rgba(255,255,255,.9);color:var(--t-fg);font-size:12.5px;font-weight:600;cursor:pointer;box-shadow:0 1px 4px rgba(0,0,0,.06);transition:border-color .2s ease,box-shadow .2s ease}
+.vh-lang select:hover{border-color:color-mix(in srgb,var(--t-accent) 40%,transparent);box-shadow:0 2px 8px color-mix(in srgb,var(--t-accent) 12%,transparent)}
+.vh-lang select:focus-visible{outline:2px solid color-mix(in srgb,var(--t-accent) 55%,transparent);outline-offset:2px}
+.vh-lang select option{background:#fff;color:var(--t-fg);font-weight:500}
+.vh-lang::after{content:'';position:absolute;right:11px;top:50%;width:6px;height:6px;border-right:1.5px solid var(--t-muted);border-bottom:1.5px solid var(--t-muted);transform:translateY(-65%) rotate(45deg);pointer-events:none}
+@media (max-width:860px){.vh-nav .vh-link:nth-child(n+4){display:none}.vh-inner{height:58px}}
+@media (max-width:640px){.vh-name{font-size:16px}.vh-logo{width:32px;height:32px}.vh-lang select{max-width:100px;padding:6px 26px 6px 10px;font-size:11.5px}.vh-lang{padding-left:var(--s2);margin-left:var(--s2)}.vh-link{padding:7px 10px}}
 .app-footer{margin-top:var(--s8);border-top:1px solid rgba(0,0,0,.07);background:var(--c-bg-alt,#faf9f7);padding:var(--s6) 0 var(--s4);font-size:13px;color:var(--t-muted)}
 .app-footer-inner{max-width:var(--t-wrap);margin:0 auto;display:flex;flex-direction:column;gap:var(--s5)}
 .app-footer-brand .brand{display:inline-flex;align-items:center;gap:9px;font-weight:700;color:var(--t-fg);text-decoration:none;font-size:14.5px;margin-bottom:var(--s2)}

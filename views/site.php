@@ -68,40 +68,45 @@ $ads = Ads::config((string) $site['id']);
 <?php require __DIR__ . '/_ads_head.php'; ?>
 </head>
 <body data-site-id="<?= Str::h((string) ($site['id'] ?? '')) ?>">
-<header class="site-header app-header">
-  <div class="wrap app-header-inner">
-    <a href="/" class="brand" aria-label="<?= Str::h((string) $site['name']) ?>">
-      <?php $__name = (string) ($site['name'] ?? ''); $__initial = mb_strlen($__name) > 0 ? mb_substr($__name, 0, 1) : 'V'; ?>
-      <img src="data:image/svg+xml;utf8,<?= urlencode('<svg xmlns="http://www.w3.org/2000/svg" width="46" height="46" viewBox="0 0 46 46"><defs><linearGradient id="vg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ff6f61"/><stop offset="1" stop-color="#0f6f5c"/></linearGradient></defs><rect width="46" height="46" rx="13" fill="url(#vg)"/><circle cx="23" cy="23" r="15" fill="none" stroke="#fff" stroke-width="2.4" opacity=".85"/><path d="M16.5 29.5c3.2.4 5.6-1.6 6.4-4.1.5-1.6-.2-3.3.9-3.9 2.2-.4 1.1-1.4 1.7-2.5 1.5-1.5-.2-2.6-1.3-2.8-2.7-.3-2.2 1.6-4 4-4.4M22.6 17.4c-4.6 0-8.3 3.7-8.3 8.3 0 4.6 3.7 8.3 8.3 8.3s8.3-3.7 8.3-8.3c0-4.6-3.7-8.3-8.3-8.3z" fill="#fff"/></svg>') ?>" alt="<?= Str::h($__initial) ?>" class="brand-logo">
-      <span class="brand-name"><?= Str::h($__name) ?></span>
+<?php
+  $__siteName = (string) ($site['name'] ?? '');
+  $__logoSvg = '<svg xmlns="http://www.w3.org/2000/svg" width="44" height="44" viewBox="0 0 44 44"><defs><linearGradient id="vg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ff6f61"/><stop offset="1" stop-color="#0f6f5c"/></linearGradient></defs><rect width="44" height="44" rx="12" fill="url(#vg)"/><circle cx="22" cy="22" r="14" fill="none" stroke="#fff" stroke-width="2.2" opacity=".85"/><path d="M15.5 28.2c3 .4 5.3-1.5 6-3.9.5-1.5-.2-3.1.8-3.7 2-.4 1-.4 1.3-1.4 1.3-1.4-.2-2.4-1.2-2.7-2.6-.3-2.1 1.5-3.8 3.8-4.2M21.8 16.6c-4.4 0-8 3.6-8 8s3.6 8 8 8 8-3.6 8-8-3.6-8-8-8z" fill="#fff"/></svg>';
+  $__langs = array_filter(array_map('strval', $langs ?? []));
+  $__cur = (string) ($lang ?? '');
+  $__path = (string) ($path ?? '');
+?>
+<header class="vh">
+  <div class="vh-inner">
+    <a href="/" class="vh-brand">
+      <img src="data:image/svg+xml;utf8,<?= urlencode($__logoSvg) ?>" alt="<?= Str::h($__siteName) ?>" class="vh-logo">
+      <span class="vh-name"><?= Str::h($__siteName) ?></span>
     </a>
-    <nav class="app-nav">
+    <nav class="vh-nav">
       <?php foreach ($menu as $m): ?>
-        <a href="<?= Str::h((string) $m['href']) ?>"><?= Str::h((string) $m['label']) ?></a>
+        <a href="<?= Str::h((string) $m['href']) ?>" class="vh-link"><?= Str::h((string) $m['label']) ?></a>
       <?php endforeach; ?>
-      <?php
-        // 多语言切换器：站点注册了 ≥2 语言时显示。浏览器自动识别已由 Accept-Language 完成，
-        // 这里提供人工下拉；选项走 /{lang}/{path} 前缀路由（写 lang_pref cookie 后跳转）。
-        $__langs = array_filter(array_map('strval', $langs ?? []));
-        $__cur = (string) ($lang ?? '');
-        $__path = (string) ($path ?? '');
-        if (count($__langs) >= 2):
-        ?>
-        <div class="lang-switch">
-          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M2 12h20M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg>
+      <?php if (count($__langs) >= 2): ?>
+        <div class="vh-lang">
+          <svg class="vh-globe" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M2 12h20M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg>
           <select data-lang-switch="<?= Str::h($__path) ?>" aria-label="Language">
-            <option value="" <?= ($__cur === '' || $__cur === null) ? 'selected' : '' ?>>自动识别 / Auto</option>
+            <option value="" <?= ($__cur === '' || $__cur === null) ? 'selected' : '' ?>>Auto</option>
             <?php foreach ($__langs as $__l): ?>
               <option value="<?= Str::h($__l) ?>" <?= $__cur === $__l ? 'selected' : '' ?>><?= Str::h((string) $__l) ?></option>
             <?php endforeach; ?>
           </select>
         </div>
-        <?php endif; ?>
+      <?php endif; ?>
     </nav>
   </div>
 </header>
 <script>
 (function(){
+  var h = document.querySelector('.vh');
+  if (h) {
+    var onScroll = function(){ if(window.scrollY > 8) h.classList.add('scrolled'); else h.classList.remove('scrolled'); };
+    onScroll();
+    window.addEventListener('scroll', onScroll, {passive:true});
+  }
   var s = document.querySelector('select[data-lang-switch]');
   if (!s) return;
   s.addEventListener('change', function () {
