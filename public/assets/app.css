@@ -728,7 +728,7 @@ body.blk-fullscreen .blk-fs-toolbar{display:flex}
 .app-footer{margin-top:var(--s8);border-top:1px solid rgba(0,0,0,.07);background:var(--c-bg-alt,#faf9f7);padding:var(--s6) 0 var(--s4);font-size:13px;color:var(--t-muted)}
 .app-footer-inner{max-width:var(--t-wrap);margin:0 auto;display:flex;flex-direction:column;gap:var(--s5)}
 .app-footer-brand .brand{display:inline-flex;align-items:center;gap:9px;font-weight:700;color:var(--t-fg);text-decoration:none;font-size:14.5px;margin-bottom:var(--s2)}
-.app-footer-brand .brand-logo{width:26px;height:26px;border-radius:8px;display:block;flex:none}
+.app-footer-brand .brand-logo{width:96px;height:38px;display:block;flex:none}
 .app-footer-tag{margin:0;color:var(--t-muted);font-size:12.5px}
 .app-footer-cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:var(--s5);padding:var(--s4) 0;border-top:1px solid rgba(0,0,0,.055);border-bottom:1px solid rgba(0,0,0,.055)}
 .app-footer-col h4{font-size:11.5px;font-weight:700;letter-spacing:.16em;text-transform:uppercase;color:var(--t-fg);margin:0 0 var(--s3)}
@@ -752,3 +752,10 @@ body.blk-fullscreen .blk-fs-toolbar{display:flex}
 .le-media-video video{width:100%;border-radius:calc(var(--t-radius)*1.6);display:block;background:#000}
 .le-media-row{max-width:var(--t-wrap,1040px);margin:0 auto var(--s5);padding:0 var(--s3)}
 @media (max-width:640px){.le-media-row{margin:0 auto var(--s3)}}
+
+/* 正文区 hero 式首标题 + 排版 */
+.w-body .prose h2{font-size:26px;font-weight:800;letter-spacing:-.01em;color:var(--t-fg);margin:var(--s6) 0 var(--s3);line-height:1.25}
+.w-body .prose h2:first-of-type{margin-top:0;font-size:28px;background:linear-gradient(120deg,var(--t-fg) 55%,var(--t-accent));-webkit-background-clip:text;background-clip:text;-webkit-text-fill-color:transparent}
+.w-body .prose h2:first-of-type+.paragraph{color:var(--t-fg);font-size:15.5px}
+.w-body .prose .paragraph{line-height:1.75}
+.w-body .prose .quote{border-left:3px solid var(--t-accent);background:#f8fafc;padding:var(--s3) var(--s4);border-radius:0 12px 12px 0;font-size:15px}

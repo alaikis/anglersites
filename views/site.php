@@ -172,17 +172,17 @@ $ads = Ads::config((string) $site['id']);
 <footer class="app-footer">
   <div class="wrap app-footer-inner">
     <div class="app-footer-brand">
-      <a href="/" class="brand"><img src="data:image/svg+xml;utf8,<?= urlencode('<svg xmlns="http://www.w3.org/2000/svg" width="46" height="46" viewBox="0 0 46 46"><defs><linearGradient id="vg2" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ff6f61"/><stop offset="1" stop-color="#0f6f5c"/></linearGradient></defs><rect width="46" height="46" rx="13" fill="url(#vg2)"/><circle cx="23" cy="23" r="15" fill="none" stroke="#fff" stroke-width="2.4" opacity=".85"/><path d="M16.5 29.5c3.2.4 5.6-1.6 6.4-4.1.5-1.6-.2-3.3.9-3.9 2.2-.4 1.1-1.4 1.7-2.5 1.5-1.5-.2-2.6-1.3-2.8-2.7-.3-2.2 1.6-4 4-4.4M22.6 17.4c-4.6 0-8.3 3.7-8.3 8.3 0 4.6 3.7 8.3 8.3 8.3s8.3-3.7 8.3-8.3c0-4.6-3.7-8.3-8.3-8.3z" fill="#fff"/></svg>') ?>" alt="v" class="brand-logo"><span class="brand-name"><?= Str::h((string) $site['name']) ?></span></a>
-      <p class="app-footer-tag"><?= Str::h($footerText !== '' ? $footerText : ((string) $site['name']) . ' · 由 渔夫建站 驱动') ?></p>
+      <a href="/" class="brand"><img src="data:image/svg+xml;utf8,<?= urlencode('<svg xmlns="http://www.w3.org/2000/svg" width="120" height="48" viewBox="0 0 120 48"><defs><linearGradient id="vg2" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ff6f61"/><stop offset="1" stop-color="#0f6f5c"/></linearGradient></defs><text x="60" y="34" text-anchor="middle" font-family="Trebuchet MS,Segoe UI,-apple-system,BlinkMacSystemFont,PingFang SC,Microsoft YaHei,sans-serif" font-size="30" font-weight="800" letter-spacing="-1" fill="url(#vg2)">vintedl</text></svg>') ?>" alt="vintedl" class="brand-logo"><span class="brand-name">vintedl</span></a>
+      <p class="app-footer-tag">The fashion marketplace app · pre-loved, loved again</p>
     </div>
     <div class="app-footer-cols">
       <div class="app-footer-col">
-        <h4>公式 / Official</h4>
+        <h4>Official</h4>
         <a href="https://vintedl.live/">vintedl.live</a>
       </div>
       <div class="app-footer-col">
-        <h4>サポート / Support</h4>
-        <a href="mailto:support@meicaier.com">お問い合わせ / Contact</a>
+        <h4>Support</h4>
+        <a href="mailto:support@vintedl.com">Contact us</a>
         <?php
           // 合规页脚链接：隐私政策 / 服务条款（settings 正文优先；未配置时按已发布的 pages 条目回落）
           $__cp = \Settings::all((string) $site['id']);
@@ -200,13 +200,12 @@ $ads = Ads::config((string) $site['id']);
             endif;
           endif;
         ?>
-        <?php if ($__showPrivacy): ?><a href="/privacy">プライバシーポリシー / Privacy</a><?php endif; ?>
-        <?php if ($__showTerms): ?><a href="/terms">利用規約 / Terms</a><?php endif; ?>
+        <?php if ($__showPrivacy): ?><a href="/privacy">Privacy</a><?php endif; ?>
+        <?php if ($__showTerms): ?><a href="/terms">Terms</a><?php endif; ?>
       </div>
     </div>
     <div class="app-footer-bottom">
-      <span>© <?= Str::h((string) (isset($seo['jsonld']['datePublished']) ? date('Y') : date('Y'))) ?> Meicaier. All rights reserved.</span>
-      <span class="app-footer-made">由 渔夫建站 提供技术支持</span>
+      <span>© <?= Str::h(date('Y')) ?> vintedl. All rights reserved.</span>
     </div>
   </div>
 </footer>
