@@ -8,7 +8,7 @@ $theme_css = $theme_css ?? '';
 $tokens = $theme['tokens'] ?? Templates::defaults();
 $heroTitle = (string) ($tokens['hero_title'] ?? '');
 $footerText = (string) ($tokens['footer_text'] ?? '');
-// 广告跟踪配置（同意门控）；总开关关闭时 _ads_head/_consent 直接 return
+// 广告跟踪酝置（坌愝门控）；总开关关闭时 _ads_head/_consent 直接 return
 $ads = Ads::config((string) $site['id']);
 ?>
 <!doctype html>
@@ -79,7 +79,6 @@ $ads = Ads::config((string) $site['id']);
   <div class="vh-inner">
     <a href="/" class="vh-brand">
       <img src="data:image/svg+xml;utf8,<?= rawurlencode($__logoSvg) ?>" alt="<?= Str::h($__siteName) ?>" class="vh-logo">
-      <span class="vh-name"><?= Str::h($__siteName) ?></span>
     </a>
     <nav class="vh-nav">
       <?php foreach ($menu as $m): ?>
@@ -145,8 +144,8 @@ $ads = Ads::config((string) $site['id']);
   <?php if (!$posts): ?>
     <div class="empty">
       <h3><?= Str::h((string) $site['name']) ?></h3>
-      <p>站点已经跑起来了，但还没有发布内容�?br>进后台写第一篇试试�?/p>
-      <a class="btn btn-primary" href="/admin">进入后台</a>
+      <p>站点已绝跑起来了，但还没有坑布内容�?br>进坎坰写第一篇试试�?/p>
+      <a class="btn btn-primary" href="/admin">进入坎坰</a>
     </div>
   <?php else: ?>
     <div class="post-list">
@@ -172,7 +171,7 @@ $ads = Ads::config((string) $site['id']);
 <footer class="app-footer">
   <div class="wrap app-footer-inner">
     <div class="app-footer-brand">
-      <a href="/" class="brand"><img src="data:image/svg+xml;utf8,<?= rawurlencode('<svg xmlns="http://www.w3.org/2000/svg" width="120" height="48" viewBox="0 0 120 48"><defs><linearGradient id="vg2" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ff6f61"/><stop offset="1" stop-color="#0f6f5c"/></linearGradient></defs><text x="60" y="34" text-anchor="middle" font-family="Trebuchet MS,Segoe UI,-apple-system,BlinkMacSystemFont,PingFang SC,Microsoft YaHei,sans-serif" font-size="30" font-weight="800" letter-spacing="-1" fill="url(#vg2)">vintedl</text></svg>') ?>" alt="vintedl" class="brand-logo"><span class="brand-name">vintedl</span></a>
+      <a href="/" class="brand"><img src="data:image/svg+xml;utf8,<?= rawurlencode('<svg xmlns="http://www.w3.org/2000/svg" width="120" height="48" viewBox="0 0 120 48"><defs><linearGradient id="vg2" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ff6f61"/><stop offset="1" stop-color="#0f6f5c"/></linearGradient></defs><text x="60" y="34" text-anchor="middle" font-family="Trebuchet MS,Segoe UI,-apple-system,BlinkMacSystemFont,PingFang SC,Microsoft YaHei,sans-serif" font-size="30" font-weight="800" letter-spacing="-1" fill="url(#vg2)">vintedl</text></svg>') ?>" alt="vintedl" class="brand-logo"></a>
       <p class="app-footer-tag">The fashion marketplace app · pre-loved, loved again</p>
     </div>
     <div class="app-footer-cols">
@@ -184,7 +183,7 @@ $ads = Ads::config((string) $site['id']);
         <h4>Support</h4>
         <a href="mailto:support@vintedl.com">Contact us</a>
         <?php
-          // 合规页脚链接：隐私政�?/ 服务条款（settings 正文优先；未配置时按已发布的 pages 条目回落�?
+          // 坈规页脚链接：隝秝政�?/ 朝务条款（settings 正文优先；未酝置时按已坑布的 pages 条目回蝽�?
           $__cp = \Settings::all((string) $site['id']);
           $__showPrivacy = trim((string) ($__cp['privacy_page'] ?? '')) !== '';
           $__showTerms = trim((string) ($__cp['terms_page'] ?? '')) !== '';
