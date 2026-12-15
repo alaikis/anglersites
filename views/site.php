@@ -63,7 +63,7 @@ $ads = Ads::config((string) $site['id']);
 <?php endif; ?>
 <link rel="stylesheet" href="<?= Str::asset('/assets/app.v2.css') ?>">
 <?php if ($theme_css !== ''): ?>
-<style id="theme-css"><?= $theme_css /* 已由 Templates::css 净化 */ ?></style>
+<style id="theme-css"><?= $theme_css /* 已由 Templates::css 净�?*/ ?></style>
 <?php endif; ?>
 <?php require __DIR__ . '/_ads_head.php'; ?>
 </head>
@@ -78,7 +78,7 @@ $ads = Ads::config((string) $site['id']);
 <header class="vh">
   <div class="vh-inner">
     <a href="/" class="vh-brand">
-      <img src="data:image/svg+xml;utf8,<?= urlencode($__logoSvg) ?>" alt="<?= Str::h($__siteName) ?>" class="vh-logo">
+      <img src="data:image/svg+xml;utf8,<?= rawurlencode($__logoSvg) ?>" alt="<?= Str::h($__siteName) ?>" class="vh-logo">
       <span class="vh-name"><?= Str::h($__siteName) ?></span>
     </a>
     <nav class="vh-nav">
@@ -130,7 +130,7 @@ $ads = Ads::config((string) $site['id']);
     <h1 class="article-title"><?= Str::h((string) ($entry['data']['title'] ?? $entry['slug'] ?? '')) ?></h1>
     <div class="prose"><?= Render::entryBody($entry) ?></div>
   </article>
-  <div style="margin-top:var(--s6)"><a href="/" style="font-size:13.5px">← 返回列表</a></div>
+  <div style="margin-top:var(--s6)"><a href="/" style="font-size:13.5px">�?返回列表</a></div>
 
 <?php elseif ($view === 'page' && $entry): ?>
   <article>
@@ -145,7 +145,7 @@ $ads = Ads::config((string) $site['id']);
   <?php if (!$posts): ?>
     <div class="empty">
       <h3><?= Str::h((string) $site['name']) ?></h3>
-      <p>站点已经跑起来了，但还没有发布内容。<br>进后台写第一篇试试。</p>
+      <p>站点已经跑起来了，但还没有发布内容�?br>进后台写第一篇试试�?/p>
       <a class="btn btn-primary" href="/admin">进入后台</a>
     </div>
   <?php else: ?>
@@ -172,7 +172,7 @@ $ads = Ads::config((string) $site['id']);
 <footer class="app-footer">
   <div class="wrap app-footer-inner">
     <div class="app-footer-brand">
-      <a href="/" class="brand"><img src="data:image/svg+xml;utf8,<?= urlencode('<svg xmlns="http://www.w3.org/2000/svg" width="120" height="48" viewBox="0 0 120 48"><defs><linearGradient id="vg2" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ff6f61"/><stop offset="1" stop-color="#0f6f5c"/></linearGradient></defs><text x="60" y="34" text-anchor="middle" font-family="Trebuchet MS,Segoe UI,-apple-system,BlinkMacSystemFont,PingFang SC,Microsoft YaHei,sans-serif" font-size="30" font-weight="800" letter-spacing="-1" fill="url(#vg2)">vintedl</text></svg>') ?>" alt="vintedl" class="brand-logo"><span class="brand-name">vintedl</span></a>
+      <a href="/" class="brand"><img src="data:image/svg+xml;utf8,<?= rawurlencode('<svg xmlns="http://www.w3.org/2000/svg" width="120" height="48" viewBox="0 0 120 48"><defs><linearGradient id="vg2" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ff6f61"/><stop offset="1" stop-color="#0f6f5c"/></linearGradient></defs><text x="60" y="34" text-anchor="middle" font-family="Trebuchet MS,Segoe UI,-apple-system,BlinkMacSystemFont,PingFang SC,Microsoft YaHei,sans-serif" font-size="30" font-weight="800" letter-spacing="-1" fill="url(#vg2)">vintedl</text></svg>') ?>" alt="vintedl" class="brand-logo"><span class="brand-name">vintedl</span></a>
       <p class="app-footer-tag">The fashion marketplace app · pre-loved, loved again</p>
     </div>
     <div class="app-footer-cols">
@@ -184,7 +184,7 @@ $ads = Ads::config((string) $site['id']);
         <h4>Support</h4>
         <a href="mailto:support@vintedl.com">Contact us</a>
         <?php
-          // 合规页脚链接：隐私政策 / 服务条款（settings 正文优先；未配置时按已发布的 pages 条目回落）
+          // 合规页脚链接：隐私政�?/ 服务条款（settings 正文优先；未配置时按已发布的 pages 条目回落�?
           $__cp = \Settings::all((string) $site['id']);
           $__showPrivacy = trim((string) ($__cp['privacy_page'] ?? '')) !== '';
           $__showTerms = trim((string) ($__cp['terms_page'] ?? '')) !== '';
