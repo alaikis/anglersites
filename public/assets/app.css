@@ -708,7 +708,7 @@ body.blk-fullscreen .blk-fs-toolbar{display:flex}
 .vh.scrolled{box-shadow:0 2px 20px rgba(0,0,0,.07);background:rgba(255,255,255,.88)}
 .vh-inner{max-width:var(--t-wrap,1040px);margin:0 auto;display:flex;align-items:center;justify-content:space-between;gap:var(--s4);padding:0 var(--s3);height:64px}
 .vh-brand{display:inline-flex;align-items:center;gap:11px;text-decoration:none;color:var(--t-fg);flex:none}
-.vh-logo{width:36px;height:36px;border-radius:10px;display:block;flex:none;box-shadow:0 2px 8px rgba(0,0,0,.12);transition:transform .25s cubic-bezier(.34,1.56,.64,1)}
+.vh-logo{width:104px;height:42px;display:block;flex:none;transition:transform .25s cubic-bezier(.34,1.56,.64,1)}
 .vh-brand:hover .vh-logo{transform:scale(1.08) rotate(-3deg)}
 .vh-name{font-size:18px;font-weight:800;letter-spacing:-.025em;text-transform:lowercase;font-family:'Trebuchet MS','Segoe UI',-apple-system,BlinkMacSystemFont,'PingFang SC','Microsoft YaHei',sans-serif;line-height:1.1}
 .vh-nav{display:flex;align-items:center;gap:2px;font-size:13.5px}

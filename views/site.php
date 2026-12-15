@@ -70,7 +70,7 @@ $ads = Ads::config((string) $site['id']);
 <body data-site-id="<?= Str::h((string) ($site['id'] ?? '')) ?>">
 <?php
   $__siteName = (string) ($site['name'] ?? '');
-  $__logoSvg = '<svg xmlns="http://www.w3.org/2000/svg" width="44" height="44" viewBox="0 0 44 44"><defs><linearGradient id="vg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ff6f61"/><stop offset="1" stop-color="#0f6f5c"/></linearGradient></defs><rect width="44" height="44" rx="12" fill="url(#vg)"/><circle cx="22" cy="22" r="14" fill="none" stroke="#fff" stroke-width="2.2" opacity=".85"/><path d="M15.5 28.2c3 .4 5.3-1.5 6-3.9.5-1.5-.2-3.1.8-3.7 2-.4 1-.4 1.3-1.4 1.3-1.4-.2-2.4-1.2-2.7-2.6-.3-2.1 1.5-3.8 3.8-4.2M21.8 16.6c-4.4 0-8 3.6-8 8s3.6 8 8 8 8-3.6 8-8-3.6-8-8-8z" fill="#fff"/></svg>';
+  $__logoSvg = '<svg xmlns="http://www.w3.org/2000/svg" width="120" height="48" viewBox="0 0 120 48"><defs><linearGradient id="vg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ff6f61"/><stop offset="1" stop-color="#0f6f5c"/></linearGradient></defs><text x="60" y="34" text-anchor="middle" font-family="Trebuchet MS,Segoe UI,-apple-system,BlinkMacSystemFont,PingFang SC,Microsoft YaHei,sans-serif" font-size="30" font-weight="800" letter-spacing="-1" fill="url(#vg)">vintedl</text></svg>';
   $__langs = array_filter(array_map('strval', $langs ?? []));
   $__cur = (string) ($lang ?? '');
   $__path = (string) ($path ?? '');
