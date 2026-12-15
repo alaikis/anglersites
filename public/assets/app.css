@@ -727,3 +727,7 @@ body.blk-fullscreen .blk-fs-toolbar{display:flex}
 .app-footer-col a:hover{color:var(--t-accent)}
 .app-footer-bottom{display:flex;justify-content:space-between;gap:var(--s3);flex-wrap:wrap;padding-top:var(--s2)}
 @media (max-width:640px){.app-footer-bottom{justify-content:center;text-align:center}}
+
+/* Vinted 风格品牌字标（小写圆角，自有名称不侵权） */
+.app-header .brand-name{font-size:19px;font-weight:800;letter-spacing:-.02em;text-transform:lowercase;font-family:'Trebuchet MS','Segoe UI',-apple-system,BlinkMacSystemFont,'PingFang SC','Microsoft YaHei',sans-serif}
+.app-footer-brand .brand-name{font-size:16px;font-weight:800;letter-spacing:-.02em;text-transform:lowercase;font-family:'Trebuchet MS','Segoe UI',-apple-system,sans-serif}

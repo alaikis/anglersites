@@ -171,10 +171,7 @@ $ads = Ads::config((string) $site['id']);
     </div>
     <div class="app-footer-cols">
       <div class="app-footer-col">
-        <h4>アプリ / App</h4>
-        <a href="https://apps.apple.com/jp/app/mercari/id420401851">App Store（日本）</a>
-        <a href="https://apps.apple.com/us/app/mercari/id420401851">App Store（米国）</a>
-        <a href="https://play.google.com/store/apps/details?id=com.mercari.app">Google Play</a>
+        <h4>公式 / Official</h4>
         <a href="https://www.mercari.com/">mercari.com</a>
         <a href="https://jp.mercari.com/">jp.mercari.com</a>
       </div>
