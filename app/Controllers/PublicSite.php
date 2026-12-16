@@ -138,13 +138,43 @@ final class PublicSite
             '/terms' => '服务条款',
             default => 'Cookie 政策',
         };
-        $body = Render::entryBody(['site_id' => $siteId, 'data' => ['body' => $raw]]);
-        $noindex = ((string) ($settings['indexable'] ?? '1')) === '0';
-        $html = Views::render('compliance', [
+        // 与首页共享 header/footer（views/site.php），内容区只渲染政策标题+正文：
+        // 构造合成条目走 page 兜底分支（不套模板 body，不套模板 layout）
+        $entry = [
+            'site_id' => $siteId,
+            'id' => '',
+            'slug' => ltrim($path, '/'),
+            'data' => ['title' => $title, 'body' => $raw],
+        ];
+        $pages = [];
+        foreach (Collections::listOf($siteId) as $c) {
+            if ((string) $c['slug'] === 'pages') {
+                $pages = array_map(static function (array $p): array {
+                    $p['collection_slug'] = 'pages';
+                    return $p;
+                }, Entries::publicList($siteId, $c, 9, 0));
+                break;
+            }
+        }
+        $theme = Templates::active($siteId);
+        $themeCss = Templates::css($theme['tokens'] ?? [], (string) ($theme['css'] ?? ''));
+        $seo = Render::seo($site, $settings, $entry, '', [], '', null);
+        if (((string) ($settings['indexable'] ?? '1')) === '0') {
+            $seo['indexable'] = false;
+        }
+        $menu = Render::menu($site, $pages);
+        $html = Views::render('site', [
             'site' => $site,
-            'title' => $title,
-            'body' => $body,
-            'noindex' => $noindex,
+            'view' => 'page',
+            'posts' => [],
+            'entry' => $entry,
+            'seo' => $seo,
+            'menu' => $menu,
+            'theme' => $theme,
+            'theme_css' => $themeCss,
+            'theme_body' => '',
+            'langs' => [],
+            'lang' => null,
             'path' => $path,
         ]);
         Res::securityHeaders();
@@ -324,27 +354,22 @@ final class PublicSite
 
         // 分身的合并顺序是固定的：entry → block → tag。
         // entry / block 上面已经合进 $entry 了；tag 分身在这里展开标签时现场解析，互不打架。
+        // 模板 body 是首页落地页骨架（hero/features/CTA 等），只属于首页和模板预览；
+        // 其他页面（政策页 / 通用页 / 文章详情）只渲染条目内容，与首页共享 site.php 的 header/footer。
         $themeBody = '';
         $bodySource = trim((string) ($theme['body'] ?? ''));
-        if ($bodySource !== '') {
-            // page 视图（/privacy /terms /cookies 等）：只保留含 [[field:body]] 的 section，
-            // 去掉首页装饰 section（hero/features/CTA/latest），避免政策页多出无内容的区域。
-            // 首页 / post / 列表不受影响，仍渲染完整模板。
-            if ($view === 'page') {
-                $bodySource = self::stripDecorativeSections($bodySource);
-            }
-            if ($bodySource !== '') {
-                $viewerLocale = (string) ($ctx['language'] ?? '');
-                $themeBody = TemplateTags::renderBody(
-                    $bodySource,
-                    $site,
-                    $ctx,
-                    $entry,
-                    null,
-                    $theme['tokens'] ?? [],
-                    $viewerLocale
-                );
-            }
+        $isHome = ($path === '' || $path === '/');
+        if ($bodySource !== '' && ($isHome || $template !== null)) {
+            $viewerLocale = (string) ($ctx['language'] ?? '');
+            $themeBody = TemplateTags::renderBody(
+                $bodySource,
+                $site,
+                $ctx,
+                $entry,
+                null,
+                $theme['tokens'] ?? [],
+                $viewerLocale
+            );
         }
 
         // 多语言切换器数据源：站点注册语言优先；未注册时回落到页面条目的实际语言集合
@@ -527,35 +552,5 @@ final class PublicSite
             . '<ul style="list-style:none;padding:0">' . $items . '</ul>'
             . '<p style="margin-top:32px"><a href="/">回首页</a></p></body></html>';
         return ['status' => 200, 'html' => Shortcodes::render($html, $site)];
-    }
-
-    /**
-     * 去掉模板 body 里不含 [[field:body]] 的 <section> 块。
-     * 用于 page 视图（/privacy /terms）：只保留内容插槽所在的 section，
-     * 首页装饰 section（hero / features / CTA / latest）不渲染。
-     * 首页 / post / 列表不受影响（不走这个路径）。
-     */
-    private static function stripDecorativeSections(string $body): string
-    {
-        // 找到所有顶层 <section>...</section> 块
-        $sections = [];
-        if (preg_match_all('/<section\b[^>]*>.*?<\/section>/si', $body, $m, PREG_PATTERN_ORDER)) {
-            $sections = $m[0];
-        }
-        if ($sections === []) {
-            return $body;
-        }
-        // 只保留含 [[field:body]] 或含条目标题的 section
-        $keep = [];
-        foreach ($sections as $sec) {
-            if (str_contains($sec, '[[field:body]]') || str_contains($sec, '[[field:title]]')) {
-                $keep[] = $sec;
-            }
-        }
-        if ($keep === []) {
-            // 没找到内容 section → 返回空（走 site-card 兜底）
-            return '';
-        }
-        return implode("\n", $keep);
     }
 }

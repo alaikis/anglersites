@@ -16,7 +16,7 @@ final class Render
      *   {"type":"variant-slot","ref":"promo-1"}
      * 上下文没命中或者根本没有变体 → 原样输出，一个字节都不改。
      */
-    public static function entryBody(array $entry, ?array $ctx = null): string
+    public static function entryBody(array $entry, ?array $ctx = null, bool $allowTemplateLayout = true): string
     {
         // 块编辑器的文档优先：有 _blocks 就用组件渲染，没有就回落到原来的 body
         $blocks = Blocks::documentOf($entry);
@@ -29,12 +29,12 @@ final class Render
                 (string) ($entry['id'] ?? '')
             );
             if (trim($html) !== '') {
-                return self::applyLayout($entry, $html);
+                return self::applyLayout($entry, $html, $allowTemplateLayout);
             }
         }
         $body = $entry['data']['body'] ?? '';
         if (!is_array($body)) {
-            return self::applyLayout($entry, self::portableToHtml($body));
+            return self::applyLayout($entry, self::portableToHtml($body), $allowTemplateLayout);
         }
         $siteId = (string) ($entry['site_id'] ?? '');
         $entryId = (string) ($entry['id'] ?? '');
@@ -66,18 +66,20 @@ final class Render
             }
             $out[] = $block;
         }
-        return self::applyLayout($entry, self::portableToHtml($out));
+        return self::applyLayout($entry, self::portableToHtml($out), $allowTemplateLayout);
     }
 
     /**
      * 按条目/模板 layout 预设套页面骨架（分栏结构）。
      * layout 来源：条目 data.layout 优先，否则模板 layout，否则 default。
+     * $allowTemplateLayout=false 时引脚只认条目自身 data.layout（非首页内容页用：
+     * 政策页 / 通用页 / 文章详情不套首页的 hero-split 等骨架）。
      * default = 原样返回（兼容零回归）；其它预设包一层语义化分栏容器。
      */
-    private static function applyLayout(array $entry, string $html): string
+    private static function applyLayout(array $entry, string $html, bool $allowTemplateLayout = true): string
     {
         $layout = (string) ($entry['data']['layout'] ?? '');
-        if ($layout === '') {
+        if ($layout === '' && $allowTemplateLayout) {
             // 取当前生效模板的 layout（经 settings template.active，非 active 列）
             $siteId = (string) ($entry['site_id'] ?? '');
             if ($siteId !== '') {

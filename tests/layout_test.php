@@ -84,6 +84,14 @@ ok(str_contains($htmlCta, 'layout-cta-band'), 'cta-band 套通栏');
 $htmlDef = $ref->invoke(null, ['site_id' => 's1', 'data' => []], '<section>X</section>');
 ok($htmlDef === '<section>X</section>', 'default 原样返回（兼容零回归）', $htmlDef);
 
+echo "== 4. allowTemplateLayout=false（非首页内容页不套模板 layout） ==\n";
+$pdo->exec("INSERT INTO settings (id, site_id, key, value_json, updated_at) VALUES ('st_active', 's1', 'template.active', '\"" . $t['key'] . "\"', '2026-01-01')");
+$htmlPolicy = $ref->invoke(null, ['site_id' => 's1', 'data' => []], '<h2>政策标题</h2><p>policy</p>', false);
+ok(!str_contains($htmlPolicy, 'layout-'), '非首页不套模板 layout（allowTemplateLayout=false）');
+ok(str_contains($htmlPolicy, '政策标题') && str_contains($htmlPolicy, 'policy'), '非首页原样保留正文');
+$htmlHome = $ref->invoke(null, ['site_id' => 's1', 'data' => []], '<h2>首页块</h2><p>home</p>');
+ok(str_contains($htmlHome, 'layout-cta-band'), '默认仍套模板 layout（首页，cta-band）');
+
 // 清理
 @unlink($tmp);
 
