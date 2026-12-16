@@ -1,3 +1,7 @@
+---
+archived-with: 2026-12-16-page-designer
+status: final
+---
 # page-designer Implementation Plan
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:executing-plans to implement this plan task-by-task.

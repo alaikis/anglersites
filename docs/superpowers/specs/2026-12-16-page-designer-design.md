@@ -2,6 +2,8 @@
 impetus_change: page-designer
 role: technical-design
 canonical_spec: openspec
+archived-with: 2026-12-16-page-designer
+status: final
 ---
 
 # Design Doc: 整页可视化设计器（page-designer）
