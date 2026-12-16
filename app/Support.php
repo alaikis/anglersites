@@ -688,6 +688,121 @@ final class Analytics
         return ['pv' => (int) ($row['pv'] ?? 0), 'uv' => (int) ($row['uv'] ?? 0)];
     }
 
+    /**
+     * 最近 N 条访问事件明细（含 IP 摘要 / 浏览器 / 国家 / 广告审核平台信息）。
+     * IP 不存明文，只存 session_hash（SHA256 摘要前 12 位）。
+     */
+    public static function recentEvents(string $siteId, int $limit = 50, int $days = 7): array
+    {
+        $from = self::fromDay(max(1, min(400, $days)));
+        $limit = max(1, min(200, $limit));
+        return Db::all(
+            'SELECT ts, path, status, country, region, device, browser, os,
+                    referrer_host, utm_source, is_bot, session_hash,
+                    bot_kind, bot_platform, bot_score, crawl_kind, official_crawler
+               FROM analytics_events WHERE site_id = ? AND day >= ? ORDER BY ts DESC LIMIT ?',
+            [$siteId, $from, $limit]
+        );
+    }
+
+    /**
+     * 访问事件明细：按国家 / 浏览器 / OS / 设备 / 广告平台聚合统计。
+     * 与 crawlerStats 互补：crawlerStats 按平台聚合次数，这里逐条看明细。
+     */
+    public static function eventBreakdown(string $siteId, int $days = 7): array
+    {
+        $from = self::fromDay(max(1, min(400, $days)));
+        $countries = Db::all(
+            'SELECT country, COUNT(*) AS n FROM analytics_events
+              WHERE site_id = ? AND day >= ? AND is_bot = 0 GROUP BY country ORDER BY n DESC LIMIT 10',
+            [$siteId, $from]
+        );
+        $browsers = Db::all(
+            'SELECT browser, os, device, COUNT(*) AS n FROM analytics_events
+              WHERE site_id = ? AND day >= ? AND is_bot = 0 GROUP BY browser, os, device ORDER BY n DESC LIMIT 10',
+            [$siteId, $from]
+        );
+        $adPlatforms = Db::all(
+            'SELECT bot_platform, crawl_kind, COUNT(*) AS n, MAX(ts) AS last_at
+               FROM analytics_events
+              WHERE site_id = ? AND day >= ? AND bot_platform != "" AND crawl_kind != "human"
+              GROUP BY bot_platform, crawl_kind ORDER BY n DESC LIMIT 15',
+            [$siteId, $from]
+        );
+        $label = self::platformLabelMap();
+        $adLabeled = [];
+        foreach ($adPlatforms as $r) {
+            $pf = (string) ($r['bot_platform'] ?? '');
+            $adLabeled[] = [
+                'platform' => $pf,
+                'label' => $label[$pf] ?? $pf,
+                'crawl_kind' => (string) ($r['crawl_kind'] ?? ''),
+                'count' => (int) ($r['n'] ?? 0),
+                'last_at' => (string) ($r['last_at'] ?? ''),
+            ];
+        }
+        return [
+            'countries' => $countries,
+            'browsers' => $browsers,
+            'ad_platforms' => $adLabeled,
+        ];
+    }
+
+    /** 广告 / 审核 / 抓取平台 → 中文标签（供逐条事件展示用） */
+    public static function platformLabelMap(): array
+    {
+        return [
+            'google' => 'Google（含 Googlebot / AdsBot / 审核抓取）',
+            'bing' => 'Bing',
+            'yandex' => 'Yandex',
+            'baidu' => '百度',
+            'duckduckgo' => 'DuckDuckGo',
+            'apple' => 'Apple',
+            'bytedance' => '字节 / ByteDance',
+            'cn_search' => '国内搜索（搜狗 / 360 / 神马）',
+            'meta' => 'Meta（外部链接预览 / 审核抓取）',
+            'twitter' => 'Twitter / X',
+            'linkedin' => 'LinkedIn',
+            'slack' => 'Slack',
+            'telegram' => 'Telegram',
+            'whatsapp' => 'WhatsApp',
+            'discord' => 'Discord',
+            'pinterest' => 'Pinterest',
+            'openai' => 'OpenAI',
+            'anthropic' => 'Anthropic',
+            'seo_tool' => 'SEO 工具',
+            'amazon' => 'Amazon',
+            'monitor' => '可用性监控',
+        ];
+    }
+
+    /** 事件 bot_kind 中文标签 */
+    public static function botKindLabel(string $kind): string
+    {
+        return match ($kind) {
+            'human' => '真人',
+            'declared_bot' => '声明爬虫',
+            'suspect_bot' => '疑似伪装',
+            'official_crawler' => '官方爬虫',
+            'preview' => '预览抓取',
+            'monitor' => '可用性监控',
+            default => $kind !== '' ? $kind : '-',
+        };
+    }
+
+    /** crawl_kind 中文标签 */
+    public static function crawlKindLabel(string $kind): string
+    {
+        return match ($kind) {
+            'human' => '真人',
+            'search' => '搜索引擎',
+            'social' => '社交平台',
+            'ad_review' => '广告审核',
+            'monitor' => '可用性监控',
+            default => $kind !== '' ? $kind : '-',
+        };
+    }
+
     private static function fromDay(int $days): string
     {
         $days = max(1, min(400, $days));

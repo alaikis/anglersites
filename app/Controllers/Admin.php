@@ -1180,6 +1180,7 @@ final class Admin
         $c = self::ctx((string) $args['site'], 'analytics');
         $sid = (string) $c['site']['id'];
         $days = max(1, min(400, (int) (Req::query('days') ?? 30)));
+        $limit = max(1, min(200, (int) (Req::query('limit') ?? 50)));
         Res::html(Views::admin('analytics', [
             'site' => $c['site'],
             'summary' => Analytics::summary($sid, $days),
@@ -1188,7 +1189,10 @@ final class Admin
             'refs' => Analytics::referrers($sid, $days, 8),
             'devices' => Analytics::devices($sid, $days),
             'crawler' => Analytics::crawlerStats($sid, $days),
+            'events' => Analytics::recentEvents($sid, $limit, $days),
+            'breakdown' => Analytics::eventBreakdown($sid, $days),
             'days' => $days,
+            'limit' => $limit,
         ], $c, '访问统计'));
     }
 
