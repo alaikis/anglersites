@@ -1518,6 +1518,110 @@ final class Admin
         self::go((string) $c['site']['slug'], '/settings#basic', '设置已保存');
     }
 
+    /* ---------------- Meta（Facebook）广告一键接入（OAuth） ---------------- */
+
+    /** 发起 Facebook OAuth 授权（后台已登录；state 带站点+用户+过期时间签名） */
+    public static function metaOauthStart(array $args): void
+    {
+        $c = self::ctx((string) $args['site'], 'settings');
+        $slug = (string) $c['site']['slug'];
+        if (!AdsMeta::ready()) {
+            self::go($slug, '/settings#ads', '', '一键接入未启用：请在 .env 配置 META_APP_ID / META_APP_SECRET');
+            return;
+        }
+        $state = AdsMeta::makeState((string) $c['site']['id'], (string) $c['user']['id']);
+        Res::redirect(AdsMeta::authorizeUrl($state, AdsMeta::redirectUri()), 302);
+    }
+
+    /** OAuth 回调：校验 state → 换令牌 → 发现 Pixel → 自动写入（多个则进选择页） */
+    public static function metaOauthCallback(array $args): void
+    {
+        $user = Auth::requireUser();
+        $uid = (string) $user['id'];
+        $state = trim((string) (Req::query('state') ?? ''));
+        $st = AdsMeta::parseState($state);
+        if ($st === null || $st['user_id'] !== $uid) {
+            throw new HttpError('授权回调无效或已过期，请重新发起一键接入', 400, 'OAUTH_STATE_INVALID');
+        }
+        $site = SiteContext::resolve($st['site_id'], $uid);
+        $slug = (string) $site['slug'];
+
+        $oauthErr = trim((string) (Req::query('error') ?? ''));
+        if ($oauthErr !== '') {
+            $desc = trim((string) (Req::query('error_description') ?? $oauthErr));
+            self::go($slug, '/settings#ads', '', 'Meta 授权被取消或拒绝：' . $desc);
+            return;
+        }
+        if (!AdsMeta::ready()) {
+            self::go($slug, '/settings#ads', '', '一键接入未启用：缺少 META_APP_ID / META_APP_SECRET');
+            return;
+        }
+        $code = trim((string) (Req::query('code') ?? ''));
+        if ($code === '') {
+            self::go($slug, '/settings#ads', '', '授权回调缺少 code，请重新发起一键接入');
+            return;
+        }
+        $tok = AdsMeta::exchangeCode($code, AdsMeta::redirectUri());
+        if (empty($tok['ok'])) {
+            self::go($slug, '/settings#ads', '', 'Meta 令牌换取失败：' . (string) ($tok['error'] ?? '未知错误'));
+            return;
+        }
+        $pixels = AdsMeta::discoverPixels((string) $tok['token']);
+        if ($pixels === []) {
+            self::go($slug, '/settings#ads', '', '未发现可用的 Meta Pixel（请确认授权账户下有 Pixel，或改用手动配置）');
+            return;
+        }
+        if (count($pixels) === 1) {
+            AdsMeta::applyConnection((string) $site['id'], $pixels[0], (string) $tok['token'], (int) ($tok['expires_in'] ?? 0));
+            self::go($slug, '/settings#ads', '已一键接入 Meta Pixel：' . (string) $pixels[0]['id']);
+            return;
+        }
+        AdsMeta::savePending((string) $site['id'], (string) $tok['token'], (int) ($tok['expires_in'] ?? 0), $pixels);
+        $c = self::ctx($slug, 'settings');
+        Res::html(Views::admin('ads_meta_pick', [
+            'site' => $site,
+            'pixels' => $pixels,
+        ], $c, '选择 Meta Pixel'));
+    }
+
+    /** 多个 Pixel 时选择其一（pending 一次性暂存令牌，不进 URL） */
+    public static function metaOauthPick(array $args): void
+    {
+        Auth::assertCsrf();
+        $c = self::ctx((string) $args['site'], 'settings');
+        $site = $c['site'];
+        $slug = (string) $site['slug'];
+        $sid = (string) $site['id'];
+        $pending = AdsMeta::pending($sid);
+        if ($pending === null) {
+            self::go($slug, '/settings#ads', '', '接入会话已过期，请重新发起一键接入');
+            return;
+        }
+        $pixelId = trim((string) (Req::body()['pixel_id'] ?? ''));
+        $picked = null;
+        foreach ($pending['pixels'] as $p) {
+            if (is_array($p) && (string) ($p['id'] ?? '') === $pixelId) {
+                $picked = $p;
+                break;
+            }
+        }
+        if ($picked === null) {
+            self::go($slug, '/settings#ads', '', '请选择有效的 Meta Pixel');
+            return;
+        }
+        AdsMeta::applyConnection($sid, $picked, (string) $pending['token'], (int) $pending['expires_in']);
+        self::go($slug, '/settings#ads', '已一键接入 Meta Pixel：' . $pixelId);
+    }
+
+    /** 断开一键接入（重置 Meta 字段） */
+    public static function metaOauthDisconnect(array $args): void
+    {
+        Auth::assertCsrf();
+        $c = self::ctx((string) $args['site'], 'settings');
+        AdsMeta::disconnect((string) $c['site']['id']);
+        self::go((string) $c['site']['slug'], '/settings#ads', '已断开 Meta 广告接入');
+    }
+
     public static function tokenCreate(array $args): void
     {
         Auth::assertCsrf();

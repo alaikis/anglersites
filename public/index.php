@@ -17,6 +17,7 @@ require $root . '/app/Support.php';
 require $root . '/app/Auth.php';
 require $root . '/app/Repo.php';
 require $root . '/app/Ads.php';
+require $root . '/app/AdsMeta.php';
 require $root . '/app/Compliance.php';
 require $root . '/app/Context.php';
 require $root . '/app/Conditions.php';
@@ -254,6 +255,12 @@ $r->post('/admin/s/{site}/settings/tokens', [Admin::class, 'tokenCreate']);
 $r->post('/admin/s/{site}/settings/tokens/{id}/revoke', [Admin::class, 'tokenRevoke']);
 $r->post('/admin/s/{site}/settings/update-check', [Admin::class, 'updateCheck']);
 $r->post('/admin/s/{site}/settings/update-apply', [Admin::class, 'updateApply']);
+
+// Meta（Facebook）广告一键接入（OAuth）
+$r->get('/admin/s/{site}/ads/meta/oauth/start', [Admin::class, 'metaOauthStart']);
+$r->get('/admin/ads/meta/oauth/callback', [Admin::class, 'metaOauthCallback']);
+$r->post('/admin/s/{site}/ads/meta/oauth/pick', [Admin::class, 'metaOauthPick']);
+$r->post('/admin/s/{site}/ads/meta/oauth/disconnect', [Admin::class, 'metaOauthDisconnect']);
 
 // 整页设计器
 $r->get('/admin/s/{site}/page-designs', [Admin::class, 'pageDesigns']);

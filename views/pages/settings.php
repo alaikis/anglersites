@@ -260,6 +260,43 @@ if ($curCurrency !== '' && !in_array($curCurrency, $currencyCodes, true)) {
 <section class="settings-panel" data-panel="ads" hidden>
   <div class="card" id="ads" style="margin-bottom:var(--s4)">
     <div class="card-head"><h2>广告投放</h2><span class="muted" style="font-size:12.5px">Google Ads + Meta(Facebook) 跟踪与转化回传</span></div>
+    <?php
+    $adsMetaReady = AdsMeta::ready();
+    $adsMetaConnected = AdsMeta::isConnected((string) $site['id']);
+    $adsMetaPixel = trim((string) ($settings['ads_meta_pixel_id'] ?? ''));
+    $adsMetaPixelName = trim((string) ($settings['ads_meta_pixel_name'] ?? ''));
+    $adsMetaCallback = AdsMeta::redirectUri();
+    ?>
+    <div class="card-pad" style="border-bottom:1px solid var(--c-border)">
+      <div class="row" style="justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap">
+        <div style="min-width:0">
+          <strong>一键接入 Meta（Facebook）广告</strong>
+          <div class="hint muted" style="font-size:12px;margin-top:4px">
+            <?php if ($adsMetaConnected): ?>
+              已连接<?= $adsMetaPixelName !== '' ? '：' . Str::h($adsMetaPixelName) : '' ?>（Pixel <code><?= Str::h($adsMetaPixel) ?></code>）· CAPI 服务端转发已开启
+            <?php else: ?>
+              Facebook 授权后自动发现 Pixel，写入 Pixel ID + CAPI 令牌，并开启广告跟踪与 CAPI 服务端转发
+            <?php endif; ?>
+          </div>
+          <div class="hint muted" style="font-size:12px;margin-top:4px">
+            OAuth 回调地址（需在 Meta 应用「Facebook 登录」里登记）：<code><?= Str::h($adsMetaCallback) ?></code>
+          </div>
+        </div>
+        <div class="row" style="gap:8px;flex-wrap:wrap">
+          <?php if ($adsMetaReady): ?>
+            <a class="btn btn-primary" href="<?= Str::h($base) ?>/ads/meta/oauth/start"><?= $adsMetaConnected ? '重新一键接入' : '一键接入 Meta 广告' ?></a>
+          <?php else: ?>
+            <span class="badge badge-warn">需在 .env 配置 META_APP_ID / META_APP_SECRET</span>
+          <?php endif; ?>
+          <?php if ($adsMetaConnected): ?>
+            <form method="post" action="<?= Str::h($base) ?>/ads/meta/oauth/disconnect" style="display:inline">
+              <input type="hidden" name="_csrf" value="<?= Str::h(Auth::csrf()) ?>">
+              <button class="btn btn-sm" type="submit" onclick="return confirm('断开后将清空 Meta Pixel / CAPI 令牌，确定？')">断开接入</button>
+            </form>
+          <?php endif; ?>
+        </div>
+      </div>
+    </div>
     <form method="post" action="<?= Str::h($base) ?>/settings" class="card-pad">
       <input type="hidden" name="_csrf" value="<?= Str::h(Auth::csrf()) ?>">
       <input type="hidden" name="ads_form" value="1">
