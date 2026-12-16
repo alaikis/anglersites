@@ -176,7 +176,7 @@ final class PageDesign
                     $colId = self::cleanSectionId($col['id'] ?? '');
                     $colWidth = max(1, min(self::MAX_COLS, (int) ($col['width'] ?? 1)));
                     $colBlocks = self::cleanBlocks(is_array($col['blocks'] ?? null) ? $col['blocks'] : []);
-                    $cols[] = ['id' => $colId, 'width' => $colWidth, 'blocks' => $colBlocks];
+                    $cols[] = ['id' => $colId, 'width' => $colWidth, 'blocks' => $colBlocks, 'when' => $col['when'] ?? null];
                 }
             } else {
                 // 旧格式：blocks 直接在 section 下 → 自动包一层单 column
@@ -184,7 +184,7 @@ final class PageDesign
                 $cols[] = ['id' => self::newColumnId(), 'width' => 1, 'blocks' => $colBlocks];
             }
 
-            $out[] = ['id' => $secId, 'settings' => $secSettings, 'columns' => $cols];
+            $out[] = ['id' => $secId, 'settings' => $secSettings, 'columns' => $cols, 'when' => $sec['when'] ?? null];
         }
         return ['sections' => $out];
     }
@@ -255,8 +255,13 @@ final class PageDesign
      * 渲染整页设计：遍历 sections → columns → blocks。
      * 复用 Blocks::renderBlock（16 组件 + 自由画布 + 变体）。
      * section 设 bg/padding/max-width，column 按 12 栅格 % 宽度。
+     *
+     * when 条件门控：section / column / block 都可带 `when` 字段：
+     *   - 内联条件：{"all":[{"field":"utm_source","op":"eq","value":"facebook"}]}
+     *   - 灵魂引用："soul:fb-ad-target"（字符串，解析为该灵魂的条件）
+     * 不命中时该节点直接跳过，不输出 DOM。
      */
-    public static function render(array $doc, ?string $siteId = null): string
+    public static function render(array $doc, ?string $siteId = null, array $ctx = []): string
     {
         $sections = $doc['sections'] ?? [];
         if ($sections === []) {
@@ -265,8 +270,27 @@ final class PageDesign
 
         $parts = [];
         foreach ($sections as $sec) {
+            // section 级 when 门控
+            if (!self::whenPasses($sec['when'] ?? null, $ctx, $siteId)) {
+                continue;
+            }
+
             $secSettings = is_array($sec['settings'] ?? null) ? $sec['settings'] : [];
             $cols = is_array($sec['columns'] ?? null) ? $sec['columns'] : [];
+
+            $colParts = [];
+            $totalWidth = 0;
+            foreach ($cols as $col) {
+                // column 级 when 门控
+                if (!self::whenPasses($col['when'] ?? null, $ctx, $siteId)) {
+                    continue;
+                }
+                $w = max(1, min(self::MAX_COLS, (int) ($col['width'] ?? 1)));
+                $totalWidth += $w;
+            }
+            if ($totalWidth === 0) {
+                continue; // 所有 column 都被 when 过滤掉了
+            }
 
             // section 容器样式
             $secStyle = '';
@@ -278,31 +302,26 @@ final class PageDesign
             }
             $secAttr = $secStyle !== '' ? ' style="' . $secStyle . '"' : '';
 
-            // columns 容器
-            $colParts = [];
-            $totalWidth = 0;
             foreach ($cols as $col) {
-                $w = max(1, min(self::MAX_COLS, (int) ($col['width'] ?? 1)));
-                $totalWidth += $w;
-            }
-            if ($totalWidth === 0) {
-                $totalWidth = 1;
-            }
-
-            foreach ($cols as $col) {
+                if (!self::whenPasses($col['when'] ?? null, $ctx, $siteId)) {
+                    continue;
+                }
                 $w = max(1, min(self::MAX_COLS, (int) ($col['width'] ?? 1)));
                 $pct = (int) round(($w / $totalWidth) * 100);
                 $colStyle = 'width:' . $pct . '%;';
                 if (isset($secSettings['gap'])) {
                     $colStyle .= 'padding:0 ' . ((int) $secSettings['gap']) . 'px;';
                 }
-                $colAttr = ' style="' . $colStyle . '"' . ' class="pd-col pd-col--' . $w . '"' . ($colStyle !== '' ? '' : '');
 
-                // blocks 渲染（复用 Blocks::renderDocument 的单 column 内逻辑）
+                // blocks 渲染（含 block 级 when 门控）
                 $blocks = is_array($col['blocks'] ?? null) ? $col['blocks'] : [];
-                $colHtml = self::renderBlocks($blocks, $siteId, $col['id'] ?? '');
+                $colHtml = self::renderBlocks($blocks, $siteId, $col['id'] ?? '', $ctx);
 
                 $colParts[] = '<div class="pd-col pd-col--' . $w . '"' . ($colStyle !== '' ? ' style="' . htmlspecialchars($colStyle, ENT_QUOTES) . '"' : '') . '>' . $colHtml . '</div>';
+            }
+
+            if ($colParts === []) {
+                continue;
             }
 
             $maxW = isset($secSettings['max_width']) ? 'max-width:' . (int) $secSettings['max_width'] . 'px;margin:0 auto;' : 'max-width:1200px;margin:0 auto;';
@@ -313,25 +332,73 @@ final class PageDesign
             $parts[] = $secHtml;
         }
 
+        if ($parts === []) {
+            return '';
+        }
         return '<div class="pd-doc">' . implode("\n", $parts) . '</div>';
+    }
+
+    /**
+     * when 条件门控：null/空 = 通过；
+     * 字符串 "soul:xxx" = 取灵魂条件；
+     * 数组 = 内联条件表达式（Conditions::matches）。
+     */
+    private static function whenPasses(mixed $when, array $ctx, ?string $siteId): bool
+    {
+        if ($when === null || $when === '' || $when === []) {
+            return true;
+        }
+        $conds = null;
+        if (is_string($when)) {
+            // 灵魂引用：soul:fb-ad-target
+            if (str_starts_with($when, 'soul:')) {
+                $soulName = substr($when, 5);
+                if ($siteId === null) {
+                    return false; // 无站点上下文，无法解析灵魂
+                }
+                $soul = Db::one(
+                    'SELECT conditions_json FROM variant_souls WHERE site_id = ? AND (id = ? OR name = ?) AND deleted_at IS NULL AND status = "active" LIMIT 1',
+                    [$siteId, $soulName, $soulName]
+                );
+                if ($soul === null) {
+                    return false; // 灵魂不存在或未激活
+                }
+                $decoded = json_decode((string) $soul['conditions_json'], true);
+                $conds = is_array($decoded) ? $decoded : null;
+            } else {
+                // 当纯字符串 = 内联 JSON
+                $decoded = json_decode($when, true);
+                $conds = is_array($decoded) ? $decoded : null;
+            }
+        } elseif (is_array($when)) {
+            $conds = $when;
+        }
+        if ($conds === null) {
+            return true; // 无法解析 = 不门控
+        }
+        return \Conditions::matches($conds, $ctx);
     }
 
     /**
      * 渲染单 column 内的 blocks（复用 Blocks::renderDocument 逻辑）
      */
-    private static function renderBlocks(array $blocks, ?string $siteId, string $colId): string
+    private static function renderBlocks(array $blocks, ?string $siteId, string $colId, array $ctx = []): string
     {
         if ($blocks === []) {
             return '';
         }
-        $ctx = [];
+        $renderCtx = [];
         $hasFree = false;
         $parsed = [];
         foreach ($blocks as $block) {
             if (!is_array($block) || !is_string($block['type'] ?? null)) {
                 continue;
             }
-            $html = \Blocks::renderBlock($block, $ctx);
+            // block 级 when 门控
+            if (!self::whenPasses($block['when'] ?? null, $ctx, $siteId)) {
+                continue;
+            }
+            $html = \Blocks::renderBlock($block, $renderCtx);
             if (trim($html) === '') {
                 continue;
             }

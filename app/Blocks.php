@@ -626,6 +626,31 @@ final class Blocks
             if (!is_array($block) || !is_string($block['type'] ?? null)) {
                 continue;
             }
+            // when 条件门控：null/空 = 通过；"soul:xxx" = 灵魂；数组 = 内联条件
+            $when = $block['when'] ?? null;
+            if ($when !== null && $when !== '') {
+                $conds = null;
+                if (is_string($when)) {
+                    if (str_starts_with($when, 'soul:')) {
+                        $soulName = substr($when, 5);
+                        if ($siteId !== null) {
+                            $soul = Db::one('SELECT conditions_json FROM variant_souls WHERE site_id = ? AND (id = ? OR name = ?) AND deleted_at IS NULL AND status = "active" LIMIT 1', [$siteId, $soulName, $soulName]);
+                            if ($soul !== null) {
+                                $decoded = json_decode((string) $soul['conditions_json'], true);
+                                $conds = is_array($decoded) ? $decoded : null;
+                            }
+                        }
+                    } else {
+                        $decoded = json_decode($when, true);
+                        $conds = is_array($decoded) ? $decoded : null;
+                    }
+                } elseif (is_array($when)) {
+                    $conds = $when;
+                }
+                if ($conds !== null && !\Conditions::matches($conds, $ctx)) {
+                    continue; // 条件不命中，跳过此块
+                }
+            }
             $block = self::applyVariant($block, $siteId, $entryId, $ctx);
             $html = self::renderBlock($block, $ctx);
             if (trim($html) === '') {

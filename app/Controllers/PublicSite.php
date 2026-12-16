@@ -188,7 +188,8 @@ final class PublicSite
             if ($design) {
                 $doc = json_decode((string) $design['blocks_json'], true) ?: ['sections' => []];
                 $designSettings = json_decode((string) $design['settings_json'], true) ?: [];
-                $bodyHtml = PageDesign::render($doc, $siteId);
+                $ctx = Context::collect($site);
+                $bodyHtml = PageDesign::render($doc, $siteId, $ctx);
                 $tokenCss = PageDesign::css($designSettings);
                 $noindex = !empty($designSettings['noindex']);
                 $title = Str::h($design['name'] ?: $design['slug']);
