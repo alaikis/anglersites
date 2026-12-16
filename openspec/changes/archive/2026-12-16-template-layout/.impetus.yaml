@@ -1,5 +1,5 @@
 workflow: full
-phase: build
+phase: archive
 issue_id: null
 issue_type: story
 context_compression: beta
@@ -18,12 +18,12 @@ solution_status: active
 base_ref: 7bc17d7
 design_doc: null
 plan: null
-verify_result: null
-verification_report: null
-branch_status: local-ai/administrator/template-layout
+verify_result: pass
+verification_report: docs/superpowers/reports/2026-12-16-template-layout-verify.md
+branch_status: handled
 created_at: 2026-12-09
-verified_at: null
-archived: false
+verified_at: 2026-12-16
+archived: true
 handoff_context: null
 handoff_hash: null
 state_managed_by: manual
