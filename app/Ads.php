@@ -79,6 +79,30 @@ final class Ads
         return $out;
     }
 
+    /**
+     * Meta CAPI user_data 归一：PII 哈希 + 透传浏览器/点击标识（fbp/fbc）+ 服务端补 IP/UA。
+     * fbp/fbc 是 Meta 自己的浏览器/点击标识，无需哈希；格式不合法直接丢弃。
+     */
+    public static function metaUserData(array $user): array
+    {
+        $out = self::hashUser($user);
+        foreach (['fbp', 'fbc'] as $k) {
+            $v = trim((string) ($user[$k] ?? ''));
+            if ($v !== '' && preg_match('/^fb\.\d+\.\d+\.[A-Za-z0-9._\-]+$/', $v)) {
+                $out[$k] = $v;
+            }
+        }
+        $ip = Req::ip();
+        if ($ip !== '' && $ip !== '0.0.0.0' && filter_var($ip, FILTER_VALIDATE_IP)) {
+            $out['client_ip_address'] = $ip;
+        }
+        $ua = trim((string) ($_SERVER['HTTP_USER_AGENT'] ?? ''));
+        if ($ua !== '') {
+            $out['client_user_agent'] = substr($ua, 0, 500);
+        }
+        return $out;
+    }
+
     /** 持久化一条转化事件（pending），返回行 id */
     public static function record(string $siteId, string $platform, string $eventName, string $eventId, array $payload, array $user): string
     {
@@ -132,6 +156,11 @@ final class Ads
                 'event_id' => $eventId,
                 'action_source' => 'website',
             ];
+            // 事件来源页（客户端传来，放 payload 保留键 _event_source_url，不进 custom_data）
+            if (!empty($payload['_event_source_url']) && is_string($payload['_event_source_url'])) {
+                $data['event_source_url'] = $payload['_event_source_url'];
+                unset($payload['_event_source_url']);
+            }
             if ($user) {
                 $data['user_data'] = $user;
             }
@@ -239,11 +268,22 @@ final class Ads
         $params = is_array($in['params'] ?? null) ? $in['params'] : [];
         $user = is_array($in['user'] ?? null) ? $in['user'] : [];
         $hashed = self::hashUser($user);
+        $sourceUrl = trim((string) ($in['event_source_url'] ?? ''));
+        if ($sourceUrl !== '' && !preg_match('#^https?://#i', $sourceUrl)) {
+            $sourceUrl = '';
+        }
+        if ($sourceUrl !== '') {
+            $sourceUrl = substr($sourceUrl, 0, 1000);
+        }
 
         $forwarded = [];
         // Meta：客户端像素已带 event_id 上报，服务端 CAPI 用同一 event_id 去重
         if ($cfg['meta_capi_enabled'] && $cfg['meta_pixel_id'] !== '' && $cfg['meta_capi_token'] !== '') {
-            $rowId = self::record($siteId, 'meta', $eventName, $eventId, $params, $hashed);
+            $metaParams = $params;
+            if ($sourceUrl !== '') {
+                $metaParams['_event_source_url'] = $sourceUrl;
+            }
+            $rowId = self::record($siteId, 'meta', $eventName, $eventId, $metaParams, self::metaUserData($user));
             $row = Db::one('SELECT * FROM ads_events WHERE id = ?', [$rowId]);
             [$ok] = self::forwardAndMark($row);
             $forwarded[] = 'meta:' . ($ok ? 'sent' : 'failed');

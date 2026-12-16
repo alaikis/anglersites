@@ -266,6 +266,7 @@ if ($curCurrency !== '' && !in_array($curCurrency, $currencyCodes, true)) {
     $adsMetaPixel = trim((string) ($settings['ads_meta_pixel_id'] ?? ''));
     $adsMetaPixelName = trim((string) ($settings['ads_meta_pixel_name'] ?? ''));
     $adsMetaCallback = AdsMeta::redirectUri();
+    $adsMetaTok = AdsMeta::tokenState((string) $site['id']);
     ?>
     <div class="card-pad" style="border-bottom:1px solid var(--c-border)">
       <div class="row" style="justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap">
@@ -278,8 +279,16 @@ if ($curCurrency !== '' && !in_array($curCurrency, $currencyCodes, true)) {
               Facebook 授权后自动发现 Pixel，写入 Pixel ID + CAPI 令牌，并开启广告跟踪与 CAPI 服务端转发
             <?php endif; ?>
           </div>
+          <?php if ($adsMetaConnected && ($adsMetaTok['expired'] || $adsMetaTok['soon'])): ?>
+            <div class="hint" style="font-size:12px;margin-top:4px;color:var(--c-warn)">
+              ⚠ CAPI 令牌<?= $adsMetaTok['expired'] ? '已过期' : '将在 ' . (int) $adsMetaTok['days_left'] . ' 天后过期' ?>（<?= Str::h(substr($adsMetaTok['expires_at'], 0, 10)) ?>），请重新一键接入，或在下方改填系统用户长期令牌
+            </div>
+          <?php endif; ?>
           <div class="hint muted" style="font-size:12px;margin-top:4px">
             OAuth 回调地址（需在 Meta 应用「Facebook 登录」里登记）：<code><?= Str::h($adsMetaCallback) ?></code>
+          </div>
+          <div class="hint muted" style="font-size:12px;margin-top:4px">
+            一键接入写入的是用户长期令牌（约 60 天）；生产深度整合建议改用 Business Manager 系统用户长期令牌（直接填到下方 CAPI 令牌字段即可，不过期）。
           </div>
         </div>
         <div class="row" style="gap:8px;flex-wrap:wrap">

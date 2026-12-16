@@ -1452,6 +1452,9 @@ final class Admin
                 'ads_google_ads_id' => 'string',
                 'ads_google_ads_label' => 'string',
             ];
+            $secretKeys = ['ads_meta_capi_token', 'ads_ga4_api_secret'];
+            $prev = Settings::all($sidCached);
+            $metaChangedManually = false;
             foreach ($adsMap as $k => $type) {
                 if (!array_key_exists($k, $post)) {
                     if ($type === 'flag') {
@@ -1459,7 +1462,19 @@ final class Admin
                     }
                     continue;
                 }
-                Settings::set($sidCached, $k, $type === 'flag' ? '1' : (string) $post[$k]);
+                $val = $type === 'flag' ? '1' : (string) $post[$k];
+                if ($type === 'string' && in_array($k, $secretKeys, true) && trim($val) === '') {
+                    continue; // 密钥类字段留空 = 保持原值，避免误清一键接入/已填的令牌
+                }
+                if (in_array($k, ['ads_meta_pixel_id', 'ads_meta_capi_token'], true)
+                    && (string) ($prev[$k] ?? '') !== $val) {
+                    $metaChangedManually = true;
+                }
+                Settings::set($sidCached, $k, $val);
+            }
+            // 手动改动 Meta 字段后，一键接入的「已连接」标记不再准确 → 复位
+            if ($metaChangedManually && !empty($prev[AdsMeta::CONNECTED_KEY])) {
+                Settings::set($sidCached, AdsMeta::CONNECTED_KEY, '0');
             }
             Audit::log('site.ads.update', $sidCached, 'settings', null, array_keys($adsMap));
             self::go($slug0, '/settings#ads', '广告设置已保存');

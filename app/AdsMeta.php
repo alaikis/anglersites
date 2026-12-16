@@ -353,6 +353,28 @@ final class AdsMeta
             && trim((string) ($s['ads_meta_capi_token'] ?? '')) !== '';
     }
 
+    /**
+     * 一键接入令牌有效期状态。一键 OAuth 给的是用户长期令牌（约 60 天）；
+     * 系统用户令牌没有到期时间 → expires_at 为空，expired/soon 均为 false。
+     * @return array{expires_at:string,days_left:?int,expired:bool,soon:bool}
+     */
+    public static function tokenState(string $siteId, ?int $now = null): array
+    {
+        $now ??= time();
+        $iso = trim((string) (Settings::all($siteId)[self::TOKEN_EXPIRES_KEY] ?? ''));
+        $ts = $iso !== '' ? strtotime($iso) : false;
+        if ($ts === false) {
+            return ['expires_at' => '', 'days_left' => null, 'expired' => false, 'soon' => false];
+        }
+        $left = (int) floor(($ts - $now) / 86400);
+        return [
+            'expires_at' => $iso,
+            'days_left' => $left,
+            'expired' => $ts <= $now,
+            'soon' => $ts > $now && $left <= 7,
+        ];
+    }
+
     /* ---------------- base64url ---------------- */
 
     private static function b64url(string $bin): string

@@ -39,6 +39,22 @@ $cfgJson = json_encode($cfgJs, JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_
     document.head.appendChild(s);
   }
 
+  function cookie(name) {
+    var m = document.cookie.match(new RegExp('(?:^|;\\s*)' + name + '=([^;]*)'));
+    return m ? decodeURIComponent(m[1]) : '';
+  }
+
+  // Meta 点击标识：优先 _fbc cookie，否则从 fbclid 参数按 Meta 规范格式生成并落 cookie
+  function readFbc() {
+    var c = cookie('_fbc');
+    if (c) { return c; }
+    var m = location.search.match(/[?&]fbclid=([^&#]+)/);
+    if (!m) { return ''; }
+    var val = 'fb.1.' + Date.now() + '.' + decodeURIComponent(m[1]);
+    document.cookie = '_fbc=' + val + '; max-age=' + (90 * 86400) + '; path=/; SameSite=Lax';
+    return val;
+  }
+
   function initPixels() {
     if (loaded) { return; }
     loaded = true;
@@ -78,7 +94,19 @@ $cfgJson = json_encode($cfgJs, JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_
       }
     }
     try {
-      var payload = JSON.stringify({ event_name: name, event_id: eventId, params: params, client_id: (window.gtag && window.dataLayer) ? undefined : eventId });
+      var user = {};
+      var fbp = cookie('_fbp');
+      if (fbp) { user.fbp = fbp; }
+      var fbc = readFbc();
+      if (fbc) { user.fbc = fbc; }
+      var payload = JSON.stringify({
+        event_name: name,
+        event_id: eventId,
+        params: params,
+        client_id: (window.gtag && window.dataLayer) ? undefined : eventId,
+        user: user,
+        event_source_url: location.href
+      });
       var url = '/ads/collect';
       if (navigator.sendBeacon) {
         navigator.sendBeacon(url, new Blob([payload], { type: 'application/json' }));

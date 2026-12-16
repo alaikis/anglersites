@@ -148,6 +148,33 @@ ok('断开后 CAPI 令牌清空', trim((string) ($s2['ads_meta_capi_token'] ?? '
 ok('断开后 CAPI 转发关闭', (string) ($s2['ads_meta_capi_enabled'] ?? '') === '0');
 ok('断开后 isConnected=false', AdsMeta::isConnected($sid) === false);
 
+echo "== 8. CAPI user_data 深度字段（fbp/fbc/IP/UA） ==\n";
+$_SERVER['REMOTE_ADDR'] = '203.0.113.9';
+$_SERVER['HTTP_USER_AGENT'] = 'Mozilla/5.0 TestBrowser/1.0';
+$mu = Ads::metaUserData(['email' => 'User@Example.COM', 'fbp' => 'fb.1.1700000000.12345', 'fbc' => 'fb.1.1700000000.IwAR123']);
+ok('fbp 透传（不哈希）', ($mu['fbp'] ?? '') === 'fb.1.1700000000.12345');
+ok('fbc 透传（不哈希）', ($mu['fbc'] ?? '') === 'fb.1.1700000000.IwAR123');
+ok('email 仍 sha256', ($mu['em'] ?? '') === hash('sha256', 'user@example.com'));
+ok('服务端补 client_ip_address', ($mu['client_ip_address'] ?? '') === '203.0.113.9');
+ok('服务端补 client_user_agent', ($mu['client_user_agent'] ?? '') === 'Mozilla/5.0 TestBrowser/1.0');
+$mu2 = Ads::metaUserData(['fbp' => 'bad format', 'fbc' => 'not-a-fbc']);
+ok('非法 fbp/fbc 被丢弃', !isset($mu2['fbp']) && !isset($mu2['fbc']));
+
+echo "== 9. 令牌有效期状态 ==\n";
+$siteT = Sites::create('u_adsmeta2', 'adsmeta-t2-' . bin2hex(random_bytes(3)));
+$sidT = (string) $siteT['id'];
+$t0 = 1700000000;
+AdsMeta::applyConnection($sidT, ['id' => '9001', 'name' => 'Pixel One'], 'T', 5184000, $t0);
+$ts1 = AdsMeta::tokenState($sidT, $t0 + 10 * 86400);
+ok('令牌未到期且不告警', $ts1['expired'] === false && $ts1['soon'] === false && $ts1['expires_at'] !== '');
+$ts2 = AdsMeta::tokenState($sidT, $t0 + 56 * 86400);
+ok('令牌 7 天内到期 → soon', $ts2['soon'] === true && $ts2['expired'] === false && $ts2['days_left'] <= 7);
+$ts3 = AdsMeta::tokenState($sidT, $t0 + 61 * 86400);
+ok('令牌已过期 → expired', $ts3['expired'] === true);
+$siteT2 = Sites::create('u_adsmeta3', 'adsmeta-t3-' . bin2hex(random_bytes(3)));
+$ts4 = AdsMeta::tokenState((string) $siteT2['id']);
+ok('无到期信息（系统用户令牌）不告警', $ts4['expires_at'] === '' && $ts4['expired'] === false && $ts4['soon'] === false);
+
 @unlink($tmp);
 fwrite(STDOUT, "\n========================\nPASS {$pass} / FAIL {$fail}\n");
 if ($fail > 0) { foreach ($failures as $f) { fwrite(STDOUT, "  ✗ {$f}\n"); } exit(1); }

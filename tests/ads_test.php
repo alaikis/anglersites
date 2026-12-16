@@ -92,6 +92,16 @@ ok('CAPI custom_data 透传', ($data['custom_data']['value'] ?? null) === 9.9);
 ok('CAPI 带 test_event_code', ($captured['body']['test_event_code'] ?? '') === 'TEST123');
 ok('转发成功后 status=sent', Db::val('SELECT status FROM ads_events WHERE id=?', [$rowId]) === 'sent');
 
+echo "== CAPI event_source_url + fbp/fbc 透传 ==\n";
+$captured = null;
+$rowId2 = Ads::record($sid, 'meta', 'Lead', 'lead-1', ['_event_source_url' => 'https://example.com/pricing', 'value' => 1], Ads::metaUserData(['email' => 'a@b.com', 'fbp' => 'fb.1.1.2', 'fbc' => 'fb.1.1.abc']));
+$row2 = Db::one('SELECT * FROM ads_events WHERE id = ?', [$rowId2]);
+Ads::forwardAndMark($row2, $fake);
+$d2 = $captured['body']['data'][0] ?? [];
+ok('CAPI 带 event_source_url', ($d2['event_source_url'] ?? '') === 'https://example.com/pricing');
+ok('custom_data 不含保留键 _event_source_url', !isset($d2['custom_data']['_event_source_url']) && ($d2['custom_data']['value'] ?? null) === 1);
+ok('CAPI user_data 带 fbp/fbc', ($d2['user_data']['fbp'] ?? '') === 'fb.1.1.2' && ($d2['user_data']['fbc'] ?? '') === 'fb.1.1.abc');
+
 echo "== GA4 MP 转发载荷 ==\n";
 $captured = null;
 $gEventId = Ads::newEventId('app_download');
