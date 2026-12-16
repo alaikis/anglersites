@@ -119,8 +119,7 @@ $ads = Ads::config((string) $site['id']);
 </script>
 
 <main class="site-body">
-<?php $useTheme = (($theme_body ?? '') !== '') && $view !== 'page'; ?>
-<?php if ($useTheme): ?>
+<?php if (($theme_body ?? '') !== ''): ?>
 <?= $theme_body ?>
 <?php else: ?>
 <div class="site-card">

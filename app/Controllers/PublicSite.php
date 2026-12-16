@@ -327,16 +327,24 @@ final class PublicSite
         $themeBody = '';
         $bodySource = trim((string) ($theme['body'] ?? ''));
         if ($bodySource !== '') {
-            $viewerLocale = (string) ($ctx['language'] ?? '');
-            $themeBody = TemplateTags::renderBody(
-                $bodySource,
-                $site,
-                $ctx,
-                $entry,
-                null,
-                $theme['tokens'] ?? [],
-                $viewerLocale
-            );
+            // page 视图（/privacy /terms /cookies 等）：只保留含 [[field:body]] 的 section，
+            // 去掉首页装饰 section（hero/features/CTA/latest），避免政策页多出无内容的区域。
+            // 首页 / post / 列表不受影响，仍渲染完整模板。
+            if ($view === 'page') {
+                $bodySource = self::stripDecorativeSections($bodySource);
+            }
+            if ($bodySource !== '') {
+                $viewerLocale = (string) ($ctx['language'] ?? '');
+                $themeBody = TemplateTags::renderBody(
+                    $bodySource,
+                    $site,
+                    $ctx,
+                    $entry,
+                    null,
+                    $theme['tokens'] ?? [],
+                    $viewerLocale
+                );
+            }
         }
 
         // 多语言切换器数据源：站点注册语言优先；未注册时回落到页面条目的实际语言集合
@@ -514,10 +522,40 @@ final class PublicSite
             . '<meta name="description" content="' . Str::h($desc !== '' ? $desc : $termName) . '">'
             . '<link rel="canonical" href="/t/' . rawurlencode(Taxonomy::taxonomy($tax)) . '/' . rawurlencode((string) $term['slug']) . '">'
             . '<style>body{font:16px/1.7 -apple-system,Segoe UI,Helvetica,Arial,sans-serif;max-width:760px;margin:40px auto;padding:0 18px;color:#111}a{color:#0a58ca;text-decoration:none}a:hover{text-decoration:underline}</style>'
-            . '</head><body><h1 style="font-size:22px">' . $termName . '</h1>'
+            . '</head><body><h1 style="font-size:22px">' . Str::h($termName) . '</h1>'
             . ($desc !== '' ? '<p style="color:#555">' . Str::h($desc) . '</p>' : '')
             . '<ul style="list-style:none;padding:0">' . $items . '</ul>'
             . '<p style="margin-top:32px"><a href="/">回首页</a></p></body></html>';
         return ['status' => 200, 'html' => Shortcodes::render($html, $site)];
+    }
+
+    /**
+     * 去掉模板 body 里不含 [[field:body]] 的 <section> 块。
+     * 用于 page 视图（/privacy /terms）：只保留内容插槽所在的 section，
+     * 首页装饰 section（hero / features / CTA / latest）不渲染。
+     * 首页 / post / 列表不受影响（不走这个路径）。
+     */
+    private static function stripDecorativeSections(string $body): string
+    {
+        // 找到所有顶层 <section>...</section> 块
+        $sections = [];
+        if (preg_match_all('/<section\b[^>]*>.*?<\/section>/si', $body, $m, PREG_PATTERN_ORDER)) {
+            $sections = $m[0];
+        }
+        if ($sections === []) {
+            return $body;
+        }
+        // 只保留含 [[field:body]] 或含条目标题的 section
+        $keep = [];
+        foreach ($sections as $sec) {
+            if (str_contains($sec, '[[field:body]]') || str_contains($sec, '[[field:title]]')) {
+                $keep[] = $sec;
+            }
+        }
+        if ($keep === []) {
+            // 没找到内容 section → 返回空（走 site-card 兜底）
+            return '';
+        }
+        return implode("\n", $keep);
     }
 }
