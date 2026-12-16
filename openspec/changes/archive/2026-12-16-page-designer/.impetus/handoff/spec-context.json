@@ -1,0 +1,14 @@
+{
+  "change": "page-designer",
+  "phase": "design",
+  "mode": "beta",
+  "context_compression": "beta",
+  "canonical_spec": "openspec",
+  "generated_by": "impetus-handoff.sh",
+  "context_hash": "bc1edcb6fbe39d44b5b4587c0aacf20dea52563c2b367bc8f3abe7cbc66353d6",
+  "files": [
+    { "path": "openspec/changes/page-designer/proposal.md", "role": "proposal", "sha256": "e9101576226af64756100c19fa0380c9c3a3080882aa92d382dc1397deb4f0f2", "lines": 34 },
+    { "path": "openspec/changes/page-designer/design.md", "role": "open-design-notes", "sha256": "9c3862e25738405072510522674ddb8562a819d7bbdff545148cd5fc72789045", "lines": 108 },
+    { "path": "openspec/changes/page-designer/tasks.md", "role": "tasks", "sha256": "50643b97e8859d204f0f08ace50f7477ba925c0d14d57fa6743c1e47d48ea115", "lines": 32 }
+  ]
+}

@@ -49,8 +49,9 @@ $navGroups = [
         'icon' => 'palette',
         'label' => '外观',
         'items' => [
-            ['key' => 'templates', 'label' => '模板外观', 'icon' => 'palette', 'href' => $base . '/templates'],
-            ['key' => 'domains',   'label' => '域名',     'icon' => 'globe',   'href' => $base . '/domains'],
+            ['key' => 'templates',    'label' => '模板外观', 'icon' => 'palette', 'href' => $base . '/templates'],
+            ['key' => 'page-designs', 'label' => '整页设计', 'icon' => 'grid',   'href' => $base . '/page-designs'],
+            ['key' => 'domains',      'label' => '域名',     'icon' => 'globe',   'href' => $base . '/domains'],
         ],
     ],
     [

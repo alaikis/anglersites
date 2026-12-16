@@ -182,6 +182,25 @@ final class PublicSite
             if ($activeCollection) {
                 $entry = Entries::publicFind($siteId, $activeCollection, rawurldecode($m[1]));
             }
+        } elseif (preg_match('#^/design/([^/]+)/?$#', $path, $m)) {
+            $slug = rawurldecode($m[1]);
+            $design = PageDesign::getBySlug($siteId, $slug);
+            if ($design) {
+                $doc = json_decode((string) $design['blocks_json'], true) ?: ['sections' => []];
+                $designSettings = json_decode((string) $design['settings_json'], true) ?: [];
+                $bodyHtml = PageDesign::render($doc, $siteId);
+                $tokenCss = PageDesign::css($designSettings);
+                $noindex = !empty($designSettings['noindex']);
+                $title = Str::h($design['name'] ?: $design['slug']);
+                $html = '<!doctype html><html lang="zh-CN"><head><meta charset="utf-8">'
+                    . ($noindex ? '<meta name="robots" content="noindex">' : '')
+                    . '<title>' . $title . '</title>'
+                    . ($tokenCss !== '' ? '<style>' . $tokenCss . '</style>' : '')
+                    . '<link rel="stylesheet" href="/assets/app.v2.css?v=1">'
+                    . '</head><body>' . $bodyHtml . '</body></html>';
+                return ['status' => 200, 'html' => $html];
+            }
+            return ['status' => 404, 'html' => '<!doctype html><meta charset="utf-8"><title>404</title><h1>404</h1><p>页面不存在。</p><p><a href="/">回首页</a></p>'];
         } elseif ($path === '/' || $path === '') {
             // 根路径：后台指定过首页就用那条页面，没指定才回落到文章列表
             $home = Home::get($siteId);
