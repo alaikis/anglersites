@@ -28,6 +28,7 @@ require $root . '/app/ResponsePool.php';
 require $root . '/app/Taxonomy.php';
 require $root . '/app/Routes.php';
 require $root . '/app/Blocks.php';
+require $root . '/app/PageDesign.php';
 require $root . '/app/Ai.php';
 require $root . '/app/Shortcodes.php';
 require $root . '/app/Render.php';
@@ -254,6 +255,13 @@ $r->post('/admin/s/{site}/settings/tokens/{id}/revoke', [Admin::class, 'tokenRev
 $r->post('/admin/s/{site}/settings/update-check', [Admin::class, 'updateCheck']);
 $r->post('/admin/s/{site}/settings/update-apply', [Admin::class, 'updateApply']);
 
+// 整页设计器
+$r->get('/admin/s/{site}/page-designs', [Admin::class, 'pageDesigns']);
+$r->post('/admin/s/{site}/page-designs', [Admin::class, 'pageDesignCreate']);
+$r->get('/admin/s/{site}/page-designs/{id}/edit', [Admin::class, 'pageDesignEdit']);
+$r->post('/admin/s/{site}/page-designs/{id}', [Admin::class, 'pageDesignSave']);
+$r->post('/admin/s/{site}/page-designs/{id}/delete', [Admin::class, 'pageDesignDelete']);
+
 // 后台访问控制（登录区域 / IP / 时段）
 $r->get('/admin/s/{site}/access', [Admin::class, 'access']);
 $r->post('/admin/s/{site}/access/mode', [Admin::class, 'accessMode']);
@@ -442,7 +450,7 @@ if (str_starts_with($path, '/preview/')) {
 }
 
 /* ============ 4. 前台站点（按 Host 定位；/tenant/ 前缀按租户定位） ============ */
-$reserved = ['/admin', '/api', '/login', '/register', '/logout', '/onboarding', '/assets', '/healthz', '/mcp', '/docs', '/skills.md', '/tenant', '/_version', '/_update'];
+$reserved = ['/admin', '/api', '/login', '/register', '/logout', '/onboarding', '/assets', '/healthz', '/mcp', '/docs', '/skills.md', '/tenant', '/_version', '/_update', '/design'];
 $isReserved = false;
 foreach ($reserved as $prefix) {
     if ($path === $prefix || str_starts_with($path, $prefix . '/')) {

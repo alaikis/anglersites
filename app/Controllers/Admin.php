@@ -2854,4 +2854,85 @@ final class Admin
             'is_false' => '为假',
         ];
     }
+
+    /* ---------------- 整页设计器 ---------------- */
+
+    public static function pageDesigns(array $args): void
+    {
+        $c = self::ctx((string) $args['site'], 'settings');
+        $sid = (string) $c['site']['id'];
+        Res::html(Views::admin('page_designs', [
+            'designs' => PageDesign::listOf($sid),
+        ], $c, '整页设计'));
+    }
+
+    public static function pageDesignCreate(array $args): void
+    {
+        $c = self::ctx((string) $args['site'], 'settings');
+        $sid = (string) $c['site']['id'];
+        if (Str::h((string) ($_POST['slug'] ?? '')) === '' && Str::h((string) ($_POST['name'] ?? '')) === '') {
+            self::go((string) $c['site']['slug'], '/page-designs', '请填写 slug 或名称', 'error');
+            return;
+        }
+        try {
+            $d = PageDesign::create($sid, Str::h((string) ($_POST['slug'] ?? '')), Str::h((string) ($_POST['name'] ?? '')));
+            self::go((string) $c['site']['slug'], '/page-designs', '整页设计已创建');
+        } catch (HttpError $e) {
+            self::go((string) $c['site']['slug'], '/page-designs', $e->getMessage(), 'error');
+        }
+    }
+
+    public static function pageDesignEdit(array $args): void
+    {
+        $c = self::ctx((string) $args['site'], 'settings');
+        $sid = (string) $c['site']['id'];
+        $d = PageDesign::get((string) $args['id']);
+        if (!$d || (string) $d['site_id'] !== $sid) {
+            self::go((string) $c['site']['slug'], '/page-designs', '设计不存在', 'error');
+            return;
+        }
+        Res::html(Views::admin('page_design_edit', [
+            'design' => $d,
+            'doc' => json_decode((string) $d['blocks_json'], true) ?: ['sections' => []],
+            'settings' => json_decode((string) $d['settings_json'], true) ?: [],
+            'tokens' => \Templates::SLOTS,
+        ], $c, '编辑整页设计'));
+    }
+
+    public static function pageDesignSave(array $args): void
+    {
+        $c = self::ctx((string) $args['site'], 'settings');
+        $sid = (string) $c['site']['id'];
+        $d = PageDesign::get((string) $args['id']);
+        if (!$d || (string) $d['site_id'] !== $sid) {
+            self::go((string) $c['site']['slug'], '/page-designs', '设计不存在', 'error');
+            return;
+        }
+        $data = [];
+        if (isset($_POST['name'])) {
+            $data['name'] = Str::h((string) $_POST['name']);
+        }
+        if (isset($_POST['blocks_json'])) {
+            $data['blocks_json'] = json_decode((string) $_POST['blocks_json'], true);
+        }
+        if (isset($_POST['settings_json'])) {
+            $data['settings_json'] = json_decode((string) $_POST['settings_json'], true);
+        }
+        if (isset($_POST['status']) && in_array($_POST['status'], ['draft', 'published', 'trashed'], true)) {
+            $data['status'] = $_POST['status'];
+        }
+        try {
+            PageDesign::update((string) $args['id'], $data, (int) $d['_rev']);
+            self::go((string) $c['site']['slug'], '/page-designs', '已保存');
+        } catch (HttpError $e) {
+            self::go((string) $c['site']['slug'], '/page-designs/' . $args['id'] . '/edit', $e->getMessage(), 'error');
+        }
+    }
+
+    public static function pageDesignDelete(array $args): void
+    {
+        $c = self::ctx((string) $args['site'], 'settings');
+        PageDesign::delete((string) $args['id']);
+        self::go((string) $c['site']['slug'], '/page-designs', '已删除');
+    }
 }

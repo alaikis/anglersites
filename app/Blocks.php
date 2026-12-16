@@ -563,7 +563,7 @@ final class Blocks
      * 自由布局坐标→CSS 片段：x/w 走 1200 基线百分比，y/h 走 px。
      * 数值一律取整 + Str::h 转义，防 CSS 注入；越界由上游 cleanLayout 钳制。
      */
-    private static function freeCss(array $layout): string
+    public static function freeCss(array $layout): string
     {
         // 坐标取整后再走 1200 基线百分比 / px，Str::h 转义防注入；越界由 cleanLayout 钳制
         $x = max(0, min(99999, (int) ($layout['x'] ?? 0)));
@@ -588,7 +588,7 @@ final class Blocks
      * 内容溢出底部与后续内容重叠。故 h=0 的块按 FREE_BLOCK_MIN_H 下限预留 headroom，
      * 保证容器至少容纳一个典型内容块的高度（详见 FREE_BLOCK_MIN_H 常量说明）。
      */
-    private static function freeDocHeight(array $blocks): int
+    public static function freeDocHeight(array $blocks): int
     {
         $max = 0;
         foreach ($blocks as $block) {
