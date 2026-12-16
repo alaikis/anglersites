@@ -638,6 +638,113 @@ MD;
                 'scope' => 'site:write',
                 'inputSchema' => $obj(['id' => $str('模板 ID')], ['id']),
             ],
+            /* ---- 受众条件组（souls） ---- */
+            [
+                'name' => 'souls_list',
+                'description' => '列出站点全部受众条件组（灵魂）：名称、条件摘要、状态、被引用数',
+                'scope' => 'content:read',
+                'inputSchema' => $obj(),
+            ],
+            [
+                'name' => 'soul_get',
+                'description' => '按 ID 取单个受众条件组（含完整条件 JSON 与引用它的变体列表）',
+                'scope' => 'content:read',
+                'inputSchema' => $obj(['id' => $str('灵魂 ID')], ['id']),
+            ],
+            [
+                'name' => 'soul_create',
+                'description' => '新建受众条件组。conditions 为条件数组（JSON），格式 {"all":[{"field":"utm_source","op":"eq","value":"facebook"}]}；留空 = 所有人',
+                'scope' => 'content:write',
+                'inputSchema' => $obj([
+                    'name' => $str('受众名称，如 fb-ad-target'),
+                    'conditions' => ['type' => 'object', 'description' => '条件表达式，默认 {"all":[]}（所有人）'],
+                    'note' => $str('备注（可选）'),
+                    'status' => ['type' => 'string', 'description' => 'active / paused，默认 active', 'enum' => ['active', 'paused']],
+                ], ['name']),
+            ],
+            [
+                'name' => 'soul_update',
+                'description' => '更新受众条件组（名称 / 条件 / 状态 / 备注）',
+                'scope' => 'content:write',
+                'inputSchema' => $obj([
+                    'id' => $str('灵魂 ID'),
+                    'name' => $str('新名称（可选）'),
+                    'conditions' => ['type' => 'object', 'description' => '新条件表达式（可选）'],
+                    'note' => $str('新备注（可选）'),
+                    'status' => ['type' => 'string', 'description' => 'active / paused（可选）', 'enum' => ['active', 'paused']],
+                ], ['id']),
+            ],
+            [
+                'name' => 'soul_toggle',
+                'description' => '切换受众条件组启用/暂停状态',
+                'scope' => 'content:write',
+                'inputSchema' => $obj(['id' => $str('灵魂 ID')], ['id']),
+            ],
+            [
+                'name' => 'soul_delete',
+                'description' => '删除受众条件组；若仍被变体引用则拒绝（先解除引用）',
+                'scope' => 'content:write',
+                'inputSchema' => $obj(['id' => $str('灵魂 ID')], ['id']),
+            ],
+            /* ---- 变体（variants） ---- */
+            [
+                'name' => 'variants_list',
+                'description' => '列出站点变体（可按条目 / 目标类型过滤）',
+                'scope' => 'content:read',
+                'inputSchema' => $obj([
+                    'entry_id' => $str('按条目过滤（可选）'),
+                    'target' => ['type' => 'string', 'description' => '目标类型 entry/block/tag/field/menu（可选）', 'enum' => ['entry', 'block', 'tag', 'field', 'menu']],
+                ]),
+            ],
+            [
+                'name' => 'variant_get',
+                'description' => '按 ID 取单个变体（含条件 / 内容载荷 / 灵魂引用 / 命中计数）',
+                'scope' => 'content:read',
+                'inputSchema' => $obj(['id' => $str('变体 ID')], ['id']),
+            ],
+            [
+                'name' => 'variant_create',
+                'description' => '新建变体。target=entry 需 entry_id；target=block/tag/field/menu 需 target_ref。soul_id 引用受众组（引用后自身条件被灵魂接管）',
+                'scope' => 'content:write',
+                'inputSchema' => $obj([
+                    'name' => $str('变体名称'),
+                    'target' => ['type' => 'string', 'description' => '目标类型', 'enum' => ['entry', 'block', 'tag', 'field', 'menu'], 'default' => 'entry'],
+                    'entry_id' => $str('条目 ID（target=entry 必填）'),
+                    'target_ref' => $str('目标 ref（target=block/tag/field/menu 必填）'),
+                    'soul_id' => $str('引用的受众组 ID（可选，引用后条件由灵魂接管）'),
+                    'conditions' => ['type' => 'object', 'description' => '条件表达式（未引用灵魂时生效）'],
+                    'payload' => ['type' => 'object', 'description' => '内容载荷（覆盖哪些字段）'],
+                    'priority' => ['type' => 'integer', 'description' => '优先级（默认 100，数值越大越优先）'],
+                    'status' => ['type' => 'string', 'description' => 'draft/active/paused（默认 draft）', 'enum' => ['draft', 'active', 'paused']],
+                    'is_fallback' => $bool('是否兜底变体（所有条件不命中时用它）'),
+                ], ['name']),
+            ],
+            [
+                'name' => 'variant_update',
+                'description' => '更新变体（名称 / 条件 / 内容 / 优先级 / 状态 / 灵魂引用）',
+                'scope' => 'content:write',
+                'inputSchema' => $obj([
+                    'id' => $str('变体 ID'),
+                    'name' => $str('新名称（可选）'),
+                    'conditions' => ['type' => 'object', 'description' => '新条件表达式（可选）'],
+                    'payload' => ['type' => 'object', 'description' => '新内容载荷（可选）'],
+                    'priority' => ['type' => 'integer', 'description' => '新优先级（可选）'],
+                    'status' => ['type' => 'string', 'description' => 'draft/active/paused（可选）', 'enum' => ['draft', 'active', 'paused']],
+                    'soul_id' => ['type' => 'string', 'description' => '改引用的受众组（可选，传 null 解绑）'],
+                ], ['id']),
+            ],
+            [
+                'name' => 'variant_toggle',
+                'description' => '切换变体启用/暂停（active ↔ paused）',
+                'scope' => 'content:write',
+                'inputSchema' => $obj(['id' => $str('变体 ID')], ['id']),
+            ],
+            [
+                'name' => 'variant_delete',
+                'description' => '删除变体（逻辑删除）',
+                'scope' => 'content:write',
+                'inputSchema' => $obj(['id' => $str('变体 ID')], ['id']),
+            ],
         ];
     }
 
@@ -865,6 +972,174 @@ MD;
                 Templates::remove($sid, (string) ($in['id'] ?? ''));
                 $active = Templates::active($sid);
                 return ['ok' => true, 'active' => (string) $active['key']];
+
+            /* ---- 受众条件组（souls） ---- */
+
+            case 'souls_list':
+                $out = [];
+                foreach (Souls::listOf($sid) as $s) {
+                    $usage = Souls::usageOf($sid, (string) $s['id']);
+                    $out[] = [
+                        'id' => (string) $s['id'],
+                        'name' => (string) $s['name'],
+                        'status' => (string) $s['status'],
+                        'note' => (string) ($s['note'] ?? ''),
+                        'conditions' => json_decode((string) ($s['conditions_json'] ?? '{}'), true),
+                        'summary' => Souls::summary($s),
+                        'used_by' => count($usage),
+                    ];
+                }
+                return ['souls' => $out];
+
+            case 'soul_get':
+                $s = Souls::get($sid, (string) ($in['id'] ?? ''));
+                if ($s === null) {
+                    throw new HttpError('受众不存在', 404);
+                }
+                $usage = Souls::usageOf($sid, (string) $s['id']);
+                return [
+                    'id' => (string) $s['id'],
+                    'name' => (string) $s['name'],
+                    'status' => (string) $s['status'],
+                    'note' => (string) ($s['note'] ?? ''),
+                    'conditions' => json_decode((string) ($s['conditions_json'] ?? '{}'), true),
+                    'summary' => Souls::summary($s),
+                    'used_by' => array_map(static fn(array $v): array => [
+                        'variant_id' => (string) $v['id'],
+                        'name' => (string) $v['name'],
+                        'target' => (string) $v['target'],
+                        'status' => (string) $v['status'],
+                    ], $usage),
+                ];
+
+            case 'soul_create':
+                $s = Souls::create($sid, [
+                    'name' => (string) ($in['name'] ?? ''),
+                    'conditions_json' => $in['conditions'] ?? ['all' => []],
+                    'note' => (string) ($in['note'] ?? ''),
+                    'status' => (string) ($in['status'] ?? 'active'),
+                ]);
+                return ['ok' => true, 'soul' => [
+                    'id' => (string) $s['id'],
+                    'name' => (string) $s['name'],
+                    'status' => (string) $s['status'],
+                    'summary' => Souls::summary($s),
+                ]];
+
+            case 'soul_update':
+                $data = [];
+                if (isset($in['name'])) { $data['name'] = (string) $in['name']; }
+                if (isset($in['conditions'])) { $data['conditions_json'] = $in['conditions']; }
+                if (isset($in['note'])) { $data['note'] = (string) $in['note']; }
+                if (isset($in['status'])) { $data['status'] = (string) $in['status']; }
+                $s = Souls::update($sid, (string) ($in['id'] ?? ''), $data);
+                return ['ok' => true, 'soul' => [
+                    'id' => (string) $s['id'],
+                    'name' => (string) $s['name'],
+                    'status' => (string) $s['status'],
+                    'summary' => Souls::summary($s),
+                ]];
+
+            case 'soul_toggle':
+                $s = Souls::toggle($sid, (string) ($in['id'] ?? ''));
+                return ['ok' => true, 'status' => (string) $s['status']];
+
+            case 'soul_delete':
+                Souls::remove($sid, (string) ($in['id'] ?? ''));
+                return ['ok' => true];
+
+            /* ---- 变体（variants） ---- */
+
+            case 'variants_list':
+                $entryId = isset($in['entry_id']) ? (string) $in['entry_id'] : null;
+                $target = isset($in['target']) ? (string) $in['target'] : null;
+                $out = [];
+                foreach (Variants::listOf($sid, $entryId, $target) as $v) {
+                    $out[] = [
+                        'id' => (string) $v['id'],
+                        'name' => (string) $v['name'],
+                        'target' => (string) $v['target'],
+                        'target_ref' => $v['target_ref'] ?? null,
+                        'status' => (string) $v['status'],
+                        'priority' => (int) $v['priority'],
+                        'is_fallback' => (int) $v['is_fallback'] === 1,
+                        'soul_id' => $v['soul_id'] ?? null,
+                        'hit_count' => (int) $v['hit_count'],
+                        'conditions' => json_decode((string) ($v['conditions_json'] ?? '{}'), true),
+                        'payload' => json_decode((string) ($v['payload_json'] ?? '{}'), true),
+                    ];
+                }
+                return ['variants' => $out];
+
+            case 'variant_get':
+                $v = Variants::get($sid, (string) ($in['id'] ?? ''));
+                if ($v === null) {
+                    throw new HttpError('变体不存在', 404);
+                }
+                return [
+                    'id' => (string) $v['id'],
+                    'name' => (string) $v['name'],
+                    'entry_id' => $v['entry_id'] ?? null,
+                    'target' => (string) $v['target'],
+                    'target_ref' => $v['target_ref'] ?? null,
+                    'status' => (string) $v['status'],
+                    'priority' => (int) $v['priority'],
+                    'is_fallback' => (int) $v['is_fallback'] === 1,
+                    'soul_id' => $v['soul_id'] ?? null,
+                    'hit_count' => (int) $v['hit_count'],
+                    'conditions' => json_decode((string) ($v['conditions_json'] ?? '{}'), true),
+                    'payload' => json_decode((string) ($v['payload_json'] ?? '{}'), true),
+                ];
+
+            case 'variant_create':
+                $data = [
+                    'name' => (string) ($in['name'] ?? ''),
+                    'target' => (string) ($in['target'] ?? 'entry'),
+                    'entry_id' => $in['entry_id'] ?? null,
+                    'target_ref' => $in['target_ref'] ?? null,
+                    'soul_id' => $in['soul_id'] ?? null,
+                    'conditions_json' => $in['conditions'] ?? ['all' => []],
+                    'payload_json' => $in['payload'] ?? new stdClass(),
+                    'priority' => (int) ($in['priority'] ?? 100),
+                    'status' => (string) ($in['status'] ?? 'draft'),
+                    'is_fallback' => !empty($in['is_fallback']) ? 1 : 0,
+                ];
+                $v = Variants::create($sid, $data);
+                return ['ok' => true, 'variant' => [
+                    'id' => (string) $v['id'],
+                    'name' => (string) $v['name'],
+                    'target' => (string) $v['target'],
+                    'status' => (string) $v['status'],
+                    'soul_id' => $v['soul_id'] ?? null,
+                ]];
+
+            case 'variant_update':
+                $data = [];
+                if (isset($in['name'])) { $data['name'] = (string) $in['name']; }
+                if (isset($in['conditions'])) { $data['conditions_json'] = $in['conditions']; }
+                if (isset($in['payload'])) { $data['payload_json'] = $in['payload']; }
+                if (isset($in['priority'])) { $data['priority'] = (int) $in['priority']; }
+                if (isset($in['status'])) { $data['status'] = (string) $in['status']; }
+                if (array_key_exists('soul_id', $in)) { $data['soul_id'] = $in['soul_id'] !== null ? (string) $in['soul_id'] : ''; }
+                $v = Variants::update($sid, (string) ($in['id'] ?? ''), $data);
+                return ['ok' => true, 'variant' => [
+                    'id' => (string) $v['id'],
+                    'name' => (string) $v['name'],
+                    'status' => (string) $v['status'],
+                ]];
+
+            case 'variant_toggle':
+                $cur = Variants::get($sid, (string) ($in['id'] ?? ''));
+                if ($cur === null) {
+                    throw new HttpError('变体不存在', 404);
+                }
+                $next = (string) $cur['status'] === 'active' ? 'paused' : 'active';
+                $v = Variants::update($sid, (string) $cur['id'], ['status' => $next]);
+                return ['ok' => true, 'status' => (string) $v['status']];
+
+            case 'variant_delete':
+                Variants::remove($sid, (string) ($in['id'] ?? ''));
+                return ['ok' => true];
         }
 
         throw new HttpError('工具未实现：' . $name, 501, 'TOOL_NOT_IMPLEMENTED');
