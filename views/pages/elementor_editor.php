@@ -158,6 +158,9 @@ $metaStatus = $templateMeta !== null ? (string) ($templateMeta['status'] ?? 'dra
       <span class="el-badge"><?= Str::h($modeLabel) ?></span>
       <span class="el-badge el-badge-status" data-el-status-badge><?= Str::h($status === 'published' ? '已发布' : '草稿') ?></span>
       <span id="el-status" class="el-status" aria-live="polite">已保存</span>
+      <?php if ($mode === 'entry_blocks' && $base !== '' && (string) ($entity['id'] ?? '') !== ''): ?>
+        <a class="el-icon-btn" href="<?= Str::h($base . '/entries/' . rawurlencode((string) $entity['id']) . '?basic=1') ?>" title="标题 / 字段 / SEO">基础信息</a>
+      <?php endif; ?>
     </div>
     <div class="el-topbar-tools">
       <div class="el-device-group" role="group" aria-label="设备预览">

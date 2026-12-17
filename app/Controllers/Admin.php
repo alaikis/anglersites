@@ -972,6 +972,12 @@ final class Admin
 
     public static function entryEdit(array $args): void
     {
+        // 默认编辑 = Elementor 式块编辑器；?basic=1（或抽屉 ?partial=1）才走基础字段 / SEO 表单
+        $basic = (string) (Req::query('basic') ?? '') === '1' || (string) (Req::query('partial') ?? '') === '1';
+        if (!$basic) {
+            self::entryBlocks($args);
+            return;
+        }
         $c = self::ctx((string) $args['site'], 'entries');
         $sid = (string) $c['site']['id'];
         $entry = Entries::get($sid, (string) $args['id']);
@@ -1072,7 +1078,7 @@ final class Admin
             self::renderEntryEdit($c, $collection, $fresh, $data, $e->getMessage(), 409);
             return;
         }
-        self::go((string) $c['site']['slug'], '/entries/' . rawurlencode((string) $entry['id']), $publish ? '已保存并发布' : '草稿已保存');
+        self::go((string) $c['site']['slug'], '/entries/' . rawurlencode((string) $entry['id']) . '?basic=1', $publish ? '已保存并发布' : '草稿已保存');
     }
 
     public static function entryPublish(array $args): void

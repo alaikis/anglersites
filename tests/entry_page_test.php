@@ -201,8 +201,11 @@ if ($entryId === '') {
 }
 ok('拿到条目 ID', $entryId !== '', 'loc=' . $loc);
 
-echo "== 5. 编辑页整页形态 ==\n";
+echo "== 5. 编辑页整页形态（默认块编辑器 / ?basic=1 基础表单） ==\n";
 $editUrl = '/admin/s/' . $slug . '/entries/' . $entryId;
+$r = http('GET', $editUrl);
+ok('默认编辑页即 Elementor 块编辑器', $r['status'] === 200 && str_contains($r['body'], 'id="el-app"') && str_contains($r['body'], 'window.__ELEMENTOR') && str_contains($r['body'], '/assets/elementor.js') && str_contains($r['body'], '?basic=1'));
+$editUrl .= '?basic=1';
 $r = http('GET', $editUrl);
 ok('编辑页 200', $r['status'] === 200, 'status=' . $r['status'] . ' url=' . $editUrl . ' dbIds=' . implode(',', array_map('strval', db()->query("SELECT id FROM entries WHERE site_id = (SELECT id FROM sites WHERE slug = " . db()->quote($slug) . ")")->fetchAll(PDO::FETCH_COLUMN))) . ' body=' . mb_substr(strip_tags($r['body']), 0, 120));
 ok('编辑页带外壳', hasShell($r['body']));

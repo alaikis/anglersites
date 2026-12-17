@@ -96,7 +96,8 @@ foreach ($variants as $v) {
               <a class="btn btn-sm" href="<?= Str::h($base) ?>/entries/<?= Str::h($eid) ?>?partial=1"
                  data-drawer="<?= Str::h($base) ?>/entries/<?= Str::h($eid) ?>?partial=1"
                  data-title="预览">预览</a>
-              <a class="btn btn-sm" href="<?= Str::h($base) ?>/entries/<?= Str::h($eid) ?>">编辑</a>
+              <a class="btn btn-sm" href="<?= Str::h($base) ?>/entries/<?= Str::h($eid) ?>" title="Elementor 式块编辑器">编辑</a>
+              <a class="btn btn-sm" href="<?= Str::h($base) ?>/entries/<?= Str::h($eid) ?>?basic=1" title="标题 / 字段 / SEO">基础</a>
               <?php if ($published): ?>
                 <form method="post" action="<?= Str::h($base) ?>/entries/<?= Str::h($eid) ?>/unpublish">
                   <input type="hidden" name="_csrf" value="<?= Str::h(Auth::csrf()) ?>">

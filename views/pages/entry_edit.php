@@ -16,7 +16,7 @@ $rev = $isNew ? 0 : (int) $entry['rev'];
   </div>
   <div class="row" style="gap:var(--s2)">
     <?php if (!$isNew): ?>
-      <a class="btn btn-sm btn-outline" href="<?= Str::h($base . '/entries/' . rawurlencode((string) $entry['id']) . '/blocks') ?>">页面编辑（块）</a>
+      <a class="btn btn-sm btn-outline" href="<?= Str::h($base . '/entries/' . rawurlencode((string) $entry['id'])) ?>">← 返回块编辑</a>
     <?php endif; ?>
   </div>
 </div>

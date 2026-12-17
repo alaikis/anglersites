@@ -673,6 +673,17 @@ ok('条目块编辑 URL 渲染统一编辑器', $entryEditRes['status'] === 200 
 ok('条目块编辑页注入 entry_blocks 模式/保存地址/预览', str_contains($entryEditHtml, 'entry_blocks') && str_contains($entryEditHtml, '/entries/' . $entryId . '/blocks') && str_contains($entryEditHtml, '/post/editor-entry'));
 ok('条目块编辑页保留变体/AI 入口与素材', !str_contains($entryEditHtml, 'blocks.js') && str_contains($entryEditHtml, 'elementor.js'));
 
+$defaultEntryRes = ehRequest('GET', $base . '/admin/s/' . $siteSlug . '/entries/' . rawurlencode($entryId), $auth);
+$defaultEntryHtml = (string) ($defaultEntryRes['body'] ?? '');
+ok('默认条目编辑 URL（无 /blocks）即块编辑器', $defaultEntryRes['status'] === 200 && str_contains($defaultEntryHtml, 'id="el-app"') && str_contains($defaultEntryHtml, 'entry_blocks') && str_contains($defaultEntryHtml, 'window.__ELEMENTOR') && str_contains($defaultEntryHtml, 'elementor.js'));
+ok('块编辑器含「基础信息」入口', str_contains($defaultEntryHtml, '/entries/' . $entryId . '?basic=1'));
+$basicEntryRes = ehRequest('GET', $base . '/admin/s/' . $siteSlug . '/entries/' . rawurlencode($entryId) . '?basic=1', $auth);
+$basicEntryHtml = (string) ($basicEntryRes['body'] ?? '');
+ok('?basic=1 渲染基础字段 / SEO 表单', $basicEntryRes['status'] === 200 && str_contains($basicEntryHtml, 'entry-edit') && str_contains($basicEntryHtml, '返回块编辑') && !str_contains($basicEntryHtml, 'window.__ELEMENTOR'));
+$entriesListRes = ehRequest('GET', $base . '/admin/s/' . $siteSlug . '/entries?collection=posts', $auth);
+$entriesListHtml = (string) ($entriesListRes['body'] ?? '');
+ok('条目列表同时提供 编辑(块) / 基础 入口', $entriesListRes['status'] === 200 && str_contains($entriesListHtml, '/entries/' . $entryId . '"') && str_contains($entriesListHtml, '/entries/' . $entryId . '?basic=1'));
+
 $skinTpl = null;
 foreach (Templates::all($siteId) as $skinRow) {
     if (!empty($skinRow['id'])) {
