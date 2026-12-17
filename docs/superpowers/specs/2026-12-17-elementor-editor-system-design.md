@@ -2,6 +2,8 @@
 impetus_change: elementor-editor-system
 role: technical-design
 canonical_spec: openspec
+archived-with: 2026-12-17-elementor-editor-system
+status: final
 ---
 
 # Design Doc: Elementor 编辑器体系（内容 + 模板）

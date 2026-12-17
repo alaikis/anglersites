@@ -2,6 +2,7 @@
 change: elementor-editor-system
 design-doc: docs/superpowers/specs/2026-12-17-elementor-editor-system-design.md
 base-ref: 1ff028412734134bdfab42e70227acb33b3c2f06
+archived-with: 2026-12-17-elementor-editor-system
 ---
 
 # Elementor 编辑器体系（内容 + 模板）Implementation Plan
@@ -36,6 +37,7 @@ base-ref: 1ff028412734134bdfab42e70227acb33b3c2f06
 - 导入非法/超限/冲突 JSON 必须整批事务回滚，`copy` 模式 `template_ref` 重映射后仍指新模板，跨站不可写 → Task 7 测试。
 - 旧编辑器删除后旧 URL 仍可打开新界面且变体/AI/整页预览/模板标签/站点主题编辑入口可用，且无引用残留旧 JS/旧表单 → Task 12 测试。
 
+archived-with: 2026-12-17-elementor-editor-system
 ---
 
 ### Task 1: 迁移与统一文档模型（ElementDocument）
