@@ -661,6 +661,7 @@ $pdEditHtml = (string) ($pdEditRes['body'] ?? '');
 ok('整页设计编辑 URL 渲染统一编辑器', $pdEditRes['status'] === 200 && str_contains($pdEditHtml, 'id="el-app"') && str_contains($pdEditHtml, 'window.__ELEMENTOR') && str_contains($pdEditHtml, '/assets/elementor.js') && str_contains($pdEditHtml, 'data-open-canvas') && str_contains($pdEditHtml, 'id="el-fp"'));
 ok('整页设计编辑页注入 page_design 模式与保存地址', str_contains($pdEditHtml, 'page_design') && str_contains($pdEditHtml, '/page-designs/' . $pdId) && !str_contains($pdEditHtml, 'page-designs/home'));
 ok('整页设计编辑页不引用旧编辑器', !str_contains($pdEditHtml, 'blocks.js') && !str_contains($pdEditHtml, 'page_design.js') && !str_contains($pdEditHtml, 'page_design_edit'));
+ok('编辑页默认沉浸式（隐藏后台 layout）', str_contains($pdEditHtml, '<body class="el-immersive">') && !str_contains($pdEditHtml, 'class="topbar"') && !str_contains($pdEditHtml, 'class="sidebar"'));
 
 $homeEditRes = ehRequest('GET', $base . '/admin/s/' . $siteSlug . '/page-designs/home', $auth);
 $homeEditHtml = (string) ($homeEditRes['body'] ?? '');

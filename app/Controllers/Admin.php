@@ -3673,7 +3673,11 @@ final class Admin
                 'tokens' => $tokensIn,
                 'docSettings' => $settings,
             ], ['mode' => $rendererMode, 'editor' => true]);
-            self::jsonOk(['html' => $result['html'], 'diagnostics' => $result['diagnostics']]);
+            $outHtml = $result['html'];
+            if (str_contains($outHtml, '[[')) {
+                $outHtml = Shortcodes::render($outHtml, $c['site']);
+            }
+            self::jsonOk(['html' => $outHtml, 'diagnostics' => $result['diagnostics']]);
         } catch (HttpError $e) {
             self::jsonHttpError($e);
         } catch (Throwable $e) {
@@ -4276,13 +4280,17 @@ final class Admin
         $theme = Templates::active($sid);
         $themeCss = Templates::css($theme['tokens'] ?? [], (string) ($theme['css'] ?? ''));
         $tokensCss = DesignTokens::css(DesignTokens::resolve($sid, $settings, $theme['tokens'] ?? []));
+        $previewHtml = $result['html'];
+        if (str_contains($previewHtml, '[[')) {
+            $previewHtml = Shortcodes::render($previewHtml, $c['site']);
+        }
         $html = '<!doctype html><html lang="' . Str::h($lang !== '' ? $lang : 'zh') . '"><head><meta charset="utf-8">'
             . '<meta name="viewport" content="width=device-width,initial-scale=1">'
             . '<title>' . Str::h((string) $tpl['name']) . ' 预览</title>'
             . ($themeCss !== '' ? '<style>' . $themeCss . '</style>' : '')
             . ($tokensCss !== '' ? '<style>' . $tokensCss . '</style>' : '')
             . '<link rel="stylesheet" href="' . Str::asset('/assets/app.css') . '">'
-            . '</head><body class="el-template-preview">' . $result['html'] . '</body></html>';
+            . '</head><body class="el-template-preview">' . $previewHtml . '</body></html>';
         Res::html($html, 200);
     }
 

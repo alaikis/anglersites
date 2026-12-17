@@ -20,6 +20,13 @@ $host = Sites::primaryHost($site['id']);
 <link rel="apple-touch-icon" href="/assets/brand/apple-touch-icon-180.png">
 <link rel="stylesheet" href="<?= Str::asset('/assets/app.css') ?>">
 </head>
+<?php if (!empty($immersive)): ?>
+<body class="el-immersive">
+<?= Views::render($page, $pageData) ?>
+</body>
+</html>
+<?php return; ?>
+<?php endif; ?>
 <body class="side-collapsed">
 <?php require __DIR__ . '/_icons.php'; ?>
 <header class="topbar">

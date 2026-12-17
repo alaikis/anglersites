@@ -79,6 +79,8 @@ echo "-- 专项：trust_signals_test（严格信任信号：真人/时区对齐/
 php tests/trust_signals_test.php || FAIL=1
 echo "-- 专项：page_hero_test（[[page:slug]] 引用 pages body / when soul / 发布快照）--"
 php tests/page_hero_test.php || FAIL=1
+echo "-- 专项：blocks_elementor_standard_test（45 个 Elementor 标准组件 + 统一渲染器）--"
+php tests/blocks_elementor_standard_test.php || FAIL=1
 echo "-- 专项：elementor 文档/令牌/渲染/绑定/模板/导入导出（单元）--"
 php tests/elementor_document_test.php || FAIL=1
 php tests/elementor_tokens_test.php || FAIL=1

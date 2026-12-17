@@ -31,6 +31,7 @@ final class Views
             'user' => $ctx['user'],
             'active' => $ctx['active'] ?? '',
             'flash' => $ctx['flash'] ?? [],
+            'immersive' => !empty($pageData['__immersive']) || $page === 'elementor_editor' || $page === 'pages/elementor_editor',
         ]);
     }
 
