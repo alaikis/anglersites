@@ -51,6 +51,9 @@ $navGroups = [
         'label' => '外观',
         'items' => [
             ['key' => 'templates',    'label' => '模板外观', 'icon' => 'palette', 'href' => $base . '/templates'],
+            ['key' => 'template-library', 'label' => '模板库', 'icon' => 'layers', 'href' => $base . '/templates/library'],
+            ['key' => 'theme-templates', 'label' => '主题模板', 'icon' => 'palette', 'href' => $base . '/templates/theme'],
+            ['key' => 'template-transfer', 'label' => '导入导出', 'icon' => 'branch', 'href' => $base . '/templates/transfer'],
             ['key' => 'page-designs', 'label' => '整页设计', 'icon' => 'grid',   'href' => $base . '/page-designs'],
             ['key' => 'domains',      'label' => '域名',     'icon' => 'globe',   'href' => $base . '/domains'],
         ],

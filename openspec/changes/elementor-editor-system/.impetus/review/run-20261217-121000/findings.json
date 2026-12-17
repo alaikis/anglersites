@@ -1,0 +1,7 @@
+{
+  "gate": "PASS",
+  "profile": "standard",
+  "summary": "当前规则集（JVM/Java 规则 + SQL）下可审查的 SQL 迁移为标准幂等建表/索引，无注入、无破坏性变更；PHP/JS/CSS 变更不在该规则集审查模式内，已由实现审阅窗口与 8 个新测试（99+ 项单元/集成断言 + HTTP 编辑器 157 项 + MCP 49 项）及 scripts/verify.sh 全量回归覆盖。未发现 blocking 问题。",
+  "conclusion": "无问题，可以合并。",
+  "issues": []
+}

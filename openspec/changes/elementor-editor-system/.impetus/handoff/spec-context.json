@@ -1,0 +1,23 @@
+{
+  "change": "elementor-editor-system",
+  "phase": "design",
+  "mode": "beta",
+  "context_compression": "beta",
+  "canonical_spec": "openspec",
+  "generated_by": "impetus-handoff.sh",
+  "context_hash": "590d0d1fd4421d07ad013afc82f2b4ea1f1c91baa8ecbe40d64b2c740cfe3c89",
+  "files": [
+    { "path": "openspec/changes/elementor-editor-system/proposal.md", "role": "proposal", "sha256": "1bcd5a2394266c2a0d6b4761cbaec9d4a2e98e784c2f9b4101d685e45ada40f1", "lines": 66 },
+    { "path": "openspec/changes/elementor-editor-system/design.md", "role": "open-design-notes", "sha256": "d9b7027d52ab2931bd6a8874330ae24487c40e80ea88db6e480ecd813a0d2087", "lines": 184 },
+    { "path": "openspec/changes/elementor-editor-system/tasks.md", "role": "tasks", "sha256": "e1dc8c2c6e4e65e32bbec8c5cce2217c6d95525f099e597b78e63d842e67367d", "lines": 64 },
+    { "path": "openspec/changes/elementor-editor-system/specs/admin-editor/spec.md", "role": "delta-spec", "sha256": "e505b49c50e2881229cb8cde65ba93ae21160da099dc397a956725806c5ecd39", "lines": 52 },
+    { "path": "openspec/changes/elementor-editor-system/specs/block-canvas-layout/spec.md", "role": "delta-spec", "sha256": "3f549b1e107fd1ec6b5f1c465928f55e18f9fe7afe855b9991ee231c29d127eb", "lines": 21 },
+    { "path": "openspec/changes/elementor-editor-system/specs/block-editor-design/spec.md", "role": "delta-spec", "sha256": "8c9d17317e7e690ddd9c3f2735b81c90176a644740b55f768940ea97b52e1cd6", "lines": 39 },
+    { "path": "openspec/changes/elementor-editor-system/specs/block-editor-wysiwyg/spec.md", "role": "delta-spec", "sha256": "38a147913b5a92f033e050c5a19481fb1e22c53b1a76994323870b91764cd16f", "lines": 34 },
+    { "path": "openspec/changes/elementor-editor-system/specs/elementor-document/spec.md", "role": "delta-spec", "sha256": "b94bf91bb68da1eade93d5e7780a3d844815c9ae34a4e956c8439634d44facff", "lines": 70 },
+    { "path": "openspec/changes/elementor-editor-system/specs/elementor-dynamic-content/spec.md", "role": "delta-spec", "sha256": "e7b4a9f4811c54506c6baf2cd1c46c561642d54202099ba20ea8630de566ebac", "lines": 55 },
+    { "path": "openspec/changes/elementor-editor-system/specs/elementor-editor/spec.md", "role": "delta-spec", "sha256": "8e10c5dec71b63b971dc5e37e37b6eaa4fbc2b383f730ef5582238fa9397fbc3", "lines": 118 },
+    { "path": "openspec/changes/elementor-editor-system/specs/elementor-template-library/spec.md", "role": "delta-spec", "sha256": "a57a1b853fd3ca630189f427f636db4e5ab11406724ce0bbe13f09509c0c48ed", "lines": 59 },
+    { "path": "openspec/changes/elementor-editor-system/specs/elementor-template-portability/spec.md", "role": "delta-spec", "sha256": "7327ef0e107b2e0f30dcd0387a276ff07b1bd177f18c2f4abf10c66513a4986e", "lines": 40 }
+  ]
+}

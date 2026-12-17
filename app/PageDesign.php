@@ -1,6 +1,11 @@
 <?php
 declare(strict_types=1);
 
+require_once __DIR__ . '/ElementDocument.php';
+require_once __DIR__ . '/DesignTokens.php';
+require_once __DIR__ . '/ElementRenderer.php';
+require_once __DIR__ . '/ElementRevisions.php';
+
 /* ============================================================
  * 整页可视化设计器：section > columns > blocks 三层嵌套
  *
@@ -116,7 +121,21 @@ final class PageDesign
             'name' => Str::h($name), 'blocks_json' => '{}', 'settings_json' => '{}',
             'status' => 'draft', '_rev' => 1, 'created_at' => $now, 'updated_at' => $now,
         ]);
-        return self::get($id);
+        $row = self::get($id);
+        if ($row !== null) {
+            $doc = json_decode((string) ($row['blocks_json'] ?? '{}'), true);
+            $settings = json_decode((string) ($row['settings_json'] ?? '{}'), true);
+            ElementRevisions::record(
+                $siteId,
+                'page_design',
+                $id,
+                (int) $row['_rev'],
+                is_array($doc) ? $doc : [],
+                is_array($settings) ? $settings : [],
+                'create'
+            );
+        }
+        return $row ?? [];
     }
 
     public static function update(string $id, array $data, int $rev): array
@@ -148,7 +167,43 @@ final class PageDesign
         $sets['_rev'] = $rev + 1;
         $sets['updated_at'] = Str::now();
         Db::update('page_designs', $sets, 'id = :id AND _rev = :rev', ['id' => $id, 'rev' => $rev]);
-        return self::get($id);
+        $updated = self::get($id);
+        if ($updated !== null) {
+            $siteId = (string) ($updated['site_id'] ?? '');
+            if ($siteId !== '') {
+                $doc = json_decode((string) ($updated['blocks_json'] ?? '{}'), true);
+                $settings = json_decode((string) ($updated['settings_json'] ?? '{}'), true);
+                ElementRevisions::record(
+                    $siteId,
+                    'page_design',
+                    $id,
+                    (int) $updated['_rev'],
+                    is_array($doc) ? $doc : [],
+                    is_array($settings) ? $settings : [],
+                    'update'
+                );
+            }
+        }
+        return $updated ?? [];
+    }
+
+    /** 恢复整页设计的某条修订（站点隔离 + CAS；恢复产生新版本与新快照） */
+    public static function restoreRevision(string $siteId, string $designId, string $revisionId): array
+    {
+        $cur = self::get($designId);
+        if ($cur === null || (string) $cur['site_id'] !== $siteId) {
+            throw new HttpError('设计不存在', 404);
+        }
+        $revision = ElementRevisions::find($siteId, 'page_design', $designId, $revisionId);
+        if ($revision === null) {
+            throw new HttpError('修订不存在', 404);
+        }
+        $updated = self::update($designId, [
+            'blocks_json' => $revision['doc'],
+            'settings_json' => $revision['settings'],
+        ], (int) $cur['_rev']);
+        Audit::log('page_design.restore_revision', $siteId, 'page_design', $designId, ['revision_id' => $revisionId]);
+        return $updated;
     }
 
     public static function delete(string $id): void
@@ -159,69 +214,12 @@ final class PageDesign
     /* ---------------- 文档规范化 ---------------- */
 
     /**
-     * 校验 + 清洗三层结构：sections → columns → blocks。
-     * sections 为 null/空 → 包一层单 section + 单 column（兼容旧数据）。
-     * 超上限直接抛 422。
+     * 校验 + 清洗三层结构：sections → columns → blocks（委托统一文档模型 v2）。
+     * 兼容旧数据与 entries._blocks；超上限抛 422。
      */
     public static function normalizeDoc(mixed $raw): array
     {
-        $sections = [];
-        if (is_array($raw) && isset($raw['sections']) && is_array($raw['sections'])) {
-            $sections = $raw['sections'];
-        } elseif (is_array($raw) && isset($raw['_blocks']) && is_array($raw['_blocks'])) {
-            // 兼容旧 entries._blocks 格式：自动包一层单 section + 单 column
-            $sections = [[
-                'id' => self::newSectionId(),
-                'settings' => [],
-                'columns' => [[
-                    'id' => self::newColumnId(),
-                    'width' => 1,
-                    'blocks' => $raw['_blocks'],
-                ]],
-            ]];
-        }
-
-        if ($sections === []) {
-            return ['sections' => []];
-        }
-        if (count($sections) > self::MAX_SECTIONS) {
-            throw new HttpError('section 数超过上限 ' . self::MAX_SECTIONS, 422);
-        }
-
-        $out = [];
-        foreach ($sections as $i => $sec) {
-            if (!is_array($sec)) {
-                continue;
-            }
-            $secId = self::cleanSectionId($sec['id'] ?? '');
-            $secSettings = self::cleanSectionSettings(is_array($sec['settings'] ?? null) ? $sec['settings'] : []);
-            $cols = [];
-            $secBlocks = is_array($sec['blocks'] ?? null) ? $sec['blocks'] : [];
-            $secCols = is_array($sec['columns'] ?? null) ? $sec['columns'] : [];
-
-            if ($secCols !== []) {
-                // 新格式：columns 数组
-                if (count($secCols) > self::MAX_COLS) {
-                    throw new HttpError('section ' . ($i + 1) . ' 列数超过上限 ' . self::MAX_COLS, 422);
-                }
-                foreach ($secCols as $col) {
-                    if (!is_array($col)) {
-                        continue;
-                    }
-                    $colId = self::cleanSectionId($col['id'] ?? '');
-                    $colWidth = max(1, min(self::MAX_COLS, (int) ($col['width'] ?? 1)));
-                    $colBlocks = self::cleanBlocks(is_array($col['blocks'] ?? null) ? $col['blocks'] : []);
-                    $cols[] = ['id' => $colId, 'width' => $colWidth, 'blocks' => $colBlocks, 'when' => $col['when'] ?? null];
-                }
-            } else {
-                // 旧格式：blocks 直接在 section 下 → 自动包一层单 column
-                $colBlocks = self::cleanBlocks($secBlocks);
-                $cols[] = ['id' => self::newColumnId(), 'width' => 1, 'blocks' => $colBlocks];
-            }
-
-            $out[] = ['id' => $secId, 'settings' => $secSettings, 'columns' => $cols, 'when' => $sec['when'] ?? null];
-        }
-        return ['sections' => $out];
+        return ElementDocument::normalizeDoc($raw);
     }
 
     /** 清洗 blocks 数组（复用 Blocks::normalize） */
@@ -287,90 +285,30 @@ final class PageDesign
     /* ---------------- 渲染 ---------------- */
 
     /**
-     * 渲染整页设计：遍历 sections → columns → blocks。
-     * 复用 Blocks::renderBlock（16 组件 + 自由画布 + 变体）。
-     * section 设 bg/padding/max-width，column 按 12 栅格 % 宽度。
-     *
-     * when 条件门控：section / column / block 都可带 `when` 字段：
-     *   - 内联条件：{"all":[{"field":"utm_source","op":"eq","value":"facebook"}]}
-     *   - 灵魂引用："soul:fb-ad-target"（字符串，解析为该灵魂的条件）
-     * 不命中时该节点直接跳过，不输出 DOM。
+     * 渲染整页设计：委托统一渲染器（ElementRenderer）。
+     * 保留旧签名与 .pd-doc 包装；when/soul、自由画布、变体与 16 组件行为兼容。
      */
     public static function render(array $doc, ?string $siteId = null, array $ctx = []): string
     {
-        $sections = $doc['sections'] ?? [];
-        if ($sections === []) {
-            return '';
+        $site = null;
+        $sid = (string) ($siteId ?? '');
+        if ($sid !== '') {
+            try {
+                $site = Db::one('SELECT * FROM sites WHERE id = ?', [$sid]) ?: null;
+            } catch (Throwable) {
+                $site = null;
+            }
         }
-
-        $parts = [];
-        foreach ($sections as $sec) {
-            // section 级 when 门控
-            if (!self::whenPasses($sec['when'] ?? null, $ctx, $siteId)) {
-                continue;
-            }
-
-            $secSettings = is_array($sec['settings'] ?? null) ? $sec['settings'] : [];
-            $cols = is_array($sec['columns'] ?? null) ? $sec['columns'] : [];
-
-            $colParts = [];
-            $totalWidth = 0;
-            foreach ($cols as $col) {
-                // column 级 when 门控
-                if (!self::whenPasses($col['when'] ?? null, $ctx, $siteId)) {
-                    continue;
-                }
-                $w = max(1, min(self::MAX_COLS, (int) ($col['width'] ?? 1)));
-                $totalWidth += $w;
-            }
-            if ($totalWidth === 0) {
-                continue; // 所有 column 都被 when 过滤掉了
-            }
-
-            // section 容器样式
-            $secStyle = '';
-            if (isset($secSettings['bg'])) {
-                $secStyle .= 'background:' . $secSettings['bg'] . ';';
-            }
-            if (isset($secSettings['padding'])) {
-                $secStyle .= 'padding:' . $secSettings['padding'] . ';';
-            }
-            $secAttr = $secStyle !== '' ? ' style="' . $secStyle . '"' : '';
-
-            foreach ($cols as $col) {
-                if (!self::whenPasses($col['when'] ?? null, $ctx, $siteId)) {
-                    continue;
-                }
-                $w = max(1, min(self::MAX_COLS, (int) ($col['width'] ?? 1)));
-                $pct = (int) round(($w / $totalWidth) * 100);
-                $colStyle = 'width:' . $pct . '%;';
-                if (isset($secSettings['gap'])) {
-                    $colStyle .= 'padding:0 ' . ((int) $secSettings['gap']) . 'px;';
-                }
-
-                // blocks 渲染（含 block 级 when 门控）
-                $blocks = is_array($col['blocks'] ?? null) ? $col['blocks'] : [];
-                $colHtml = self::renderBlocks($blocks, $siteId, $col['id'] ?? '', $ctx);
-
-                $colParts[] = '<div class="pd-col pd-col--' . $w . '"' . ($colStyle !== '' ? ' style="' . htmlspecialchars($colStyle, ENT_QUOTES) . '"' : '') . '>' . $colHtml . '</div>';
-            }
-
-            if ($colParts === []) {
-                continue;
-            }
-
-            $maxW = isset($secSettings['max_width']) ? 'max-width:' . (int) $secSettings['max_width'] . 'px;margin:0 auto;' : 'max-width:1200px;margin:0 auto;';
-            $innerStyle = $totalWidth > 1 ? 'display:flex;flex-wrap:wrap;' . $maxW : $maxW;
-
-            $secHtml = '<section class="pd-section"' . $secAttr . '><div class="pd-section-inner" style="' . htmlspecialchars($innerStyle, ENT_QUOTES) . '">'
-                . implode("\n", $colParts) . '</div></section>';
-            $parts[] = $secHtml;
-        }
-
-        if ($parts === []) {
-            return '';
-        }
-        return '<div class="pd-doc">' . implode("\n", $parts) . '</div>';
+        return ElementRenderer::render($doc, [
+            'siteId' => $sid,
+            'site' => $site,
+            'ctx' => $ctx,
+            'entry' => null,
+            'loopItem' => null,
+            'term' => null,
+            'locale' => '',
+            'tokens' => null,
+        ], ['mode' => 'page']);
     }
 
     /**
@@ -478,7 +416,7 @@ final class PageDesign
     /* ---------------- 全局样式 ---------------- */
 
     /**
-     * 从 settings.tokens 生成 :root{--t-*} CSS（复用 Templates::SLOTS 定义）
+     * 从 settings.tokens 生成 :root{--t-*} CSS（委托 DesignTokens，兼容旧调用）。
      */
     public static function css(array $settings): string
     {
@@ -486,39 +424,6 @@ final class PageDesign
         if ($tokens === []) {
             return '';
         }
-        $parts = [];
-        foreach (\Templates::SLOTS as $key => $slot) {
-            if (!isset($tokens[$key])) {
-                continue;
-            }
-            $val = $tokens[$key];
-            switch ($slot['type']) {
-                case 'color':
-                    if (is_string($val) && preg_match('/^#[0-9a-fA-F]{3}([0-9a-fA-F]{3})?$/', $val)) {
-                        $parts[] = '--t-' . $key . ':' . strtolower($val);
-                    }
-                    break;
-                case 'range':
-                    if (is_numeric($val)) {
-                        $unit = $slot['unit'] ?? '';
-                        $parts[] = '--t-' . $key . ':' . (int) $val . $unit;
-                    }
-                    break;
-                case 'choice':
-                    if (is_string($val)) {
-                        $parts[] = '--t-' . $key . ':' . $val;
-                    }
-                    break;
-                case 'text':
-                    if (is_string($val)) {
-                        $parts[] = '--t-' . $key . ":'" . Str::h($val) . "'";
-                    }
-                    break;
-            }
-        }
-        if ($parts === []) {
-            return '';
-        }
-        return ':root{' . implode(';', $parts) . '}';
+        return DesignTokens::css($tokens);
     }
 }

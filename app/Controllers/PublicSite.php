@@ -1,6 +1,9 @@
 <?php
 declare(strict_types=1);
 
+require_once __DIR__ . '/../ElementTemplates.php';
+require_once __DIR__ . '/../ElementRenderer.php';
+
 /**
  * 前台站点渲染：按 Host 定位站点，走 Astro 侧同构的 SSR 模板（views/site.php）。
  * 后端地址、对象存储 endpoint 一律不出现在 HTML 里。
@@ -234,7 +237,7 @@ final class PublicSite
                     . '</head><body>' . $bodyHtml . '</body></html>';
                 return ['status' => 200, 'html' => $html];
             }
-            return ['status' => 404, 'html' => '<!doctype html><meta charset="utf-8"><title>404</title><h1>404</h1><p>页面不存在。</p><p><a href="/">回首页</a></p>'];
+            return self::notFoundResponse($site, $lang, '页面不存在。', null, true, $template === null);
         } elseif ($path === '/' || $path === '') {
             if ($homeDesign !== null) {
                 // 首页设计接管首页：不读首页条目、不列文章
@@ -298,12 +301,10 @@ final class PublicSite
             }
         }
 
+        $ctx = self::context($settings, $template !== null);
+
         if ($view !== 'list' && !$entry) {
-            return [
-                'status' => 404,
-                'html' => '<!doctype html><meta charset="utf-8"><title>404</title>'
-                    . '<h1>404</h1><p>这个页面不存在或还没发布。</p><p><a href="/">回首页</a></p>',
-            ];
+            return self::notFoundResponse($site, $lang, '这个页面不存在或还没发布。', $ctx, true, $template === null);
         }
 
         // 多语言：指定语言时按 slug 重选该语言版本的条目（命中→默认(NULL)→唯一兜底）。
@@ -333,7 +334,7 @@ final class PublicSite
 
         // 条件变体（合规门禁之后）：命中就用变体内容，没命中一个字节都不改。
         // 模板预览 / 后台预览不带 __ctx 时也走真实上下文，但不会写 debug 头。
-        $ctx = self::context($settings, $template !== null);
+        // $ctx 已在 404 判定前计算（上下文一次只算一次）。
         if ($entry) {
             [$variant, $from] = Variants::forEntry($siteId, (string) $entry['id'], $ctx);
             if ($variant !== null) {
@@ -359,6 +360,54 @@ final class PublicSite
 
         $theme = $template ?? Templates::active($siteId);
         $themeCss = Templates::css($theme['tokens'] ?? [], (string) ($theme['css'] ?? ''));
+        $siteTokensCss = DesignTokens::css(DesignTokens::resolve($siteId, [], $theme['tokens'] ?? []));
+        if ($siteTokensCss !== '') {
+            $themeCss .= "\n" . $siteTokensCss;
+        }
+
+        // 主题模板（element_templates kind=theme）上下文：页面类型/集合/条目/语言/访客条件
+        $language = self::themeLanguage($lang, $ctx);
+        $entrySlug = $entry !== null ? (string) ($entry['slug'] ?? '') : '';
+        $collectionSlug = $activeCollection !== null ? (string) ($activeCollection['slug'] ?? '') : '';
+        if ($path === '' || $path === '/') {
+            $pageType = 'front';
+        } elseif ($view === 'post') {
+            $pageType = 'post';
+        } elseif ($view === 'page') {
+            $pageType = 'page';
+        } else {
+            $pageType = 'archive';
+        }
+        $themeBase = [
+            'siteId' => $siteId,
+            'page_type' => $pageType,
+            'collection_slug' => $collectionSlug,
+            'entry_slug' => $entrySlug,
+            'language' => $language,
+            'ctx' => $ctx,
+        ];
+        $headerHtml = '';
+        $footerHtml = '';
+        if ($template === null) {
+            $headerTpl = self::resolveThemePart($siteId, 'header', $themeBase);
+            if ($headerTpl !== null) {
+                $headerHtml = self::renderElementTemplate($site, $headerTpl, [
+                    'ctx' => $ctx,
+                    'entry' => null,
+                    'term' => null,
+                    'language' => $language,
+                ], $theme, 'header');
+            }
+            $footerTpl = self::resolveThemePart($siteId, 'footer', $themeBase);
+            if ($footerTpl !== null) {
+                $footerHtml = self::renderElementTemplate($site, $footerTpl, [
+                    'ctx' => $ctx,
+                    'entry' => null,
+                    'term' => null,
+                    'language' => $language,
+                ], $theme, 'footer');
+            }
+        }
 
         // ── 首页（新模型）：独立的整页设计文档（page_designs.slug=home）优先 ──
         // 渲染 section > columns > blocks（16 组件 + when 条件 + 自由画布），全出血铺在
@@ -391,19 +440,38 @@ final class PublicSite
                 $seo['indexable'] = false;
             }
         } else {
-            $bodySource = trim((string) ($theme['body'] ?? ''));
-            $isHome = ($path === '' || $path === '/');
-            if ($bodySource !== '' && ($isHome || $template !== null)) {
-                $viewerLocale = (string) ($ctx['language'] ?? '');
-                $themeBody = TemplateTags::renderBody(
-                    $bodySource,
-                    $site,
-                    $ctx,
-                    $entry,
-                    null,
-                    $theme['tokens'] ?? [],
-                    $viewerLocale
-                );
+            $themeBodyTpl = null;
+            $bodyPart = $view === 'post' ? 'single' : (($view === 'page' || $path === '' || $path === '/') ? 'page' : 'archive');
+            if ($template === null) {
+                $themeBodyTpl = self::resolveThemePart($siteId, $bodyPart, $themeBase);
+            }
+            if ($themeBodyTpl !== null) {
+                $themeBody = self::renderElementTemplate($site, $themeBodyTpl, [
+                    'ctx' => $ctx,
+                    'entry' => $entry,
+                    'term' => null,
+                    'language' => $language,
+                ], $theme, $bodyPart);
+                $bodyFull = trim($themeBody) !== '';
+                if (!empty($themeBodyTpl['settings']['noindex'])) {
+                    $seo['indexable'] = false;
+                }
+            }
+            if (trim($themeBody) === '') {
+                $bodySource = trim((string) ($theme['body'] ?? ''));
+                $isHome = ($path === '' || $path === '/');
+                if ($bodySource !== '' && ($isHome || $template !== null)) {
+                    $viewerLocale = (string) ($ctx['language'] ?? '');
+                    $themeBody = TemplateTags::renderBody(
+                        $bodySource,
+                        $site,
+                        $ctx,
+                        $entry,
+                        null,
+                        $theme['tokens'] ?? [],
+                        $viewerLocale
+                    );
+                }
             }
         }
 
@@ -437,6 +505,8 @@ final class PublicSite
             'theme_css' => $themeCss,
             'theme_body' => $themeBody,
             'body_full' => $bodyFull,
+            'header_html' => $headerHtml,
+            'footer_html' => $footerHtml,
             'langs' => $langs,
             'lang' => $lang,
             'path' => $path,
@@ -518,15 +588,48 @@ final class PublicSite
         $siteId = (string) $site['id'];
         $term = Taxonomy::bySlug($siteId, $tax, $slug);
         if ($term === null || (string) $term['status'] !== 'active') {
-            return [
-                'status' => 404,
-                'html' => '<!doctype html><meta charset="utf-8"><title>404</title>'
-                    . '<h1>404</h1><p>这个分类不存在或还没公开。</p>',
-            ];
+            return self::notFoundResponse($site, null, '这个分类不存在或还没公开。', null, false, true);
+        }
+
+        // 主题归档模板（element_templates kind=theme type=archive）：命中即替换归档主体；未命中回落旧逻辑
+        $archCtx = self::context([], false);
+        $archLanguage = self::themeLanguage(null, $archCtx);
+        $theme = Templates::active($siteId);
+        $archTpl = self::resolveThemePart($siteId, 'archive', [
+            'siteId' => $siteId,
+            'page_type' => 'archive',
+            'collection_slug' => '',
+            'entry_slug' => '',
+            'language' => $archLanguage,
+            'ctx' => $archCtx,
+        ]);
+        if ($archTpl !== null) {
+            $inner = self::renderElementTemplate($site, $archTpl, [
+                'ctx' => $archCtx,
+                'entry' => null,
+                'term' => $term,
+                'language' => $archLanguage,
+            ], $theme, 'archive');
+            if (trim($inner) !== '') {
+                $archThemeCss = Templates::css($theme['tokens'] ?? [], (string) ($theme['css'] ?? ''));
+                $archTokensCss = DesignTokens::css(DesignTokens::resolve($siteId, $archTpl['settings'] ?? [], $theme['tokens'] ?? []));
+                $siteName = Str::h((string) ($site['name'] ?? ''));
+                $termName = Str::h((string) $term['name']);
+                $desc = (string) ($term['description'] ?? '');
+                $html = '<!doctype html><html lang="' . Str::h($archLanguage !== '' ? $archLanguage : 'zh') . '"><head><meta charset="utf-8">'
+                    . '<meta name="viewport" content="width=device-width,initial-scale=1">'
+                    . '<title>' . $termName . ($siteName !== '' ? ' · ' . $siteName : '') . '</title>'
+                    . '<meta name="description" content="' . Str::h($desc !== '' ? $desc : $termName) . '">'
+                    . '<link rel="canonical" href="/t/' . rawurlencode(Taxonomy::taxonomy($tax)) . '/' . rawurlencode((string) $term['slug']) . '">'
+                    . ($archThemeCss !== '' ? '<style id="theme-css">' . $archThemeCss . '</style>' : '')
+                    . ($archTokensCss !== '' ? '<style>' . $archTokensCss . '</style>' : '')
+                    . '<link rel="stylesheet" href="' . Str::asset('/assets/app.css') . '">'
+                    . '</head><body>' . $inner . '</body></html>';
+                return ['status' => 200, 'html' => $html];
+            }
         }
 
         // 归档页也吃自定义模板：模板源有 body 就整块用它，term 上下文让 [[field:title]] 落在分类名上
-        $theme = Templates::active($siteId);
         $bodySource = trim((string) ($theme['body'] ?? ''));
         if ($bodySource !== '') {
             $archCtx = self::context([], false);
@@ -588,5 +691,122 @@ final class PublicSite
             . '<ul style="list-style:none;padding:0">' . $items . '</ul>'
             . '<p style="margin-top:32px"><a href="/">回首页</a></p></body></html>';
         return ['status' => 200, 'html' => Shortcodes::render($html, $site)];
+    }
+
+    /* ---------------- Element 主题模板（header/footer/single/archive/page/404） ---------------- */
+
+    private static function themeLanguage(?string $lang, array $ctx): string
+    {
+        $language = $lang !== null ? trim($lang) : '';
+        if ($language === '') {
+            $language = (string) ($ctx['language'] ?? '');
+        }
+        return strtolower(trim($language));
+    }
+
+    private static function resolveThemePart(string $siteId, string $part, array $context): ?array
+    {
+        try {
+            return ElementTemplates::resolveTheme($siteId, $part, $context);
+        } catch (Throwable $e) {
+            return null;
+        }
+    }
+
+    /**
+     * 用统一渲染器渲染主题模板文档（模板文档不包 .pd-doc，作为页面部件/主体输出）。
+     */
+    private static function renderElementTemplate(
+        array $site,
+        array $tpl,
+        array $context,
+        array $theme,
+        string $part = 'page'
+    ): string {
+        try {
+            $siteId = (string) ($site['id'] ?? '');
+            $themeTokens = is_array($theme['tokens'] ?? null) ? $theme['tokens'] : [];
+            $settings = is_array($tpl['settings'] ?? null) ? $tpl['settings'] : [];
+            $renderCtx = [
+                'site' => $site,
+                'siteId' => $siteId,
+                'ctx' => is_array($context['ctx'] ?? null) ? $context['ctx'] : [],
+                'entry' => is_array($context['entry'] ?? null) ? $context['entry'] : null,
+                'loopItem' => null,
+                'term' => is_array($context['term'] ?? null) ? $context['term'] : null,
+                'locale' => (string) ($context['language'] ?? ''),
+                'tokens' => $themeTokens,
+                'docSettings' => $settings,
+            ];
+            $opts = ['mode' => 'template'];
+            if (!empty($settings['tokens'])) {
+                $opts['include_tokens_css'] = true;
+            }
+            return ElementRenderer::render(is_array($tpl['doc'] ?? null) ? $tpl['doc'] : [], $renderCtx, $opts);
+        } catch (Throwable $e) {
+            Log::error('theme_template_render_failed', ['msg' => $e->getMessage()]);
+            return '';
+        }
+    }
+
+    /**
+     * 统一 404 响应：命中已发布的 404 主题模板时输出模板文档（status=404），
+     * 未命中/模板不可用时回退旧内置 404 HTML。
+     */
+    private static function notFoundResponse(
+        array $site,
+        ?string $lang = null,
+        string $message = '这个页面不存在或还没发布。',
+        ?array $ctx = null,
+        bool $withHomeLink = true,
+        bool $useTheme = true
+    ): array {
+        $siteId = (string) ($site['id'] ?? '');
+        $fallback = '<!doctype html><meta charset="utf-8"><title>404</title><h1>404</h1><p>'
+            . Str::h($message) . '</p>'
+            . ($withHomeLink ? '<p><a href="/">回首页</a></p>' : '');
+        if (!$useTheme || $siteId === '') {
+            return ['status' => 404, 'html' => $fallback];
+        }
+        try {
+            if ($ctx === null) {
+                $settings = Settings::all($siteId);
+                $ctx = self::context($settings, false);
+            }
+            $language = self::themeLanguage($lang, $ctx);
+            $theme = Templates::active($siteId);
+            $tpl = self::resolveThemePart($siteId, '404', [
+                'siteId' => $siteId,
+                'page_type' => '404',
+                'collection_slug' => '',
+                'entry_slug' => '',
+                'language' => $language,
+                'ctx' => $ctx,
+            ]);
+            if ($tpl === null) {
+                return ['status' => 404, 'html' => $fallback];
+            }
+            $inner = self::renderElementTemplate($site, $tpl, [
+                'ctx' => $ctx,
+                'entry' => null,
+                'term' => null,
+                'language' => $language,
+            ], $theme, '404');
+            if (trim($inner) === '') {
+                return ['status' => 404, 'html' => $fallback];
+            }
+            $themeCss = Templates::css($theme['tokens'] ?? [], (string) ($theme['css'] ?? ''));
+            $tokensCss = DesignTokens::css(DesignTokens::resolve($siteId, $tpl['settings'] ?? [], $theme['tokens'] ?? []));
+            $html = '<!doctype html><html lang="' . Str::h($language !== '' ? $language : 'zh') . '"><head><meta charset="utf-8">'
+                . '<meta name="viewport" content="width=device-width,initial-scale=1">'
+                . '<title>404</title>'
+                . ($themeCss !== '' ? '<style id="theme-css">' . $themeCss . '</style>' : '')
+                . ($tokensCss !== '' ? '<style>' . $tokensCss . '</style>' : '')
+                . '<link rel="stylesheet" href="' . Str::asset('/assets/app.css') . '">'
+                . '</head><body>' . $inner . '</body></html>';
+            return ['status' => 404, 'html' => $html];
+        } catch (Throwable $e) {
+            return ['status' => 404, 'html' => $fallback];
+        }
     }
 }

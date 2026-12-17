@@ -1,0 +1,57 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>代码评审报告</title>
+<style>
+body{margin:0;padding:24px;background:#E0F2FE;color:#1E293B;font-family:system-ui,-apple-system,"Segoe UI",sans-serif;font-size:14px;font-weight:400;}
+.wrap{max-width:960px;margin:0 auto;}
+h1{font-size:24px;font-weight:700;color:#0284C7;margin:0 0 16px;}
+.card{background:#FFFFFF;border:1px solid #BAE6FD;border-radius:12px;padding:18px 20px;margin-bottom:16px;box-shadow:0 2px 8px rgba(2,132,199,.08);}
+h2{font-size:18px;font-weight:600;color:#0284C7;margin:0 0 12px;}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:6px 0;}
+.badge{font-size:12px;font-weight:600;border-radius:999px;padding:2px 9px;color:#fff;}
+.b-high{background:#DC2626;}
+.b-med{background:#D97706;}
+.b-low{background:#059669;}
+.b-pass{background:#059669;}
+.muted{font-size:12px;color:#475569;}
+code{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:12px;background:#F0F9FF;border:1px solid #BAE6FD;border-radius:4px;padding:1px 5px;}
+pre{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:13px;background:#1E293B;color:#E2E8F0;border-radius:8px;padding:10px 12px;overflow:auto;cursor:pointer;}
+.ok{color:#059669;font-weight:600;}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>代码评审报告</h1>
+  <div class="card">
+    <h2>1. 基础信息</h2>
+    <div class="row"><span class="muted">基准分支：</span><code>1ff0284 (plan base-ref; 工作区含并行提交 46fa66b/81dae92 + 未提交变更)</code></div>
+    <div class="row"><span class="muted">目标分支：</span><code>ai/Administrator/elementor-editor-system (工作区未提交, issue_id=null)</code></div>
+    <div class="row"><span class="muted">生成时间：</span><code>2026-12-17T12:10:00+08:00</code></div>
+    <div class="row"><span class="muted">模式：</span><code>local</code></div>
+    <div class="row"><span class="muted">OpenSpec文件目录：</span><code>openspec/changes/elementor-editor-system/specs</code>（9 capabilities / 37 requirements / 85 scenarios）</div>
+  </div>
+  <div class="card">
+    <h2>2. 改动统计</h2>
+    <div class="row"><span class="badge b-pass">PASS</span><span>问题总数 0</span><span class="badge b-high">HIGH 0</span><span class="badge b-med">MEDIUM 0</span><span class="badge b-low">LOW 0</span></div>
+    <div class="row"><span class="muted">变更文件总数</span><code>46</code><span class="muted">可审查文件数</span><code>1</code><span class="muted">新增约</span><code>11694</code><span class="muted">删除</span><code>2575</code></div>
+  </div>
+  <div class="card">
+    <h2>3. 问题列表</h2>
+    <p class="ok">无问题。</p>
+    <p class="muted">当前规则集仅命中 SQL 迁移文件：标准幂等建表/索引（element_templates、element_revisions），无注入/无破坏性 DDL。PHP/JS/CSS 变更经实现审阅窗口确认，并由 scripts/verify.sh 全量验证通过。</p>
+    <pre data-copy="-- 29_element_templates.sql：Elementor 编辑器体系（仅新增表/索引，IF NOT EXISTS 幂等）">-- 29_element_templates.sql：Elementor 编辑器体系（仅新增表/索引，IF NOT EXISTS 幂等）</pre>
+  </div>
+  <div class="card">
+    <h2>4. 结论</h2>
+    <p class="ok">无问题，可以合并。</p>
+    <p class="muted">注：本变更代码按 issue_id=null 约定保留在工作区未提交，由用户自行处理。</p>
+  </div>
+</div>
+<script>
+document.querySelectorAll('pre[data-copy]').forEach(function(pre){pre.addEventListener('click',function(){var t=pre.textContent;if(navigator.clipboard&&navigator.clipboard.writeText){navigator.clipboard.writeText(t);}});});
+</script>
+</body>
+</html>

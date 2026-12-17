@@ -698,6 +698,7 @@ final class Admin
         }
         header('Content-Type: application/json; charset=utf-8');
         echo json_encode(['ref' => $ref, 'variants' => $out], JSON_UNESCAPED_UNICODE);
+        exit;
     }
 
     public static function collectionCreate(array $args): void
@@ -1710,7 +1711,7 @@ final class Admin
     public static function templateNew(array $args): void
     {
         $c = self::ctx((string) $args['site'], 'templates');
-        Res::html(Views::admin('template_edit', [
+        Res::html(Views::admin('site_theme_edit', [
             'site' => $c['site'],
             'tpl' => [
                 'id' => '',
@@ -1719,9 +1720,9 @@ final class Admin
                 'tokens' => Templates::defaults(),
                 'css' => '',
             ],
-            'slots' => Templates::SLOTS,
+            'slots' => \Templates::SLOTS,
             'isNew' => true,
-        ], $c, '新建模板'));
+        ], $c, '新建站点外观模板'));
     }
 
     public static function templateEdit(array $args): void
@@ -1733,15 +1734,15 @@ final class Admin
             self::go((string) $c['site']['slug'], '/templates', '', '模板不存在');
             return;
         }
-        Res::html(Views::admin('template_edit', [
+        Res::html(Views::admin('site_theme_edit', [
             'site' => $c['site'],
             'tpl' => $tpl,
-            'slots' => Templates::SLOTS,
+            'slots' => \Templates::SLOTS,
             'isNew' => false,
             'aiEnabled' => Ai::enabled($sid),
             'aiReady' => Ai::ready($sid, 'styler'),
             'aiSkinRuns' => AiRuns::pendingByTarget($sid, 'tpl:' . (string) $tpl['id']),
-        ], $c, '编辑模板'));
+        ], $c, '编辑站点外观模板'));
     }
 
     /** 表单 tokens[xxx] → 数组；空值回落原值 */
@@ -2720,56 +2721,88 @@ final class Admin
         }
         $collection = Collections::get($sid, (string) $entry['collection_id']);
         $blocks = Blocks::documentOf($entry);
-
-        $options = [];
-        foreach ($blocks as $i => $b) {
-            $def = Blocks::def((string) ($b['type'] ?? ''));
-            $label = '第 ' . ($i + 1) . ' 块 · ' . ($def['label'] ?? (string) ($b['type'] ?? ''));
-            $sum = Blocks::summary($b);
-            if ($sum !== '') {
-                $label .= ' · ' . $sum;
-            }
-            $options[] = ['id' => (string) ($b['id'] ?? ''), 'label' => $label];
+        $doc = ElementDocument::fromEntryBlocks($blocks);
+        $base = '/admin/s/' . rawurlencode((string) $c['site']['slug']);
+        $publicUrl = '/post/' . rawurlencode((string) $entry['slug']);
+        $pat = (string) ($collection['url_pattern'] ?? '');
+        if ($pat !== '' && str_contains($pat, '{slug}')) {
+            $publicUrl = str_replace('{slug}', rawurlencode((string) $entry['slug']), $pat);
+        } elseif ((string) ($collection['slug'] ?? '') === 'pages') {
+            $publicUrl = '/p/' . rawurlencode((string) $entry['slug']);
         }
-
-        $variants = [];
-        foreach (Variants::listOf($sid) as $v) {
-            if ((string) ($v['target'] ?? '') === 'block' && (string) ($v['entry_id'] ?? '') === (string) $entry['id']) {
-                $variants[] = $v;
-            }
-        }
-
-        // 条件字段：访客维度拿运行时上下文，内容维度拿组件里可能出现的字段名
-        $sampleFields = [];
-        foreach (array_keys(Context::collect()) as $k) {
-            $sampleFields[(string) $k] = true;
-        }
-        foreach (['country', 'device', 'path', 'referer', 'lang', 'utm_source', 'utm_campaign', 'is_mobile', 'hour'] as $k) {
-            $sampleFields[$k] = true;
-        }
-        unset($sampleFields['is_bot'], $sampleFields['bot_score'], $sampleFields['risk_score']);
-
-        Res::html(Views::admin('entry_blocks', [
+        $entryTitle = (string) ($entry['data']['title'] ?? $entry['slug']);
+        Res::html(Views::admin('elementor_editor', [
+            'mode' => 'entry_blocks',
+            'entity' => $entry,
+            'doc' => $doc,
+            'settings' => [],
+            'tokens' => DesignTokens::resolve($sid, []),
+            'rev' => (int) $entry['rev'],
+            'saveUrl' => $base . '/entries/' . rawurlencode((string) $entry['id']) . '/blocks',
+            'renderUrl' => $base . '/elementor/render',
+            'configUrl' => $base . '/elementor/config',
+            'previewUrl' => $publicUrl,
+            'revisionsUrl' => $base . '/elementor/revisions',
+            'backUrl' => $base . '/entries',
+            'title' => '编辑内容 · ' . $entryTitle,
+            'csrf' => Auth::csrf(),
+            'canPublish' => true,
+            'previewUrls' => ['desktop' => $publicUrl, 'tablet' => $publicUrl, 'mobile' => $publicUrl, 'entry' => $publicUrl],
+            'context' => ['entry_id' => (string) $entry['id']],
             'site' => $c['site'],
-            'entry' => $entry,
-            'collection' => $collection ?? ['slug' => '', 'name' => ''],
-            'blocks' => $blocks,
-            'groups' => Blocks::grouped(),
-            'blockOptions' => array_values(array_filter($options, static fn($o): bool => $o['id'] !== '')),
-            'variants' => $variants,
-            'opLabels' => self::opLabels(),
-            'sampleFields' => $sampleFields,
-            'aiEnabled' => Ai::enabled($sid),
-            'aiReady' => Ai::ready($sid, 'writer'),
-            'aiPending' => AiRuns::pending($sid, (string) $entry['id']),
-            'aiMaterials' => Ai::materials($sid),
-            'aiRunsCount' => AiRuns::countByStatus($sid),
-        ], $c, '页面编辑'));
+            'templateMeta' => null,
+        ], $c, '编辑内容'));
     }
 
     /** 保存整页块结构（按表单顺序） */
     public static function entryBlocksSave(array $args): void
     {
+        if (self::expectsJson()) {
+            try {
+                $c = self::elementorCtx((string) $args['site']);
+                Auth::assertCsrf();
+            } catch (HttpError $e) {
+                self::jsonHttpError($e);
+            }
+            $sid = (string) $c['site']['id'];
+            $entryId = (string) $args['id'];
+            try {
+                $entry = Entries::get($sid, $entryId);
+            } catch (HttpError $e) {
+                self::jsonHttpError($e);
+            }
+            $in = Req::body();
+            $revRaw = $in['_rev'] ?? ($in['rev'] ?? null);
+            if (!is_numeric($revRaw)) {
+                self::jsonError('缺少 rev', 422, 'REV_REQUIRED');
+            }
+            $rev = (int) $revRaw;
+            if ($rev !== (int) $entry['rev']) {
+                self::jsonError('版本冲突，请刷新后重试', 409, 'REV_CONFLICT', ['rev' => (int) $entry['rev']]);
+            }
+            if (!array_key_exists('doc', $in) && !array_key_exists('blocks_json', $in) && !array_key_exists('blocks', $in)) {
+                self::jsonError('缺少 doc 或 blocks', 422, 'DOC_REQUIRED');
+            }
+            try {
+                [$blocks, $snapshot] = self::entryBlocksFromPayload($in, true);
+            } catch (HttpError $e) {
+                self::jsonHttpError($e);
+            }
+            $newRev = Blocks::saveDocument($sid, $entry, $blocks);
+            if ($newRev === false) {
+                $fresh = Entries::get($sid, $entryId);
+                self::jsonError('版本冲突，请刷新后重试', 409, 'REV_CONFLICT', ['rev' => (int) $fresh['rev']]);
+            }
+            ElementRevisions::record($sid, 'entry_blocks', $entryId, (int) $newRev, $snapshot, [], 'update');
+            $fresh = Entries::get($sid, $entryId);
+            self::jsonOk([
+                'rev' => (int) $newRev,
+                'updated_at' => (string) ($fresh['updated_at'] ?? ''),
+                'blocks' => count($blocks),
+            ]);
+            return;
+        }
+
         $c = self::ctx((string) $args['site'], 'entries');
         Auth::assertCsrf();
         $sid = (string) $c['site']['id'];
@@ -2780,9 +2813,12 @@ final class Admin
             return;
         }
         $back = '/entries/' . rawurlencode((string) $entry['id']) . '/blocks';
-        $raw = is_array($in['blocks'] ?? null) ? (array) $in['blocks'] : [];
+        if (isset($in['_rev']) && is_numeric($in['_rev']) && (int) $in['_rev'] !== (int) $entry['rev']) {
+            self::go((string) $c['site']['slug'], $back, '', '这条内容刚被别人改过，刷新页面再保存');
+            return;
+        }
         try {
-            $blocks = Blocks::normalizeDocument($raw);
+            [$blocks, $snapshot] = self::entryBlocksFromPayload($in, false);
         } catch (HttpError $e) {
             self::go((string) $c['site']['slug'], $back, '', $e->getMessage());
             return;
@@ -2792,6 +2828,7 @@ final class Admin
             self::go((string) $c['site']['slug'], $back, '', '这条内容刚被别人改过，刷新页面再保存');
             return;
         }
+        ElementRevisions::record($sid, 'entry_blocks', (string) $entry['id'], (int) $rev, $snapshot, [], 'update');
         self::go((string) $c['site']['slug'], $back, '页面已保存，共 ' . count($blocks) . ' 块');
     }
 
@@ -3042,7 +3079,7 @@ final class Admin
     {
         $c = self::ctx((string) $args['site'], 'settings');
         $d = PageDesign::getOrCreateHome((string) $c['site']['id']);
-        self::go((string) $c['site']['slug'], '/page-designs/' . $d['id'] . '/edit');
+        self::pageDesignEdit(['site' => (string) $args['site'], 'id' => (string) $d['id']]);
     }
 
     public static function pageDesignStatus(array $args): void
@@ -3070,16 +3107,81 @@ final class Admin
             self::go((string) $c['site']['slug'], '/page-designs', '设计不存在', 'error');
             return;
         }
-        Res::html(Views::admin('page_design_edit', [
-            'design' => $d,
-            'doc' => json_decode((string) $d['blocks_json'], true) ?: ['sections' => []],
-            'settings' => json_decode((string) $d['settings_json'], true) ?: [],
-            'tokens' => \Templates::SLOTS,
-        ], $c, '编辑整页设计'));
+        $doc = json_decode((string) $d['blocks_json'], true);
+        if (!is_array($doc) || $doc === []) {
+            $doc = ['version' => 2, 'sections' => []];
+        }
+        $settings = json_decode((string) $d['settings_json'], true);
+        $isHome = (string) ($d['slug'] ?? '') === PageDesign::HOME_SLUG;
+        $base = '/admin/s/' . rawurlencode((string) $c['site']['slug']);
+        $designName = html_entity_decode((string) ($d['name'] ?? ''), ENT_QUOTES, 'UTF-8');
+        Res::html(Views::admin('elementor_editor', [
+            'mode' => 'page_design',
+            'entity' => $d,
+            'doc' => $doc,
+            'settings' => is_array($settings) ? $settings : [],
+            'tokens' => DesignTokens::resolve($sid, is_array($settings) ? $settings : []),
+            'rev' => (int) $d['_rev'],
+            'saveUrl' => $base . '/page-designs/' . rawurlencode((string) $d['id']),
+            'renderUrl' => $base . '/elementor/render',
+            'configUrl' => $base . '/elementor/config',
+            'previewUrl' => $isHome ? '/' : '/design/' . rawurlencode((string) $d['slug']),
+            'revisionsUrl' => $base . '/elementor/revisions',
+            'backUrl' => $base . '/page-designs',
+            'title' => ($isHome ? '首页设计' : '整页设计') . ($designName !== '' ? ' · ' . $designName : ''),
+            'csrf' => Auth::csrf(),
+            'canPublish' => true,
+            'previewUrls' => [],
+            'context' => [],
+            'site' => $c['site'],
+            'templateMeta' => null,
+        ], $c, $isHome ? '首页设计' : '编辑整页设计'));
     }
 
     public static function pageDesignSave(array $args): void
     {
+        if (self::expectsJson()) {
+            try {
+                $c = self::elementorCtx((string) $args['site']);
+                Auth::assertCsrf();
+            } catch (HttpError $e) {
+                self::jsonHttpError($e);
+            }
+            $sid = (string) $c['site']['id'];
+            $d = PageDesign::get((string) $args['id']);
+            if (!$d || (string) $d['site_id'] !== $sid) {
+                self::jsonError('设计不存在', 404, 'NOT_FOUND');
+            }
+            $in = Req::body();
+            $revRaw = $in['_rev'] ?? ($in['rev'] ?? null);
+            if (!is_numeric($revRaw)) {
+                self::jsonError('缺少 _rev', 422, 'REV_REQUIRED');
+            }
+            $rev = (int) $revRaw;
+            if ($rev !== (int) $d['_rev']) {
+                self::jsonError('版本冲突，请刷新后重试', 409, 'REV_CONFLICT', ['rev' => (int) $d['_rev']]);
+            }
+            try {
+                $data = self::pageDesignPayload($in);
+                $updated = PageDesign::update((string) $args['id'], $data, $rev);
+            } catch (HttpError $e) {
+                $extra = [];
+                if ($e->status === 409) {
+                    $fresh = PageDesign::get((string) $args['id']);
+                    $extra['rev'] = (int) ($fresh['_rev'] ?? $rev);
+                }
+                self::jsonError($e->getMessage(), $e->status, $e->errorCode ?: 'BAD_REQUEST', $extra);
+            } catch (Throwable $e) {
+                Log::error('page_design_save_failed', ['msg' => $e->getMessage()]);
+                self::jsonError('保存失败，请稍后重试', 500, 'INTERNAL');
+            }
+            self::jsonOk([
+                'rev' => (int) $updated['_rev'],
+                'updated_at' => (string) ($updated['updated_at'] ?? ''),
+            ]);
+            return;
+        }
+
         $c = self::ctx((string) $args['site'], 'settings');
         Auth::assertCsrf();
         $sid = (string) $c['site']['id'];
@@ -3088,21 +3190,11 @@ final class Admin
             self::go((string) $c['site']['slug'], '/page-designs', '设计不存在', 'error');
             return;
         }
-        $data = [];
-        if (isset($_POST['name'])) {
-            $data['name'] = Str::h((string) $_POST['name']);
-        }
-        if (isset($_POST['blocks_json'])) {
-            $data['blocks_json'] = json_decode((string) $_POST['blocks_json'], true);
-        }
-        if (isset($_POST['settings_json'])) {
-            $data['settings_json'] = json_decode((string) $_POST['settings_json'], true);
-        }
-        if (isset($_POST['status']) && in_array($_POST['status'], ['draft', 'published', 'trashed'], true)) {
-            $data['status'] = $_POST['status'];
-        }
+        $in = Req::body();
+        $rev = isset($in['_rev']) && is_numeric($in['_rev']) ? (int) $in['_rev'] : (int) $d['_rev'];
         try {
-            PageDesign::update((string) $args['id'], $data, (int) $d['_rev']);
+            $data = self::pageDesignPayload($in);
+            PageDesign::update((string) $args['id'], $data, $rev);
             self::go((string) $c['site']['slug'], '/page-designs', '已保存');
         } catch (HttpError $e) {
             self::go((string) $c['site']['slug'], '/page-designs/' . $args['id'] . '/edit', $e->getMessage(), 'error');
@@ -3274,5 +3366,937 @@ final class Admin
         $c = self::ctx((string) $args['site'], 'notifications');
         Contact::delete((string) $c['site']['id'], (string) $args['id']);
         self::go((string) $c['site']['slug'], '/notifications', '留言已删除');
+    }
+
+    /* ============================================================
+     * Elementor 统一编辑器 JSON 端点与保存契约
+     * ============================================================ */
+
+    private static function expectsJson(): bool
+    {
+        if ((string) (Req::header('x-elementor') ?? '') === '1') {
+            return true;
+        }
+        $accept = (string) (Req::header('accept') ?? '');
+        if (stripos($accept, 'application/json') !== false) {
+            return true;
+        }
+        $ctype = (string) (Req::header('content-type') ?? '');
+        return stripos($ctype, 'application/json') !== false;
+    }
+
+    private static function jsonOk(array $data): never
+    {
+        Res::json(array_merge(['ok' => true], $data));
+    }
+
+    private static function jsonError(string $message, int $status = 400, string $code = 'BAD_REQUEST', array $extra = []): never
+    {
+        Res::json(array_merge(['ok' => false, 'error' => $message, 'code' => $code], $extra), $status);
+    }
+
+    private static function jsonHttpError(HttpError $e): never
+    {
+        self::jsonError($e->getMessage(), $e->status, $e->errorCode ?: 'BAD_REQUEST');
+    }
+
+    /**
+     * JSON 端点的鉴权 + 站点归属/权限上下文；未登录 401、无权 403，均返回 JSON。
+     */
+    private static function elementorCtx(string $siteSlug): array
+    {
+        $user = Auth::user();
+        if ($user === null) {
+            self::jsonError('未登录', 401, 'UNAUTHENTICATED');
+        }
+        try {
+            $site = SiteContext::resolve($siteSlug, (string) $user['id']);
+        } catch (HttpError $e) {
+            if ($e->status === 404) {
+                self::jsonError('站点不存在或无权访问', 403, 'FORBIDDEN');
+            }
+            self::jsonHttpError($e);
+        }
+        try {
+            Access::guardSite((string) $site['id'], $user);
+        } catch (AccessException $e) {
+            self::jsonError($e->getMessage(), 403, 'ACCESS_DENIED');
+        }
+        return ['user' => $user, 'site' => $site];
+    }
+
+    /** pageDesignSave 的 JSON/表单通用载荷解析 */
+    private static function pageDesignPayload(array $in): array
+    {
+        $data = [];
+        if (array_key_exists('name', $in)) {
+            $data['name'] = (string) $in['name'];
+        }
+        $doc = null;
+        if (array_key_exists('doc', $in)) {
+            $doc = $in['doc'];
+        } elseif (array_key_exists('blocks_json', $in)) {
+            $doc = $in['blocks_json'];
+        }
+        if ($doc !== null) {
+            if (is_string($doc)) {
+                $decoded = json_decode($doc, true);
+                if (!is_array($decoded)) {
+                    throw new HttpError('文档 JSON 不合法', 422, 'INVALID_DOC');
+                }
+                $doc = $decoded;
+            }
+            if (!is_array($doc)) {
+                throw new HttpError('文档必须是对象', 422, 'INVALID_DOC');
+            }
+            $data['blocks_json'] = $doc;
+        }
+        $settings = null;
+        if (array_key_exists('settings', $in)) {
+            $settings = $in['settings'];
+        } elseif (array_key_exists('settings_json', $in)) {
+            $settings = $in['settings_json'];
+        }
+        if ($settings !== null) {
+            if (is_string($settings)) {
+                $decoded = json_decode($settings, true);
+                if (!is_array($decoded)) {
+                    throw new HttpError('settings JSON 不合法', 422, 'INVALID_SETTINGS');
+                }
+                $settings = $decoded;
+            }
+            if (!is_array($settings)) {
+                throw new HttpError('settings 必须是对象', 422, 'INVALID_SETTINGS');
+            }
+            $data['settings_json'] = $settings;
+        }
+        if (isset($in['status']) && is_string($in['status']) && in_array($in['status'], ['draft', 'published', 'trashed'], true)) {
+            $data['status'] = $in['status'];
+        }
+        return $data;
+    }
+
+    /**
+     * entryBlocksSave 的 JSON/表单通用载荷解析。
+     * 返回 [扁平 blocks 数组, 规范化文档快照]。
+     * @return array{0:array<int,array>,1:array}
+     */
+    private static function entryBlocksFromPayload(array $in, bool $strict): array
+    {
+        $raw = null;
+        $fromDocKey = false;
+        if (array_key_exists('doc', $in)) {
+            $raw = $in['doc'];
+            $fromDocKey = true;
+        } elseif (array_key_exists('blocks_json', $in)) {
+            $raw = $in['blocks_json'];
+            $fromDocKey = true;
+        } elseif (array_key_exists('blocks', $in)) {
+            $raw = $in['blocks'];
+        }
+        if (is_string($raw)) {
+            $decoded = json_decode($raw, true);
+            if (!is_array($decoded)) {
+                throw new HttpError('文档 JSON 不合法', 422, 'INVALID_DOC');
+            }
+            $raw = $decoded;
+        }
+        if ($raw === null) {
+            if ($strict) {
+                throw new HttpError('缺少 doc 或 blocks', 422, 'DOC_REQUIRED');
+            }
+            $raw = [];
+        }
+        if (!is_array($raw)) {
+            throw new HttpError('文档必须是对象或数组', 422, 'INVALID_DOC');
+        }
+        if ($fromDocKey && !array_is_list($raw) && (isset($raw['sections']) || isset($raw['version']))) {
+            $normalized = ElementDocument::normalizeDoc($raw, true);
+            $blocks = ElementDocument::toEntryBlocks($normalized);
+            return [$blocks, $normalized];
+        }
+        if (array_is_list($raw)) {
+            $normalized = ElementDocument::fromEntryBlocks($raw);
+            $blocks = is_array($normalized['sections'][0]['columns'][0]['blocks'] ?? null)
+                ? $normalized['sections'][0]['columns'][0]['blocks']
+                : [];
+            return [$blocks, $normalized];
+        }
+        $normalized = ElementDocument::normalizeDoc($raw, true);
+        $blocks = ElementDocument::toEntryBlocks($normalized);
+        return [$blocks, $normalized];
+    }
+
+    private static function assertRevisionTargetInSite(string $sid, string $type, string $tid): void
+    {
+        if (!in_array($type, ElementRevisions::TARGETS, true) || $tid === '') {
+            throw new HttpError('非法的修订目标', 422, 'INVALID_TARGET');
+        }
+        $exists = match ($type) {
+            'template' => Db::one('SELECT id FROM element_templates WHERE id = ? AND site_id = ?', [$tid, $sid]) !== null,
+            'page_design' => Db::one('SELECT id FROM page_designs WHERE id = ? AND site_id = ?', [$tid, $sid]) !== null,
+            'entry_blocks' => Db::one('SELECT id FROM entries WHERE id = ? AND site_id = ? AND deleted_at IS NULL', [$tid, $sid]) !== null,
+            default => false,
+        };
+        if (!$exists) {
+            throw new HttpError('目标不存在或不属于当前站点', 404, 'NOT_FOUND');
+        }
+    }
+
+    public static function elementorConfig(array $args): void
+    {
+        try {
+            $c = self::elementorCtx((string) $args['site']);
+            $sid = (string) $c['site']['id'];
+
+            $widgets = [];
+            foreach (Blocks::defs() as $type => $def) {
+                $widgets[(string) $type] = [
+                    'type' => (string) $type,
+                    'label' => (string) $def['label'],
+                    'group' => (string) $def['group'],
+                    'icon' => (string) $def['icon'],
+                    'desc' => (string) $def['desc'],
+                    'fields' => $def['fields'],
+                    'supports' => ['responsive' => true, 'bindings' => true, 'style' => true],
+                ];
+            }
+            $templates = [];
+            foreach (ElementTemplates::listOf($sid, ['kind' => 'library']) as $tpl) {
+                $templates[] = [
+                    'id' => (string) $tpl['id'],
+                    'kind' => (string) $tpl['kind'],
+                    'type' => (string) $tpl['type'],
+                    'name' => (string) $tpl['name'],
+                    'status' => (string) $tpl['status'],
+                    'priority' => (int) $tpl['priority'],
+                    'doc' => is_array($tpl['doc'] ?? null) ? $tpl['doc'] : [],
+                ];
+            }
+            self::jsonOk([
+                'site' => ['id' => $sid, 'slug' => (string) $c['site']['slug'], 'name' => (string) $c['site']['name']],
+                'widgets' => $widgets,
+                'groups' => Blocks::grouped(),
+                'structures' => [
+                    'section' => ['label' => '区块', 'settings' => ['bg', 'padding', 'max_width', 'gap']],
+                    'column' => ['label' => '列', 'width' => ['min' => 1, 'max' => ElementDocument::MAX_COLS]],
+                    'container' => ['label' => '容器', 'fields' => ['direction', 'gap', 'align', 'justify', 'wrap', 'max_width']],
+                    'template_ref' => ['label' => '模板引用', 'fields' => ['template_id']],
+                    'loop' => ['label' => '循环容器', 'fields' => ['collection', 'limit', 'offset', 'order']],
+                ],
+                'styleSlots' => [
+                    'bg' => ['label' => '背景色', 'type' => 'color'],
+                    'color' => ['label' => '文字色', 'type' => 'color'],
+                    'font_size' => ['label' => '字号', 'type' => 'range', 'min' => 12, 'max' => 72, 'unit' => 'px'],
+                    'font_family' => ['label' => '字体', 'type' => 'choice', 'options' => ['sans' => '无衬线', 'serif' => '衬线', 'mono' => '等宽']],
+                    'line_height' => ['label' => '行高', 'type' => 'range', 'min' => 10, 'max' => 25, 'step' => 1, 'hint' => '值/10 生效'],
+                    'padding' => ['label' => '内边距', 'type' => 'range', 'min' => 0, 'max' => 120, 'unit' => 'px'],
+                    'margin' => ['label' => '外边距', 'type' => 'range', 'min' => 0, 'max' => 120, 'unit' => 'px'],
+                    'radius' => ['label' => '圆角', 'type' => 'range', 'min' => 0, 'max' => 48, 'unit' => 'px'],
+                    'max_width' => ['label' => '最大宽度', 'type' => 'range', 'min' => 320, 'max' => 1400, 'unit' => 'px'],
+                    'align' => ['label' => '对齐', 'type' => 'choice', 'options' => ['left' => '左', 'center' => '中', 'right' => '右']],
+                ],
+                'tokens' => DesignTokens::slots(),
+                'modes' => ['entry_blocks', 'page_design', 'template_library', 'theme_template', 'site_theme'],
+                'templates' => $templates,
+                'limits' => [
+                    'sections' => ElementDocument::MAX_SECTIONS,
+                    'columns' => ElementDocument::MAX_COLS,
+                    'blocks' => ElementDocument::MAX_BLOCKS,
+                    'nodes' => ElementDocument::MAX_NODES,
+                    'container_depth' => ElementDocument::MAX_CONTAINER_DEPTH,
+                    'template_depth' => ElementDocument::MAX_TEMPLATE_DEPTH,
+                    'loop_limit' => ElementDocument::MAX_LOOP_LIMIT,
+                    'doc_bytes' => ElementDocument::MAX_BYTES,
+                    'entry_bytes' => ElementDocument::ENTRY_MAX_BYTES,
+                    'history' => 50,
+                    'revisions_keep' => ElementRevisions::KEEP,
+                ],
+            ]);
+        } catch (HttpError $e) {
+            self::jsonHttpError($e);
+        } catch (Throwable $e) {
+            Log::error('elementor_config_failed', ['msg' => $e->getMessage()]);
+            self::jsonError('加载编辑器配置失败', 500, 'INTERNAL');
+        }
+    }
+
+    public static function elementorRender(array $args): void
+    {
+        try {
+            $c = self::elementorCtx((string) $args['site']);
+            Auth::assertCsrf();
+            $sid = (string) $c['site']['id'];
+            $in = Req::body();
+            if (strlen((string) json_encode($in, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES)) > ElementPortability::MAX_IMPORT_BYTES) {
+                throw new HttpError('请求超过大小上限', 413, 'TOO_LARGE');
+            }
+            if (!is_array($in['doc'] ?? null)) {
+                throw new HttpError('缺少文档 doc', 422, 'DOC_REQUIRED');
+            }
+            $modeIn = is_string($in['mode'] ?? null) ? trim($in['mode']) : 'page_design';
+            $modeMap = [
+                'page_design' => 'page',
+                'page' => 'page',
+                'entry_blocks' => 'entry',
+                'entry' => 'entry',
+                'template_library' => 'template',
+                'theme_template' => 'template',
+                'template' => 'template',
+            ];
+            if (!isset($modeMap[$modeIn])) {
+                throw new HttpError('不支持的渲染模式：' . $modeIn, 422, 'INVALID_MODE');
+            }
+            $rendererMode = $modeMap[$modeIn];
+            $normalized = ElementDocument::normalizeDoc($in['doc'], $rendererMode === 'entry');
+            $settings = is_array($in['settings'] ?? null) ? $in['settings'] : [];
+            $ctxIn = is_array($in['context'] ?? null) ? $in['context'] : [];
+            $entry = null;
+            if (!empty($ctxIn['entry_id']) && is_scalar($ctxIn['entry_id'])) {
+                try {
+                    $entry = Entries::get($sid, (string) $ctxIn['entry_id']);
+                } catch (Throwable) {
+                    $entry = null;
+                }
+            }
+            $lang = is_scalar($ctxIn['lang'] ?? null) ? (string) $ctxIn['lang'] : '';
+            $tokensIn = is_array($in['tokens'] ?? null) ? $in['tokens'] : null;
+            $conditionCtx = Context::collect();
+            $result = ElementRenderer::renderResult($normalized, [
+                'site' => $c['site'],
+                'siteId' => $sid,
+                'ctx' => $conditionCtx,
+                'entry' => $entry,
+                'loopItem' => null,
+                'term' => null,
+                'locale' => $lang,
+                'tokens' => $tokensIn,
+                'docSettings' => $settings,
+            ], ['mode' => $rendererMode, 'editor' => true]);
+            self::jsonOk(['html' => $result['html'], 'diagnostics' => $result['diagnostics']]);
+        } catch (HttpError $e) {
+            self::jsonHttpError($e);
+        } catch (Throwable $e) {
+            Log::error('elementor_render_failed', ['msg' => $e->getMessage()]);
+            self::jsonError('渲染失败', 500, 'INTERNAL');
+        }
+    }
+
+    public static function designTokensSave(array $args): void
+    {
+        try {
+            $c = self::elementorCtx((string) $args['site']);
+            Auth::assertCsrf();
+            $sid = (string) $c['site']['id'];
+            $in = Req::body();
+            if (!is_array($in['tokens'] ?? null)) {
+                throw new HttpError('缺少 tokens 对象', 422, 'TOKENS_REQUIRED');
+            }
+            $input = $in['tokens'];
+            $sanitized = DesignTokens::sanitize($input);
+            $slots = DesignTokens::slots();
+            $provided = [];
+            foreach ($input as $key => $value) {
+                $key = (string) $key;
+                if (isset($slots[$key]) && array_key_exists($key, $sanitized)) {
+                    $provided[$key] = $sanitized[$key];
+                }
+            }
+            $settings = Settings::all($sid);
+            $current = is_array($settings[DesignTokens::SITE_SETTINGS_KEY] ?? null) ? $settings[DesignTokens::SITE_SETTINGS_KEY] : [];
+            $merged = array_merge($current, $provided);
+            Settings::set($sid, DesignTokens::SITE_SETTINGS_KEY, $merged);
+            Audit::log('design.tokens.save', $sid, 'site', $sid, ['keys' => array_keys($provided)]);
+            self::jsonOk(['tokens' => DesignTokens::resolve($sid)]);
+        } catch (HttpError $e) {
+            self::jsonHttpError($e);
+        } catch (Throwable $e) {
+            Log::error('design_tokens_save_failed', ['msg' => $e->getMessage()]);
+            self::jsonError('保存全局样式失败', 500, 'INTERNAL');
+        }
+    }
+
+    public static function elementorRevisions(array $args): void
+    {
+        try {
+            $c = self::elementorCtx((string) $args['site']);
+            $sid = (string) $c['site']['id'];
+            $type = trim((string) (Req::query('target_type') ?? ''));
+            $tid = trim((string) (Req::query('target_id') ?? ''));
+            self::assertRevisionTargetInSite($sid, $type, $tid);
+            $rows = [];
+            foreach (ElementRevisions::listFor($sid, $type, $tid) as $row) {
+                $rows[] = [
+                    'id' => (string) $row['id'],
+                    'target_type' => (string) $row['target_type'],
+                    'target_id' => (string) $row['target_id'],
+                    'rev' => (int) $row['rev'],
+                    'label' => (string) ($row['label'] ?? ''),
+                    'created_at' => (string) ($row['created_at'] ?? ''),
+                    'doc' => is_array($row['doc'] ?? null) ? $row['doc'] : [],
+                    'settings' => is_array($row['settings'] ?? null) ? $row['settings'] : [],
+                ];
+            }
+            self::jsonOk(['revisions' => $rows]);
+        } catch (HttpError $e) {
+            self::jsonHttpError($e);
+        } catch (Throwable $e) {
+            Log::error('elementor_revisions_failed', ['msg' => $e->getMessage()]);
+            self::jsonError('读取修订失败', 500, 'INTERNAL');
+        }
+    }
+
+    public static function elementorRevisionRestore(array $args): void
+    {
+        try {
+            $c = self::elementorCtx((string) $args['site']);
+            Auth::assertCsrf();
+            $sid = (string) $c['site']['id'];
+            $in = Req::body();
+            $type = is_string($in['target_type'] ?? null) ? trim($in['target_type']) : '';
+            $tid = is_string($in['target_id'] ?? null) ? trim($in['target_id']) : '';
+            $rid = trim((string) ($args['rid'] ?? ''));
+            if ($rid === '') {
+                throw new HttpError('缺少修订 ID', 422, 'REVISION_REQUIRED');
+            }
+            self::assertRevisionTargetInSite($sid, $type, $tid);
+            if ($type === 'template') {
+                $updated = ElementTemplates::restoreRevision($sid, $tid, $rid);
+                $rev = (int) $updated['_rev'];
+            } elseif ($type === 'page_design') {
+                $updated = PageDesign::restoreRevision($sid, $tid, $rid);
+                $rev = (int) $updated['_rev'];
+            } else {
+                $revision = ElementRevisions::find($sid, 'entry_blocks', $tid, $rid);
+                if ($revision === null) {
+                    throw new HttpError('修订不存在', 404, 'NOT_FOUND');
+                }
+                $entry = Entries::get($sid, $tid);
+                $blocks = ElementDocument::toEntryBlocks(is_array($revision['doc'] ?? null) ? $revision['doc'] : []);
+                $newRev = Blocks::saveDocument($sid, $entry, $blocks);
+                if ($newRev === false) {
+                    throw new HttpError('版本冲突，请刷新后重试', 409, 'REV_CONFLICT');
+                }
+                ElementRevisions::record($sid, 'entry_blocks', $tid, (int) $newRev, ElementDocument::fromEntryBlocks($blocks), [], 'restore');
+                Audit::log('entry_blocks.restore_revision', $sid, 'entry', $tid, ['revision_id' => $rid]);
+                $rev = (int) $newRev;
+            }
+            self::jsonOk(['rev' => $rev, 'target_type' => $type, 'target_id' => $tid]);
+        } catch (HttpError $e) {
+            self::jsonHttpError($e);
+        } catch (Throwable $e) {
+            Log::error('elementor_revision_restore_failed', ['msg' => $e->getMessage()]);
+            self::jsonError('恢复修订失败', 500, 'INTERNAL');
+        }
+    }
+
+    public static function elementorExport(array $args): void
+    {
+        try {
+            $c = self::elementorCtx((string) $args['site']);
+            Auth::assertCsrf();
+            $sid = (string) $c['site']['id'];
+            $in = Req::body();
+            $options = [];
+            foreach (['template_ids', 'page_design_ids'] as $key) {
+                if (isset($in[$key]) && is_array($in[$key])) {
+                    $options[$key] = array_values(array_map('strval', $in[$key]));
+                }
+            }
+            foreach (['kind', 'type'] as $key) {
+                if (isset($in[$key]) && is_string($in[$key])) {
+                    $options[$key] = $in[$key];
+                }
+            }
+            foreach (['include_templates', 'include_page_designs'] as $key) {
+                if (array_key_exists($key, $in)) {
+                    $options[$key] = (bool) $in[$key];
+                }
+            }
+            $envelope = ElementPortability::export($sid, $options);
+            if (!empty($in['download'])) {
+                Res::header('Content-Disposition', 'attachment; filename="elementor-export-' . date('Ymd-His') . '.json"');
+            }
+            Res::json(array_merge(['ok' => true], $envelope));
+        } catch (HttpError $e) {
+            self::jsonHttpError($e);
+        } catch (Throwable $e) {
+            Log::error('elementor_export_failed', ['msg' => $e->getMessage()]);
+            self::jsonError('导出失败', 500, 'INTERNAL');
+        }
+    }
+
+    public static function elementorImport(array $args): void
+    {
+        try {
+            $c = self::elementorCtx((string) $args['site']);
+            Auth::assertCsrf();
+            $sid = (string) $c['site']['id'];
+            $in = Req::body();
+            $mode = is_string($in['mode'] ?? null) && $in['mode'] !== '' ? $in['mode'] : 'copy';
+            $payload = $in['payload'] ?? ($in['json'] ?? null);
+            if (is_string($payload)) {
+                $result = ElementPortability::importJson($sid, $payload, $mode);
+            } elseif (is_array($payload)) {
+                $result = ElementPortability::import($sid, $payload, $mode);
+            } else {
+                throw new HttpError('缺少导入内容 payload', 422, 'PAYLOAD_REQUIRED');
+            }
+            Res::json($result, !empty($result['ok']) ? 200 : 422);
+        } catch (HttpError $e) {
+            self::jsonHttpError($e);
+        } catch (Throwable $e) {
+            Log::error('elementor_import_failed', ['msg' => $e->getMessage()]);
+            self::jsonError('导入失败', 500, 'INTERNAL');
+        }
+    }
+
+    /* ============================================================
+     * Elementor 模板库 / 主题模板 / 导入导出 页面与保存
+     * ============================================================ */
+
+    private static function elementorNotFound(string $message = '模板不存在或不属于当前站点'): never
+    {
+        Res::html('<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><title>404</title></head><body><h1>404</h1><p>' . Str::h($message) . '</p></body></html>', 404);
+    }
+
+    private static function templatePayloadDoc(array $in): ?array
+    {
+        if (!array_key_exists('doc', $in)) {
+            return null;
+        }
+        $doc = $in['doc'];
+        if (is_string($doc)) {
+            $decoded = json_decode($doc, true);
+            if (!is_array($decoded)) {
+                throw new HttpError('文档 JSON 不合法', 422, 'INVALID_DOC');
+            }
+            return $decoded;
+        }
+        if (!is_array($doc)) {
+            throw new HttpError('文档必须是对象', 422, 'INVALID_DOC');
+        }
+        return $doc;
+    }
+
+    private static function templatePayloadConditions(array $in): array
+    {
+        if (array_key_exists('conditions', $in)) {
+            $cond = $in['conditions'];
+            if (is_array($cond)) {
+                return $cond;
+            }
+            if ($cond === null || $cond === '') {
+                return [];
+            }
+        }
+        if (array_key_exists('conditions_json', $in)) {
+            $raw = $in['conditions_json'];
+            if ($raw === null || (is_string($raw) && trim($raw) === '')) {
+                return [];
+            }
+            if (is_array($raw)) {
+                return $raw;
+            }
+            if (is_string($raw)) {
+                $decoded = json_decode($raw, true);
+                if (!is_array($decoded)) {
+                    throw new HttpError('显示条件 JSON 不合法', 422, 'INVALID_CONDITIONS');
+                }
+                return $decoded;
+            }
+        }
+        return [];
+    }
+
+    private static function templateEditorData(array $c, ?array $tpl, string $kind, bool $isNew): array
+    {
+        $site = $c['site'];
+        $sid = (string) $site['id'];
+        $slug = (string) $site['slug'];
+        $isTheme = $kind === 'theme';
+        $base = '/admin/s/' . rawurlencode($slug);
+        $id = $tpl !== null ? (string) $tpl['id'] : '';
+        $doc = ($tpl !== null && is_array($tpl['doc'] ?? null)) ? $tpl['doc'] : ['version' => 2, 'sections' => []];
+        $settings = ($tpl !== null && is_array($tpl['settings'] ?? null)) ? $tpl['settings'] : [];
+        $conditions = ($tpl !== null && is_array($tpl['conditions'] ?? null)) ? $tpl['conditions'] : [];
+        $type = $tpl !== null ? (string) $tpl['type'] : ($isTheme ? 'header' : 'section');
+        $status = $tpl !== null ? (string) $tpl['status'] : 'draft';
+        $priority = $tpl !== null ? (int) $tpl['priority'] : 100;
+        $savePath = $isTheme ? '/templates/theme' : '/templates/library';
+        $saveUrl = $isNew ? $base . $savePath . '/save' : $base . $savePath . '/' . rawurlencode($id) . '/save';
+        $previewUrl = $isNew ? '' : $base . $savePath . '/' . rawurlencode($id) . '/preview';
+        return [
+            'mode' => $isTheme ? 'theme_template' : 'template_library',
+            'entity' => $tpl ?? ['id' => '', 'kind' => $kind, 'type' => $type, 'name' => '', 'status' => 'draft', 'priority' => 100],
+            'doc' => $doc,
+            'settings' => $settings,
+            'tokens' => DesignTokens::resolve($sid, $settings),
+            'rev' => $tpl !== null ? (int) $tpl['_rev'] : 1,
+            'saveUrl' => $saveUrl,
+            'renderUrl' => $base . '/elementor/render',
+            'configUrl' => $base . '/elementor/config',
+            'previewUrl' => $previewUrl,
+            'revisionsUrl' => $base . '/elementor/revisions',
+            'backUrl' => $base . $savePath,
+            'title' => $isNew ? ($isTheme ? '新建主题模板' : '新建模板') : (($isTheme ? '主题模板 · ' : '模板 · ') . (string) ($tpl['name'] ?? '')),
+            'csrf' => Auth::csrf(),
+            'canPublish' => true,
+            'previewUrls' => [],
+            'context' => [],
+            'site' => $site,
+            'templateMeta' => [
+                'id' => $id,
+                'kind' => $kind,
+                'type' => $type,
+                'name' => $tpl !== null ? (string) ($tpl['name'] ?? '') : '',
+                'status' => $status,
+                'priority' => $priority,
+                'conditions_json' => json_encode($conditions, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
+                'isNew' => $isNew,
+            ],
+        ];
+    }
+
+    public static function templateLibrary(array $args): void
+    {
+        $c = self::ctx((string) $args['site'], 'template-library');
+        $sid = (string) $c['site']['id'];
+        $filters = [
+            'q' => trim((string) (Req::query('q') ?? '')),
+            'type' => trim((string) (Req::query('type') ?? '')),
+            'status' => trim((string) (Req::query('status') ?? '')),
+        ];
+        $templates = ElementTemplates::listOf($sid, array_merge($filters, ['kind' => 'library']));
+        Res::html(Views::admin('elementor_library', [
+            'site' => $c['site'],
+            'templates' => $templates,
+            'filters' => $filters,
+            'base' => '/admin/s/' . rawurlencode((string) $c['site']['slug']),
+        ], $c, '模板库'));
+    }
+
+    public static function templateLibraryNew(array $args): void
+    {
+        $c = self::ctx((string) $args['site'], 'template-library');
+        Res::html(Views::admin('elementor_editor', self::templateEditorData($c, null, 'library', true), $c, '新建模板'));
+    }
+
+    public static function templateLibraryEdit(array $args): void
+    {
+        $c = self::ctx((string) $args['site'], 'template-library');
+        $sid = (string) $c['site']['id'];
+        $tpl = ElementTemplates::get($sid, (string) $args['id']);
+        if ($tpl === null || (string) $tpl['kind'] !== 'library') {
+            self::elementorNotFound('模板不存在或不属于当前站点');
+        }
+        Res::html(Views::admin('elementor_editor', self::templateEditorData($c, $tpl, 'library', false), $c, '编辑模板'));
+    }
+
+    public static function templateLibrarySave(array $args): void
+    {
+        self::elementTemplateSave($args, 'library');
+    }
+
+    public static function templateLibraryDuplicate(array $args): void
+    {
+        self::elementTemplateAction($args, 'library', 'duplicate');
+    }
+
+    public static function templateLibraryDelete(array $args): void
+    {
+        self::elementTemplateAction($args, 'library', 'delete');
+    }
+
+    public static function templateLibraryPreview(array $args): void
+    {
+        self::elementTemplatePreview($args, 'library');
+    }
+
+    public static function themeTemplates(array $args): void
+    {
+        $c = self::ctx((string) $args['site'], 'theme-templates');
+        $sid = (string) $c['site']['id'];
+        $filters = [
+            'q' => trim((string) (Req::query('q') ?? '')),
+            'type' => trim((string) (Req::query('type') ?? '')),
+            'status' => trim((string) (Req::query('status') ?? '')),
+        ];
+        $templates = ElementTemplates::listOf($sid, array_merge($filters, ['kind' => 'theme']));
+        Res::html(Views::admin('elementor_theme', [
+            'site' => $c['site'],
+            'templates' => $templates,
+            'filters' => $filters,
+            'base' => '/admin/s/' . rawurlencode((string) $c['site']['slug']),
+        ], $c, '主题模板'));
+    }
+
+    public static function themeTemplateNew(array $args): void
+    {
+        $c = self::ctx((string) $args['site'], 'theme-templates');
+        Res::html(Views::admin('elementor_editor', self::templateEditorData($c, null, 'theme', true), $c, '新建主题模板'));
+    }
+
+    public static function themeTemplateEdit(array $args): void
+    {
+        $c = self::ctx((string) $args['site'], 'theme-templates');
+        $sid = (string) $c['site']['id'];
+        $tpl = ElementTemplates::get($sid, (string) $args['id']);
+        if ($tpl === null || (string) $tpl['kind'] !== 'theme') {
+            self::elementorNotFound('模板不存在或不属于当前站点');
+        }
+        Res::html(Views::admin('elementor_editor', self::templateEditorData($c, $tpl, 'theme', false), $c, '编辑主题模板'));
+    }
+
+    public static function themeTemplateSave(array $args): void
+    {
+        self::elementTemplateSave($args, 'theme');
+    }
+
+    public static function themeTemplateDuplicate(array $args): void
+    {
+        self::elementTemplateAction($args, 'theme', 'duplicate');
+    }
+
+    public static function themeTemplateDelete(array $args): void
+    {
+        self::elementTemplateAction($args, 'theme', 'delete');
+    }
+
+    public static function themeTemplatePreview(array $args): void
+    {
+        self::elementTemplatePreview($args, 'theme');
+    }
+
+    /** 模板保存（JSON 编辑器保存 + 表单属性保存）；创建失败/冲突返回对应 JSON 或重定向 */
+    private static function elementTemplateSave(array $args, string $kind): void
+    {
+        $isJson = self::expectsJson();
+        if ($isJson) {
+            try {
+                $c = self::elementorCtx((string) $args['site']);
+                Auth::assertCsrf();
+            } catch (HttpError $e) {
+                self::jsonHttpError($e);
+            }
+        } else {
+            $c = self::ctx((string) $args['site'], $kind === 'theme' ? 'theme-templates' : 'template-library');
+            Auth::assertCsrf();
+        }
+        $sid = (string) $c['site']['id'];
+        $slug = (string) $c['site']['slug'];
+        $listPath = $kind === 'theme' ? '/templates/theme' : '/templates/library';
+        $in = Req::body();
+        $id = trim((string) ($args['id'] ?? ($in['id'] ?? '')));
+
+        if ($id === '') {
+            try {
+                $doc = self::templatePayloadDoc($in);
+                if ($doc === null) {
+                    $doc = ['version' => 2, 'sections' => []];
+                }
+                $type = is_string($in['type'] ?? null) && trim($in['type']) !== ''
+                    ? trim($in['type'])
+                    : ($kind === 'theme' ? 'header' : 'section');
+                $name = is_scalar($in['name'] ?? null) ? (string) $in['name'] : '';
+                $status = is_string($in['status'] ?? null) && in_array($in['status'], ElementTemplates::STATUSES, true)
+                    ? $in['status']
+                    : 'draft';
+                $priority = isset($in['priority']) && is_numeric($in['priority']) ? (int) $in['priority'] : 100;
+                $settings = is_array($in['settings'] ?? null) ? $in['settings'] : [];
+                $conditions = self::templatePayloadConditions($in);
+                $tpl = ElementTemplates::create($sid, $kind, $type, $name, $doc, $settings, $conditions, $status, $priority);
+            } catch (HttpError $e) {
+                if ($isJson) {
+                    self::jsonHttpError($e);
+                }
+                self::go($slug, $listPath, '', $e->getMessage());
+                return;
+            }
+            $editUrl = '/admin/s/' . rawurlencode($slug) . $listPath . '/' . rawurlencode((string) $tpl['id']) . '/edit';
+            if ($isJson) {
+                self::jsonOk([
+                    'id' => (string) $tpl['id'],
+                    'rev' => (int) $tpl['_rev'],
+                    'template' => $tpl,
+                    'redirect' => $editUrl,
+                ]);
+            }
+            self::go($slug, $listPath . '/' . rawurlencode((string) $tpl['id']) . '/edit', '模板已创建');
+            return;
+        }
+
+        $cur = ElementTemplates::get($sid, $id);
+        if ($cur === null || (string) $cur['kind'] !== $kind) {
+            if ($isJson) {
+                self::jsonError('模板不存在', 404, 'NOT_FOUND');
+            }
+            self::go($slug, $listPath, '', '模板不存在');
+            return;
+        }
+        try {
+            $patch = [];
+            $doc = self::templatePayloadDoc($in);
+            if ($doc !== null) {
+                $patch['doc'] = $doc;
+            }
+            if (array_key_exists('settings', $in)) {
+                if (!is_array($in['settings'])) {
+                    throw new HttpError('settings 必须是对象', 422, 'INVALID_SETTINGS');
+                }
+                $patch['settings'] = $in['settings'];
+            }
+            if (array_key_exists('name', $in)) {
+                $patch['name'] = (string) $in['name'];
+            }
+            if (array_key_exists('priority', $in) && is_numeric($in['priority'])) {
+                $patch['priority'] = (int) $in['priority'];
+            }
+            if (array_key_exists('status', $in)) {
+                $patch['status'] = (string) $in['status'];
+            }
+            if (array_key_exists('conditions', $in) || array_key_exists('conditions_json', $in)) {
+                $patch['conditions'] = self::templatePayloadConditions($in);
+            }
+            if ($isJson) {
+                $revRaw = $in['_rev'] ?? ($in['rev'] ?? null);
+                if (!is_numeric($revRaw)) {
+                    throw new HttpError('缺少 _rev', 422, 'REV_REQUIRED');
+                }
+                $rev = (int) $revRaw;
+            } else {
+                $rev = isset($in['_rev']) && is_numeric($in['_rev']) ? (int) $in['_rev'] : (int) $cur['_rev'];
+            }
+            $updated = ElementTemplates::update($sid, $id, $patch, $rev);
+        } catch (HttpError $e) {
+            if ($isJson) {
+                $extra = [];
+                if ($e->status === 409) {
+                    $fresh = ElementTemplates::get($sid, $id);
+                    if ($fresh !== null) {
+                        $extra['rev'] = (int) $fresh['_rev'];
+                    }
+                }
+                self::jsonError($e->getMessage(), $e->status, $e->errorCode ?: 'BAD_REQUEST', $extra);
+            }
+            self::go($slug, $listPath . '/' . rawurlencode($id) . '/edit', $e->getMessage());
+            return;
+        }
+        $editUrl = '/admin/s/' . rawurlencode($slug) . $listPath . '/' . rawurlencode($id) . '/edit';
+        if ($isJson) {
+            self::jsonOk([
+                'id' => $id,
+                'rev' => (int) $updated['_rev'],
+                'updated_at' => (string) ($updated['updated_at'] ?? ''),
+                'template' => $updated,
+            ]);
+        }
+        self::go($slug, $listPath . '/' . rawurlencode($id) . '/edit', '模板已保存');
+    }
+
+    /** 模板复制/删除（JSON 与重定向双模式） */
+    private static function elementTemplateAction(array $args, string $kind, string $action): void
+    {
+        $isJson = self::expectsJson();
+        if ($isJson) {
+            try {
+                $c = self::elementorCtx((string) $args['site']);
+                Auth::assertCsrf();
+            } catch (HttpError $e) {
+                self::jsonHttpError($e);
+            }
+        } else {
+            $c = self::ctx((string) $args['site'], $kind === 'theme' ? 'theme-templates' : 'template-library');
+            Auth::assertCsrf();
+        }
+        $sid = (string) $c['site']['id'];
+        $slug = (string) $c['site']['slug'];
+        $id = (string) $args['id'];
+        $listPath = $kind === 'theme' ? '/templates/theme' : '/templates/library';
+        $cur = ElementTemplates::get($sid, $id);
+        if ($cur === null || (string) $cur['kind'] !== $kind) {
+            if ($isJson) {
+                self::jsonError('模板不存在', 404, 'NOT_FOUND');
+            }
+            self::go($slug, $listPath, '', '模板不存在');
+            return;
+        }
+        try {
+            if ($action === 'duplicate') {
+                $copy = ElementTemplates::duplicate($sid, $id);
+                if ($isJson) {
+                    self::jsonOk(['id' => (string) $copy['id'], 'template' => $copy]);
+                }
+                self::go($slug, $listPath, '模板已复制');
+            }
+            ElementTemplates::remove($sid, $id);
+            if ($isJson) {
+                self::jsonOk(['id' => $id, 'deleted' => true]);
+            }
+            self::go($slug, $listPath, '模板已删除');
+        } catch (HttpError $e) {
+            if ($isJson) {
+                self::jsonHttpError($e);
+            }
+            self::go($slug, $listPath, '', $e->getMessage());
+        }
+    }
+
+    /** 模板/主题模板预览：统一渲染器 + 样例上下文，只读不写统计 */
+    private static function elementTemplatePreview(array $args, string $kind): void
+    {
+        $c = self::ctx((string) $args['site'], $kind === 'theme' ? 'theme-templates' : 'template-library');
+        $sid = (string) $c['site']['id'];
+        $tpl = ElementTemplates::get($sid, (string) $args['id']);
+        if ($tpl === null || (string) $tpl['kind'] !== $kind) {
+            self::elementorNotFound('模板不存在或不属于当前站点');
+        }
+        $entry = null;
+        $entryId = trim((string) (Req::query('entry_id') ?? ''));
+        if ($entryId !== '') {
+            try {
+                $entry = Entries::get($sid, $entryId);
+            } catch (Throwable) {
+                $entry = null;
+            }
+        }
+        $lang = trim((string) (Req::query('lang') ?? ''));
+        $settings = is_array($tpl['settings'] ?? null) ? $tpl['settings'] : [];
+        $result = ElementRenderer::renderResult(is_array($tpl['doc'] ?? null) ? $tpl['doc'] : [], [
+            'site' => $c['site'],
+            'siteId' => $sid,
+            'ctx' => Context::collect(),
+            'entry' => $entry,
+            'loopItem' => null,
+            'term' => null,
+            'locale' => $lang,
+            'tokens' => null,
+            'docSettings' => $settings,
+        ], ['mode' => 'template']);
+        $theme = Templates::active($sid);
+        $themeCss = Templates::css($theme['tokens'] ?? [], (string) ($theme['css'] ?? ''));
+        $tokensCss = DesignTokens::css(DesignTokens::resolve($sid, $settings, $theme['tokens'] ?? []));
+        $html = '<!doctype html><html lang="' . Str::h($lang !== '' ? $lang : 'zh') . '"><head><meta charset="utf-8">'
+            . '<meta name="viewport" content="width=device-width,initial-scale=1">'
+            . '<title>' . Str::h((string) $tpl['name']) . ' 预览</title>'
+            . ($themeCss !== '' ? '<style>' . $themeCss . '</style>' : '')
+            . ($tokensCss !== '' ? '<style>' . $tokensCss . '</style>' : '')
+            . '<link rel="stylesheet" href="' . Str::asset('/assets/app.css') . '">'
+            . '</head><body class="el-template-preview">' . $result['html'] . '</body></html>';
+        Res::html($html, 200);
+    }
+
+    public static function templateTransfer(array $args): void
+    {
+        $c = self::ctx((string) $args['site'], 'template-transfer');
+        $sid = (string) $c['site']['id'];
+        Res::html(Views::admin('elementor_transfer', [
+            'site' => $c['site'],
+            'base' => '/admin/s/' . rawurlencode((string) $c['site']['slug']),
+            'csrf' => Auth::csrf(),
+            'libraryCount' => count(ElementTemplates::listOf($sid, ['kind' => 'library'])),
+            'themeCount' => count(ElementTemplates::listOf($sid, ['kind' => 'theme'])),
+            'pageDesignCount' => count(PageDesign::listOf($sid)),
+        ], $c, '导入导出'));
     }
 }

@@ -353,7 +353,7 @@ trait AiAdminTrait
         header('Content-Type: application/json; charset=utf-8');
         if (!$res['ok']) {
             echo json_encode(['ok' => false, 'error' => (string) ($res['error'] ?? '生成失败')], JSON_UNESCAPED_UNICODE);
-            return;
+            exit;
         }
         $type = (string) $res['type'];
         $block = ['id' => Blocks::newId(), 'type' => $type, 'data' => (array) $res['data']];
@@ -370,6 +370,7 @@ trait AiAdminTrait
             }
         }
         echo json_encode(['ok' => true, 'block' => $block, 'html' => $html, 'fields_html' => $fieldsHtml], JSON_UNESCAPED_UNICODE);
+        exit;
     }
 
     /** AI 建议分身：返回 {ok, name, conditions, payload}（不落库） */

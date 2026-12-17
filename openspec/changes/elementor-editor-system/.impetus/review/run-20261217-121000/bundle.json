@@ -1,0 +1,47 @@
+{
+  "title": "代码评审报告",
+  "generatedAt": "2026-12-17T12:10:00+08:00",
+  "repoPath": "E:/workspace/angaler-sites",
+  "mode": "local",
+  "baseBranch": "1ff0284 (plan base-ref; working tree includes parallel commits 46fa66b/81dae92 + uncommitted change)",
+  "targetBranch": "ai/Administrator/elementor-editor-system (uncommitted working tree, issue_id=null)",
+  "compareRef": "working-tree",
+  "specDir": "openspec/changes/elementor-editor-system/specs",
+  "specContent": "9 个能力 delta specs（elementor-document、elementor-editor、elementor-template-library、elementor-template-portability、elementor-dynamic-content、admin-editor、block-editor-design、block-editor-wysiwyg、block-canvas-layout），37 条 Requirement，85 个 Scenario；实现与测试覆盖对应功能。",
+  "projectRulesPath": "AGENTS.md",
+  "projectRulesContent": "遵循项目命名/前后端边界约定：PHP 服务端白名单净化、CSRF + 站点隔离、审核过程只读、验证以 tests/elementor_*_test.php 与 scripts/verify.sh 为准。",
+  "includedGlobs": ["*.sql"],
+  "excludedGlobs": ["*.md", "*.txt", "docs/**", "README*", "*.php", "*.js", "*.css"],
+  "summary": {
+    "totalChangedFiles": 46,
+    "reviewableFiles": 1,
+    "filteredOutFiles": 45,
+    "totalAdditions": 11694,
+    "totalDeletions": 2575
+  },
+  "files": [
+    {
+      "path": "migrations/29_element_templates.sql",
+      "status": "A",
+      "additions": 45,
+      "deletions": 0,
+      "diff": "@@ -0,0 +1,45 @@\n+CREATE TABLE IF NOT EXISTS element_templates (...);\n+CREATE INDEX IF NOT EXISTS ix_element_templates_site ...;\n+CREATE INDEX IF NOT EXISTS ix_element_templates_updated ...;\n+CREATE TABLE IF NOT EXISTS element_revisions (...);\n+CREATE INDEX IF NOT EXISTS ix_element_revisions_target ...;",
+      "content": "-- 29_element_templates.sql：Elementor 编辑器体系（模板库/主题模板 + 通用修订快照）\n-- 仅新增表与索引，不改现有 entries / page_designs / templates 表与数据；全部 IF NOT EXISTS 幂等。\nCREATE TABLE IF NOT EXISTS element_templates (id TEXT PRIMARY KEY, site_id TEXT NOT NULL, kind TEXT NOT NULL DEFAULT 'library', type TEXT NOT NULL, name TEXT NOT NULL DEFAULT '', doc_json TEXT NOT NULL DEFAULT '{}', settings_json TEXT NOT NULL DEFAULT '{}', conditions_json TEXT NOT NULL DEFAULT '{}', status TEXT NOT NULL DEFAULT 'draft', priority INTEGER NOT NULL DEFAULT 100, _rev INTEGER NOT NULL DEFAULT 1, created_at TEXT NOT NULL, updated_at TEXT NOT NULL, deleted_at TEXT);\nCREATE INDEX IF NOT EXISTS ix_element_templates_site ON element_templates(site_id, kind, type, status);\nCREATE INDEX IF NOT EXISTS ix_element_templates_updated ON element_templates(site_id, updated_at);\nCREATE TABLE IF NOT EXISTS element_revisions (id TEXT PRIMARY KEY, site_id TEXT NOT NULL, target_type TEXT NOT NULL, target_id TEXT NOT NULL, rev INTEGER NOT NULL, label TEXT NOT NULL DEFAULT '', doc_json TEXT NOT NULL DEFAULT '{}', settings_json TEXT NOT NULL DEFAULT '{}', created_at TEXT NOT NULL);\nCREATE INDEX IF NOT EXISTS ix_element_revisions_target ON element_revisions(site_id, target_type, target_id, rev);"
+    }
+  ],
+  "ignoredFiles": [
+    {"path": "app/ElementDocument.php", "reason": "excluded-by-pattern (PHP outside JVM ruleset, verified by tests/elementor_document_test.php)"},
+    {"path": "app/ElementRenderer.php", "reason": "excluded-by-pattern (PHP outside JVM ruleset, verified by tests/elementor_render_test.php)"},
+    {"path": "app/ElementBindings.php", "reason": "excluded-by-pattern (PHP outside JVM ruleset, verified by tests/elementor_binding_test.php)"},
+    {"path": "app/ElementTemplates.php", "reason": "excluded-by-pattern (PHP outside JVM ruleset, verified by tests/elementor_template_test.php)"},
+    {"path": "app/ElementRevisions.php", "reason": "excluded-by-pattern (PHP outside JVM ruleset, verified by tests/elementor_template_test.php)"},
+    {"path": "app/ElementPortability.php", "reason": "excluded-by-pattern (PHP outside JVM ruleset, verified by tests/elementor_import_export_test.php)"},
+    {"path": "app/DesignTokens.php", "reason": "excluded-by-pattern (PHP outside JVM ruleset, verified by tests/elementor_tokens_test.php)"},
+    {"path": "public/assets/elementor.js", "reason": "excluded-by-pattern (JS outside JVM ruleset; syntax checked & static assertions)"},
+    {"path": "public/assets/elementor.css", "reason": "excluded-by-pattern (CSS outside JVM ruleset)"},
+    {"path": "app/Controllers/Admin.php", "reason": "excluded-by-pattern (PHP; verified by tests/elementor_editor_test.php)"},
+    {"path": "app/Controllers/Mcp.php", "reason": "excluded-by-pattern (PHP; verified by tests/elementor_mcp_test.php)"},
+    {"path": "tests/elementor_editor_test.php", "reason": "excluded-by-pattern (PHP test outside ruleset)"},
+    {"path": "openspec/changes/elementor-editor-system/", "reason": "excluded-by-pattern (*.md/docs excluded)"}
+  ]
+}

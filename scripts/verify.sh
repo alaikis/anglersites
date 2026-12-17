@@ -77,6 +77,17 @@ echo "-- 专项：notify_http_test（联系表单提交 + 通知中心/设置页
 php tests/notify_http_test.php "${BASE}" || FAIL=1
 echo "-- 专项：trust_signals_test（严格信任信号：真人/时区对齐/机器字段禁区）--"
 php tests/trust_signals_test.php || FAIL=1
+echo "-- 专项：elementor 文档/令牌/渲染/绑定/模板/导入导出（单元）--"
+php tests/elementor_document_test.php || FAIL=1
+php tests/elementor_tokens_test.php || FAIL=1
+php tests/elementor_render_test.php || FAIL=1
+php tests/elementor_binding_test.php || FAIL=1
+php tests/elementor_template_test.php || FAIL=1
+php tests/elementor_import_export_test.php || FAIL=1
+echo "-- 专项：elementor_editor_test（统一编辑器/后台 JSON/旧入口退役）--"
+php tests/elementor_editor_test.php "${BASE}" || FAIL=1
+echo "-- 专项：elementor_mcp_test（MCP 工具/文档章节）--"
+php tests/elementor_mcp_test.php "${BASE}" || FAIL=1
 echo "-- 基线：e2e --"
 php tests/e2e.php "${BASE}" || FAIL=1
 

@@ -1,6 +1,9 @@
 <?php
 declare(strict_types=1);
 
+require_once __DIR__ . '/ElementDocument.php';
+require_once __DIR__ . '/ElementRenderer.php';
+
 /* ============================================================
  * 渲染层：Portable Text → HTML / 摘要 / 站点 SEO 组装
  * 只做输出侧的白名单转义，不执行任何用户脚本
@@ -22,12 +25,18 @@ final class Render
         $blocks = Blocks::documentOf($entry);
         if ($blocks !== []) {
             $ctx ??= Context::collect();
-            $html = Blocks::renderDocument(
-                $blocks,
-                $ctx,
-                (string) ($entry['site_id'] ?? ''),
-                (string) ($entry['id'] ?? '')
-            );
+            $siteId = (string) ($entry['site_id'] ?? '');
+            $doc = ElementDocument::fromEntryBlocks($blocks);
+            $html = ElementRenderer::render($doc, [
+                'siteId' => $siteId,
+                'site' => null,
+                'ctx' => $ctx,
+                'entry' => $entry,
+                'loopItem' => null,
+                'term' => null,
+                'locale' => (string) ($entry['locale'] ?? ''),
+                'tokens' => null,
+            ], ['mode' => 'entry']);
             if (trim($html) !== '') {
                 return self::applyLayout($entry, $html, $allowTemplateLayout);
             }

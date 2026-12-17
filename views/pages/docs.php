@@ -23,6 +23,7 @@ $sections = [
     ['id' => 'tags', 'label' => '10. 模板标签'],
     ['id' => 'blocks', 'label' => '11. 页面编辑（块）'],
     ['id' => 'layout', 'label' => '12. 布局画布与全屏'],
+    ['id' => 'elementor', 'label' => '13. Elementor 编辑器体系'],
 ];
 ?>
 <style>
@@ -682,6 +683,37 @@ S3_SECRET_KEY=你的SecretAccessKey</code></pre>
       <div class="doc-note">
         未设置 layout 的旧条目前台渲染与之前完全一致（像素级回归基线）；分身与 AI 覆盖逻辑不改动 layout 数据。自由块的 DOM 顺序保留，视觉位置变化不影响阅读顺序与可访问性。
       </div>
+    </section>
+
+    <section id="elementor">
+      <h2>13. Elementor 编辑器体系（内容 + 模板）</h2>
+      <p>统一的 Elementor 式文档模型与可视化编辑器同时驱动<b>内容</b>（条目正文块、整页/首页设计）和<b>模板</b>（模板库、主题模板）。旧块编辑器与整页设计器已并入统一编辑器，统一入口包括整页设计/首页设计、条目内容块、模板库、主题模板与站点外观模板。</p>
+
+      <h3>13.1 统一文档格式（v2）</h3>
+      <p>文档结构为 <code>{"version":2,"sections":[{"id","settings","style","responsive","when","columns":[{"id","width","blocks":[...]}]}]}</code>；16 种组件沿用原有类型。结构节点：</p>
+      <ul>
+        <li><code>container</code>：可嵌套容器（最大深度 3），settings 支持 direction / gap / align / justify / wrap / max_width；</li>
+        <li><code>template_ref</code>：<code>{"type":"template_ref","template_id":"etpl_..."}</code> 引用模板库模板，内联渲染并带循环/深度保护；</li>
+        <li><code>loop</code>：<code>{"type":"loop","settings":{"collection":"posts","limit":10,"offset":0,"order":"recent"}}</code> 按集合循环渲染子节点，支持 empty_blocks 空态。</li>
+      </ul>
+      <p>节点样式白名单：bg / color / font_size / font_family / line_height / padding / margin / radius / max_width / align；响应式覆盖写入 <code>responsive.tablet</code>（≤1024px）与 <code>responsive.mobile</code>（≤640px），输出受控媒体查询 CSS。旧 page_designs 文档与 entries._blocks 扁平数组自动兼容，无需数据迁移。</p>
+
+      <h3>13.2 模板库与主题模板</h3>
+      <ul>
+        <li><b>模板库</b>（kind=library）：page / section / container / widget 类型可复用模板；选中画布节点或整文档「存为模板」，插入时默认创建 template_ref 链接，也可「分离展开」复制节点并重映射 ID。</li>
+        <li><b>主题模板</b>（kind=theme）：header / footer / single / archive / page / 404 部件模板；显示条件 conditions 支持 targets（front/page/post/archive/404）、collections、entries、languages 与 when（内联条件或 soul:xxx 灵魂条件）。解析按 priority 小者先 → 条件精确度 → updated_at 新者先 → id 确定性选出；未命中回退旧渲染。</li>
+        <li><b>全局样式令牌</b>：站点设置 <code>design.tokens</code> 覆盖全局令牌，页面/模板文档 <code>settings.tokens</code> 覆盖单文档；与站点主题的 12 个既有令牌兼容并增量扩展 space、heading_font_size、small_font_size、shadow。</li>
+        <li><b>修订</b>：模板、整页设计、条目块保存都会写入 <code>element_revisions</code> 快照（每目标保留最近 20 条），可在编辑器历史抽屉查看并恢复。</li>
+      </ul>
+
+      <h3>13.3 动态绑定与 loop</h3>
+      <p>组件 <code>bindings</code> 按字段 key 绑定动态数据源：<code>entry_field</code>（当前条目/循环项字段）、<code>site_field</code>（name/slug/locale/id/url）、<code>term_field</code>（归档分类/标签）、<code>token</code>（全局/文档令牌）、<code>template_tag</code>（复用 [[标签]] 表达式）。缺失/空值/非法来源回退组件 data 字面值，结果按字段类型净化。节点级 <code>when</code> 条件覆盖 section/column/container/template_ref/loop/组件，复用条件匹配并拒绝机器判定字段。</p>
+
+      <h3>13.4 导入导出（anglersites.elementor/v1）</h3>
+      <p>JSON 格式包含 <code>format</code>、<code>version</code>、<code>exported_at</code>、<code>templates[]</code>、<code>page_designs[]</code>；不包含站点密钥/令牌等敏感数据，媒体引用保留 <code>/media/{id}</code>。导入限制 ≤2MB，先整体校验再在单事务写入，失败整批回滚；<code>copy</code> 生成新 ID 并重映射 template_ref，<code>overwrite</code> 按同 ID 更新并校验 rev。入口：模板库/主题模板列表的「导入 / 导出」页。</p>
+
+      <h3>13.5 MCP 工具</h3>
+      <p>MCP 新增工具：<code>element_template_list</code>、<code>element_template_get</code>、<code>element_template_create</code>、<code>element_template_update</code>、<code>element_template_delete</code>、<code>element_template_duplicate</code>、<code>element_template_export</code>、<code>element_template_import</code>、<code>page_design_list</code>、<code>page_design_get</code>、<code>page_design_save</code>、<code>page_design_delete</code>、<code>entry_blocks_get</code>、<code>entry_blocks_save</code>。具体参数见 <a href="/skills.md" target="_blank" rel="noopener">/skills.md</a> 与 <code>tools/list</code>。</p>
     </section>
 
   </div>

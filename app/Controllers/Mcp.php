@@ -406,6 +406,15 @@ template_apply（启用）
 3. entry_create（publish=true 直接上线）；首页用 home_set 设置。
 4. entry_update 迭代；entry_publish / entry_unpublish 控制上线。
 
+## 5.12 Elementor 编辑器体系（内容 + 模板）
+
+- 文档模型：统一 v2 文档 `sections[].columns[].blocks[]`；组件沿用 16 种块类型，结构节点支持 `container`（嵌套 ≤3）、`template_ref`（引用模板）、`loop`（按集合循环，limit ≤50）；样式支持 `style` 与 `responsive.tablet/mobile`；节点支持 `when` 条件与组件字段 `bindings` 动态绑定（entry_field/site_field/term_field/token/template_tag）。
+- 模板库与主题模板：`element_template_*` 工具管理 `kind=library`（page/section/container/widget）与 `kind=theme`（header/footer/single/archive/page/404）模板；主题模板带显示条件（targets/collections/entries/languages/when）、优先级 priority（小者先）与 draft/published 状态。
+- 全局样式令牌：站点级 `design.tokens` 覆盖全局令牌，文档 `settings.tokens` 覆盖单个设计；令牌输出为受控 CSS 变量。
+- 整页设计与条目内容：`page_design_list/get/save/delete` 管理整页设计文档；`entry_blocks_get/save` 读写条目正文块（仍存 entries.data._blocks，保存时统一校验与快照修订）。
+- 修订与导入导出：模板/页设计/条目块保存均写入修订快照（每目标保留最近 20 条），可经后台历史版本恢复；`element_template_export/import` 使用 `anglersites.elementor/v1` JSON（copy 模式重映射 ID 与 template_ref，overwrite 按同 ID 校验 rev，原子事务）。
+- 权限：读取模板/整页设计需要 `site:read`，写入需要 `site:write`；条目块读取 `content:read`、写入 `content:write`；所有工具按站点令牌隔离。
+
 ## 6. 错误码
 
 - `UNAUTHENTICATED`：令牌没带上或已失效。
@@ -847,6 +856,136 @@ MD;
                 'description' => '删除联系留言',
                 'scope' => 'content:write',
                 'inputSchema' => $obj(['id' => $str('留言 ID')], ['id']),
+            ],
+            /* ---- Elementor 编辑器体系：模板库/主题模板/导入导出/整页设计/条目块 ---- */
+            [
+                'name' => 'element_template_list',
+                'description' => '列出站点 Elementor 模板（kind=library 可复用模板 / kind=theme 主题模板），可按 kind/type/status/关键词筛选',
+                'scope' => 'site:read',
+                'inputSchema' => $obj([
+                    'kind' => ['type' => 'string', 'description' => 'library / theme', 'enum' => ['library', 'theme']],
+                    'type' => $str('模板类型（library: page|section|container|widget；theme: header|footer|single|archive|page|404）'),
+                    'status' => ['type' => 'string', 'description' => 'draft / published', 'enum' => ['draft', 'published']],
+                    'q' => $str('名称搜索关键词'),
+                ]),
+            ],
+            [
+                'name' => 'element_template_get',
+                'description' => '按 ID 读取 Elementor 模板（含 kind/type/name/doc/settings/conditions/status/priority/_rev）',
+                'scope' => 'site:read',
+                'inputSchema' => $obj(['id' => $str('模板 ID，etpl_ 开头')], ['id']),
+            ],
+            [
+                'name' => 'element_template_create',
+                'description' => '创建 Elementor 模板：kind=library 为可复用模板（page|section|container|widget），kind=theme 为主题模板（header|footer|single|archive|page|404）；doc 为统一 v2 文档（sections[].columns[].blocks[]，支持 container/template_ref/loop/style/responsive/when/bindings）',
+                'scope' => 'site:write',
+                'inputSchema' => $obj([
+                    'kind' => ['type' => 'string', 'description' => 'library / theme', 'enum' => ['library', 'theme']],
+                    'type' => $str('模板类型'),
+                    'name' => $str('模板名称'),
+                    'doc' => ['type' => 'object', 'description' => '统一 Elementor v2 文档', 'additionalProperties' => true],
+                    'settings' => ['type' => 'object', 'description' => '文档设置（tokens/noindex 等）', 'additionalProperties' => true],
+                    'conditions' => ['type' => 'object', 'description' => '显示条件（targets/collections/entries/languages/when）', 'additionalProperties' => true],
+                    'status' => ['type' => 'string', 'description' => 'draft / published，默认 draft', 'enum' => ['draft', 'published']],
+                    'priority' => ['type' => 'integer', 'description' => '优先级（小者先，默认 100）'],
+                ], ['kind', 'type', 'name', 'doc']),
+            ],
+            [
+                'name' => 'element_template_update',
+                'description' => '更新 Elementor 模板（CAS：传当前 rev/_rev）；可改 name/doc/settings/conditions/status/priority',
+                'scope' => 'site:write',
+                'inputSchema' => $obj([
+                    'id' => $str('模板 ID'),
+                    'rev' => ['type' => 'integer', 'description' => '当前版本号（缺省使用当前 _rev）'],
+                    'name' => $str('模板名称'),
+                    'doc' => ['type' => 'object', 'description' => '统一 Elementor v2 文档', 'additionalProperties' => true],
+                    'settings' => ['type' => 'object', 'description' => '文档设置', 'additionalProperties' => true],
+                    'conditions' => ['type' => 'object', 'description' => '显示条件', 'additionalProperties' => true],
+                    'status' => ['type' => 'string', 'description' => 'draft / published', 'enum' => ['draft', 'published']],
+                    'priority' => ['type' => 'integer', 'description' => '优先级'],
+                ], ['id']),
+            ],
+            [
+                'name' => 'element_template_delete',
+                'description' => '软删 Elementor 模板（保留修订）',
+                'scope' => 'site:write',
+                'inputSchema' => $obj(['id' => $str('模板 ID')], ['id']),
+            ],
+            [
+                'name' => 'element_template_duplicate',
+                'description' => '复制 Elementor 模板为新的草稿模板',
+                'scope' => 'site:write',
+                'inputSchema' => $obj(['id' => $str('模板 ID')], ['id']),
+            ],
+            [
+                'name' => 'element_template_export',
+                'description' => '导出模板/整页设计为 anglersites.elementor/v1 JSON（不含站点敏感数据；媒体保留 /media/{id} 引用）',
+                'scope' => 'site:read',
+                'inputSchema' => $obj([
+                    'template_ids' => ['type' => 'array', 'items' => ['type' => 'string'], 'description' => '要导出的模板 ID 列表（可选）'],
+                    'kind' => ['type' => 'string', 'description' => 'library / theme', 'enum' => ['library', 'theme']],
+                    'type' => $str('模板类型筛选'),
+                    'include_page_designs' => ['type' => 'boolean', 'description' => '是否包含整页设计文档'],
+                    'page_design_ids' => ['type' => 'array', 'items' => ['type' => 'string'], 'description' => '要导出的整页设计 ID 列表'],
+                ]),
+            ],
+            [
+                'name' => 'element_template_import',
+                'description' => '导入 anglersites.elementor/v1 JSON；mode=copy 生成新 ID 并重映射 template_ref，mode=overwrite 按同 ID 更新并校验 rev；原子事务，错误整批回滚',
+                'scope' => 'site:write',
+                'inputSchema' => $obj([
+                    'payload' => ['type' => 'object', 'description' => 'anglersites.elementor/v1 导出对象（也可为 JSON 字符串）', 'additionalProperties' => true],
+                    'mode' => ['type' => 'string', 'description' => 'copy / overwrite，默认 copy', 'enum' => ['copy', 'overwrite']],
+                ], ['payload']),
+            ],
+            [
+                'name' => 'page_design_list',
+                'description' => '列出站点整页设计（page_designs）',
+                'scope' => 'site:read',
+                'inputSchema' => $obj(),
+            ],
+            [
+                'name' => 'page_design_get',
+                'description' => '按 ID 读取整页设计（含 doc/settings/_rev）',
+                'scope' => 'site:read',
+                'inputSchema' => $obj(['id' => $str('整页设计 ID')], ['id']),
+            ],
+            [
+                'name' => 'page_design_save',
+                'description' => '保存整页设计：不传 id 创建（需 name 或 slug），传 id 更新（可带 rev 做 CAS）；doc 为统一 v2 文档',
+                'scope' => 'site:write',
+                'inputSchema' => $obj([
+                    'id' => $str('整页设计 ID（更新时传）'),
+                    'name' => $str('名称'),
+                    'slug' => $str('路径 slug'),
+                    'doc' => ['type' => 'object', 'description' => '统一 Elementor v2 文档', 'additionalProperties' => true],
+                    'settings' => ['type' => 'object', 'description' => 'settings（tokens/noindex 等）', 'additionalProperties' => true],
+                    'status' => ['type' => 'string', 'description' => 'draft / published', 'enum' => ['draft', 'published']],
+                    'rev' => ['type' => 'integer', 'description' => '当前版本号（CAS 可选）'],
+                ], ['doc']),
+            ],
+            [
+                'name' => 'page_design_delete',
+                'description' => '删除整页设计',
+                'scope' => 'site:write',
+                'inputSchema' => $obj(['id' => $str('整页设计 ID')], ['id']),
+            ],
+            [
+                'name' => 'entry_blocks_get',
+                'description' => '读取条目正文块文档（entries.data._blocks 经统一文档模型包装后的 doc 与 rev）',
+                'scope' => 'content:read',
+                'inputSchema' => $obj(['id' => $str('条目 ID')], ['id']),
+            ],
+            [
+                'name' => 'entry_blocks_save',
+                'description' => '保存条目正文块文档（doc 统一文档或 blocks 扁平数组；CAS rev 可选，不匹配返回冲突）',
+                'scope' => 'content:write',
+                'inputSchema' => $obj([
+                    'id' => $str('条目 ID'),
+                    'rev' => ['type' => 'integer', 'description' => '当前 entries.rev（CAS 可选）'],
+                    'doc' => ['type' => 'object', 'description' => '统一 Elementor v2 文档（单 section 单 column）', 'additionalProperties' => true],
+                    'blocks' => ['type' => 'array', 'description' => '扁平块数组（与 doc 二选一）', 'items' => ['type' => 'object']],
+                ], ['id']),
             ],
         ];
     }
@@ -1309,9 +1448,273 @@ MD;
             case 'contact_message_delete':
                 Contact::delete($sid, (string) ($in['id'] ?? ''));
                 return ['ok' => true];
+
+            /* ---- Elementor 编辑器体系 ---- */
+
+            case 'element_template_list':
+                $filters = [];
+                foreach (['kind', 'type', 'status', 'q'] as $key) {
+                    if (isset($in[$key]) && is_scalar($in[$key]) && trim((string) $in[$key]) !== '') {
+                        $filters[$key] = trim((string) $in[$key]);
+                    }
+                }
+                return ['templates' => array_map([self::class, 'shapeElementTemplate'], ElementTemplates::listOf($sid, $filters))];
+
+            case 'element_template_get':
+                $tpl = ElementTemplates::get($sid, (string) ($in['id'] ?? ''));
+                if ($tpl === null) {
+                    throw new HttpError('模板不存在', 404, 'TEMPLATE_NOT_FOUND');
+                }
+                return ['template' => self::shapeElementTemplate($tpl)];
+
+            case 'element_template_create':
+                $doc = $in['doc'] ?? null;
+                if (is_string($doc)) {
+                    $decoded = json_decode($doc, true);
+                    $doc = is_array($decoded) ? $decoded : null;
+                }
+                if (!is_array($doc)) {
+                    throw new HttpError('缺少 doc 文档对象', 422, 'VALIDATION');
+                }
+                $tpl = ElementTemplates::create(
+                    $sid,
+                    (string) ($in['kind'] ?? ''),
+                    (string) ($in['type'] ?? ''),
+                    (string) ($in['name'] ?? ''),
+                    $doc,
+                    is_array($in['settings'] ?? null) ? $in['settings'] : [],
+                    is_array($in['conditions'] ?? null) ? $in['conditions'] : [],
+                    (string) ($in['status'] ?? 'draft'),
+                    (int) ($in['priority'] ?? 100)
+                );
+                return ['template' => self::shapeElementTemplate($tpl)];
+
+            case 'element_template_update':
+                $id = (string) ($in['id'] ?? '');
+                $cur = ElementTemplates::get($sid, $id);
+                if ($cur === null) {
+                    throw new HttpError('模板不存在', 404, 'TEMPLATE_NOT_FOUND');
+                }
+                $rev = isset($in['rev']) && is_numeric($in['rev']) ? (int) $in['rev'] : (int) $cur['_rev'];
+                $patch = [];
+                if (array_key_exists('name', $in)) {
+                    $patch['name'] = (string) $in['name'];
+                }
+                if (array_key_exists('doc', $in)) {
+                    $doc = $in['doc'];
+                    if (is_string($doc)) {
+                        $doc = json_decode($doc, true);
+                    }
+                    if (!is_array($doc)) {
+                        throw new HttpError('doc 必须是对象', 422, 'VALIDATION');
+                    }
+                    $patch['doc'] = $doc;
+                }
+                if (array_key_exists('settings', $in)) {
+                    $patch['settings'] = is_array($in['settings']) ? $in['settings'] : [];
+                }
+                if (array_key_exists('conditions', $in)) {
+                    $patch['conditions'] = is_array($in['conditions']) ? $in['conditions'] : [];
+                }
+                if (array_key_exists('status', $in)) {
+                    $patch['status'] = (string) $in['status'];
+                }
+                if (array_key_exists('priority', $in)) {
+                    $patch['priority'] = (int) $in['priority'];
+                }
+                $tpl = ElementTemplates::update($sid, $id, $patch, $rev);
+                return ['template' => self::shapeElementTemplate($tpl)];
+
+            case 'element_template_delete':
+                ElementTemplates::remove($sid, (string) ($in['id'] ?? ''));
+                return ['ok' => true];
+
+            case 'element_template_duplicate':
+                $copy = ElementTemplates::duplicate($sid, (string) ($in['id'] ?? ''));
+                return ['template' => self::shapeElementTemplate($copy)];
+
+            case 'element_template_export':
+                $opts = [];
+                foreach (['template_ids', 'page_design_ids'] as $key) {
+                    if (isset($in[$key]) && is_array($in[$key])) {
+                        $opts[$key] = array_values(array_map('strval', $in[$key]));
+                    }
+                }
+                foreach (['kind', 'type'] as $key) {
+                    if (isset($in[$key]) && is_string($in[$key]) && $in[$key] !== '') {
+                        $opts[$key] = $in[$key];
+                    }
+                }
+                if (array_key_exists('include_page_designs', $in)) {
+                    $opts['include_page_designs'] = (bool) $in['include_page_designs'];
+                }
+                if (array_key_exists('include_templates', $in)) {
+                    $opts['include_templates'] = (bool) $in['include_templates'];
+                }
+                return ElementPortability::export($sid, $opts);
+
+            case 'element_template_import':
+                $payload = $in['payload'] ?? ($in['json'] ?? null);
+                $mode = is_string($in['mode'] ?? null) && $in['mode'] !== '' ? $in['mode'] : 'copy';
+                if (is_string($payload)) {
+                    return ElementPortability::importJson($sid, $payload, $mode);
+                }
+                if (is_array($payload)) {
+                    return ElementPortability::import($sid, $payload, $mode);
+                }
+                throw new HttpError('缺少 payload 导入对象', 422, 'VALIDATION');
+
+            case 'page_design_list':
+                return ['designs' => array_map([self::class, 'shapePageDesign'], PageDesign::listOf($sid))];
+
+            case 'page_design_get':
+                $pd = PageDesign::get((string) ($in['id'] ?? ''));
+                if ($pd === null || (string) ($pd['site_id'] ?? '') !== $sid) {
+                    throw new HttpError('整页设计不存在', 404, 'PAGE_DESIGN_NOT_FOUND');
+                }
+                return ['design' => self::shapePageDesign($pd, true)];
+
+            case 'page_design_save':
+                $id = trim((string) ($in['id'] ?? ''));
+                $doc = $in['doc'] ?? null;
+                if (is_string($doc)) {
+                    $doc = json_decode($doc, true);
+                }
+                if (!is_array($doc)) {
+                    throw new HttpError('缺少 doc 文档对象', 422, 'VALIDATION');
+                }
+                $settings = is_array($in['settings'] ?? null) ? $in['settings'] : [];
+                $status = isset($in['status']) && in_array($in['status'], ['draft', 'published', 'trashed'], true) ? (string) $in['status'] : null;
+                if ($id === '') {
+                    $name = is_scalar($in['name'] ?? null) ? trim((string) $in['name']) : '';
+                    $slugRaw = is_scalar($in['slug'] ?? null) ? trim((string) $in['slug']) : '';
+                    if ($name === '' && $slugRaw === '') {
+                        throw new HttpError('创建整页设计需要 name 或 slug', 422, 'VALIDATION');
+                    }
+                    $slug = Str::slugOf($slugRaw !== '' ? $slugRaw : $name);
+                    if ($slug === '') {
+                        $slug = 'page-' . bin2hex(random_bytes(3));
+                    }
+                    $baseSlug = $slug;
+                    $i = 2;
+                    while (Db::one('SELECT id FROM page_designs WHERE site_id = ? AND slug = ? AND deleted_at IS NULL', [$sid, $slug]) !== null) {
+                        $slug = $baseSlug . '-' . $i++;
+                    }
+                    $created = PageDesign::create($sid, $slug, $name !== '' ? $name : $slug);
+                    $id = (string) $created['id'];
+                    $updateData = ['blocks_json' => $doc, 'settings_json' => $settings];
+                    if ($status !== null) {
+                        $updateData['status'] = $status;
+                    } else {
+                        $updateData['status'] = 'draft';
+                    }
+                    $saved = PageDesign::update($id, $updateData, (int) $created['_rev']);
+                } else {
+                    $cur = PageDesign::get($id);
+                    if ($cur === null || (string) ($cur['site_id'] ?? '') !== $sid) {
+                        throw new HttpError('整页设计不存在', 404, 'PAGE_DESIGN_NOT_FOUND');
+                    }
+                    $rev = isset($in['rev']) && is_numeric($in['rev']) ? (int) $in['rev'] : (int) $cur['_rev'];
+                    $updateData = ['blocks_json' => $doc, 'settings_json' => $settings];
+                    if ($status !== null) {
+                        $updateData['status'] = $status;
+                    }
+                    $saved = PageDesign::update($id, $updateData, $rev);
+                }
+                return ['design' => self::shapePageDesign($saved, true)];
+
+            case 'page_design_delete':
+                $id = (string) ($in['id'] ?? '');
+                $pd = PageDesign::get($id);
+                if ($pd === null || (string) ($pd['site_id'] ?? '') !== $sid) {
+                    throw new HttpError('整页设计不存在', 404, 'PAGE_DESIGN_NOT_FOUND');
+                }
+                PageDesign::delete($id);
+                return ['ok' => true];
+
+            case 'entry_blocks_get':
+                $entry = Entries::get($sid, (string) ($in['id'] ?? ''));
+                if ($entry === null) {
+                    throw new HttpError('条目不存在', 404, 'ENTRY_NOT_FOUND');
+                }
+                $blocks = Blocks::documentOf($entry);
+                return [
+                    'entry_id' => (string) $entry['id'],
+                    'rev' => (int) $entry['rev'],
+                    'doc' => ElementDocument::fromEntryBlocks($blocks),
+                    'blocks' => $blocks,
+                ];
+
+            case 'entry_blocks_save':
+                $eid = (string) ($in['id'] ?? '');
+                $entry = Entries::get($sid, $eid);
+                if ($entry === null) {
+                    throw new HttpError('条目不存在', 404, 'ENTRY_NOT_FOUND');
+                }
+                if (isset($in['rev']) && is_numeric($in['rev']) && (int) $in['rev'] !== (int) $entry['rev']) {
+                    throw new HttpError('版本冲突，请刷新后重试', 409, 'REV_CONFLICT');
+                }
+                if (array_key_exists('doc', $in) && is_array($in['doc'])) {
+                    $rawDoc = $in['doc'];
+                    if (array_is_list($rawDoc)) {
+                        $normalized = ElementDocument::fromEntryBlocks($rawDoc);
+                    } else {
+                        $normalized = ElementDocument::normalizeDoc($rawDoc, true);
+                    }
+                } elseif (array_key_exists('blocks', $in) && is_array($in['blocks'])) {
+                    $normalized = ElementDocument::fromEntryBlocks((array) $in['blocks']);
+                } else {
+                    throw new HttpError('缺少 doc 或 blocks', 422, 'VALIDATION');
+                }
+                $blocks = ElementDocument::toEntryBlocks($normalized);
+                $newRev = Blocks::saveDocument($sid, $entry, $blocks);
+                if ($newRev === false) {
+                    throw new HttpError('版本冲突，请刷新后重试', 409, 'REV_CONFLICT');
+                }
+                ElementRevisions::record($sid, 'entry_blocks', $eid, (int) $newRev, $normalized, [], 'mcp');
+                Audit::log('entry_blocks.mcp_save', $sid, 'entry', $eid, ['rev' => (int) $newRev]);
+                return ['ok' => true, 'entry_id' => $eid, 'rev' => (int) $newRev, 'blocks' => count($blocks)];
         }
 
         throw new HttpError('工具未实现：' . $name, 501, 'TOOL_NOT_IMPLEMENTED');
+    }
+
+    private static function shapeElementTemplate(array $tpl): array
+    {
+        return [
+            'id' => (string) ($tpl['id'] ?? ''),
+            'kind' => (string) ($tpl['kind'] ?? 'library'),
+            'type' => (string) ($tpl['type'] ?? ''),
+            'name' => (string) ($tpl['name'] ?? ''),
+            'doc' => is_array($tpl['doc'] ?? null) ? $tpl['doc'] : [],
+            'settings' => is_array($tpl['settings'] ?? null) ? $tpl['settings'] : [],
+            'conditions' => is_array($tpl['conditions'] ?? null) ? $tpl['conditions'] : [],
+            'status' => (string) ($tpl['status'] ?? 'draft'),
+            'priority' => (int) ($tpl['priority'] ?? 100),
+            'rev' => (int) ($tpl['_rev'] ?? 1),
+            'created_at' => (string) ($tpl['created_at'] ?? ''),
+            'updated_at' => (string) ($tpl['updated_at'] ?? ''),
+        ];
+    }
+
+    private static function shapePageDesign(array $pd, bool $full = false): array
+    {
+        $out = [
+            'id' => (string) ($pd['id'] ?? ''),
+            'name' => (string) ($pd['name'] ?? ''),
+            'slug' => (string) ($pd['slug'] ?? ''),
+            'status' => (string) ($pd['status'] ?? 'draft'),
+            'rev' => (int) ($pd['_rev'] ?? 1),
+            'home' => (string) ($pd['slug'] ?? '') === PageDesign::HOME_SLUG,
+            'updated_at' => (string) ($pd['updated_at'] ?? ''),
+        ];
+        if ($full) {
+            $doc = json_decode((string) ($pd['blocks_json'] ?? '{}'), true);
+            $out['doc'] = is_array($doc) ? (isset($doc['sections']) ? $doc : ElementDocument::normalizeDoc($doc)) : ['version' => 2, 'sections' => []];
+            $settings = json_decode((string) ($pd['settings_json'] ?? '{}'), true);
+            $out['settings'] = is_array($settings) ? $settings : [];
+        }
+        return $out;
     }
 
     private static function shapeTemplate(array $tpl): array

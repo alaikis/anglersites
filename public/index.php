@@ -36,6 +36,11 @@ require $root . '/app/Ai.php';
 require $root . '/app/Shortcodes.php';
 require $root . '/app/Render.php';
 require $root . '/app/Templates.php';
+require_once $root . '/app/ElementDocument.php';
+require_once $root . '/app/DesignTokens.php';
+require_once $root . '/app/ElementTemplates.php';
+require_once $root . '/app/ElementRenderer.php';
+require_once $root . '/app/ElementPortability.php';
 require $root . '/app/TemplateTags.php';
 require $root . '/app/Views.php';
 require $root . '/app/Update.php';
@@ -283,6 +288,15 @@ $r->post('/admin/s/{site}/page-designs/{id}', [Admin::class, 'pageDesignSave']);
 $r->post('/admin/s/{site}/page-designs/{id}/status', [Admin::class, 'pageDesignStatus']);
 $r->post('/admin/s/{site}/page-designs/{id}/delete', [Admin::class, 'pageDesignDelete']);
 
+// Elementor 统一编辑器（配置/片段渲染/令牌/修订/导入导出）
+$r->get('/admin/s/{site}/elementor/config', [Admin::class, 'elementorConfig']);
+$r->post('/admin/s/{site}/elementor/render', [Admin::class, 'elementorRender']);
+$r->post('/admin/s/{site}/design/tokens', [Admin::class, 'designTokensSave']);
+$r->get('/admin/s/{site}/elementor/revisions', [Admin::class, 'elementorRevisions']);
+$r->post('/admin/s/{site}/elementor/revisions/{rid}/restore', [Admin::class, 'elementorRevisionRestore']);
+$r->post('/admin/s/{site}/elementor/export', [Admin::class, 'elementorExport']);
+$r->post('/admin/s/{site}/elementor/import', [Admin::class, 'elementorImport']);
+
 // 后台访问控制（登录区域 / IP / 时段）
 $r->get('/admin/s/{site}/access', [Admin::class, 'access']);
 $r->post('/admin/s/{site}/access/mode', [Admin::class, 'accessMode']);
@@ -317,6 +331,25 @@ $r->get('/admin/s/{site}/routes', [Admin::class, 'routes']);
 $r->post('/admin/s/{site}/routes', [Admin::class, 'routeCreate']);
 $r->post('/admin/s/{site}/routes/{id}/toggle', [Admin::class, 'routeToggle']);
 $r->post('/admin/s/{site}/routes/{id}/delete', [Admin::class, 'routeDelete']);
+
+// Elementor 模板库 / 主题模板 / 导入导出（须先于 /templates/{id} 动态段注册）
+$r->get('/admin/s/{site}/templates/library', [Admin::class, 'templateLibrary']);
+$r->get('/admin/s/{site}/templates/library/new', [Admin::class, 'templateLibraryNew']);
+$r->post('/admin/s/{site}/templates/library/save', [Admin::class, 'templateLibrarySave']);
+$r->get('/admin/s/{site}/templates/library/{id}/edit', [Admin::class, 'templateLibraryEdit']);
+$r->post('/admin/s/{site}/templates/library/{id}/save', [Admin::class, 'templateLibrarySave']);
+$r->get('/admin/s/{site}/templates/library/{id}/preview', [Admin::class, 'templateLibraryPreview']);
+$r->post('/admin/s/{site}/templates/library/{id}/duplicate', [Admin::class, 'templateLibraryDuplicate']);
+$r->post('/admin/s/{site}/templates/library/{id}/delete', [Admin::class, 'templateLibraryDelete']);
+$r->get('/admin/s/{site}/templates/theme', [Admin::class, 'themeTemplates']);
+$r->get('/admin/s/{site}/templates/theme/new', [Admin::class, 'themeTemplateNew']);
+$r->post('/admin/s/{site}/templates/theme/save', [Admin::class, 'themeTemplateSave']);
+$r->get('/admin/s/{site}/templates/theme/{id}/edit', [Admin::class, 'themeTemplateEdit']);
+$r->post('/admin/s/{site}/templates/theme/{id}/save', [Admin::class, 'themeTemplateSave']);
+$r->get('/admin/s/{site}/templates/theme/{id}/preview', [Admin::class, 'themeTemplatePreview']);
+$r->post('/admin/s/{site}/templates/theme/{id}/duplicate', [Admin::class, 'themeTemplateDuplicate']);
+$r->post('/admin/s/{site}/templates/theme/{id}/delete', [Admin::class, 'themeTemplateDelete']);
+$r->get('/admin/s/{site}/templates/transfer', [Admin::class, 'templateTransfer']);
 
 // 模板外观（可视化编辑器）
 $r->get('/admin/s/{site}/templates', [Admin::class, 'templates']);

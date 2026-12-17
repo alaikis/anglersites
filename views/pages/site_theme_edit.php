@@ -5,9 +5,9 @@ $id = (string) ($tpl['id'] ?? '');
 $tokens = $tpl['tokens'] ?? [];
 $previewBase = '/admin/s/' . rawurlencode($slug) . '/templates/preview';
 ?>
-<div class="page-head">
+<div class="page-head" data-site-theme-view="1">
   <div>
-    <h1><?= $isNew ? '新建模板' : '编辑模板' ?></h1>
+    <h1><?= $isNew ? '新建站点外观模板' : '编辑站点外观模板' ?></h1>
     <p class="muted" style="margin:6px 0 0">
       <?= $isNew ? '先起个名，右边的预览会跟着你调。' : '改完点保存，再去模板列表点“启用”才对外生效。' ?>
       <?php if (!$isNew && $id !== ''): ?> · key <code><?= Str::h((string) ($tpl['key'] ?? '')) ?></code><?php endif; ?>

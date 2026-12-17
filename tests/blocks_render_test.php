@@ -63,31 +63,49 @@ $variants = [[
     'hit_count' => 3,
 ]];
 
-$html = Views::admin('entry_blocks', [
+$html = Views::admin('elementor_editor', [
     'site' => $site,
-    'entry' => $entry,
-    'collection' => $collection,
-    'blocks' => $blocks,
-    'groups' => Blocks::grouped(),
-    'blockOptions' => [['id' => 'blk_aaa111', 'label' => '第 1 块 · 首屏横幅']],
-    'variants' => $variants,
-    'opLabels' => ['eq' => '等于'],
-    'sampleFields' => ['country' => true, 'device' => true],
+    'mode' => 'entry_blocks',
+    'entity' => $entry,
+    'doc' => [
+        'version' => 2,
+        'sections' => [[
+            'id' => 'sec_test0001',
+            'settings' => [],
+            'columns' => [[
+                'id' => 'col_test0001',
+                'width' => 1,
+                'blocks' => $blocks,
+            ]],
+        ]],
+    ],
+    'settings' => [],
+    'tokens' => [],
+    'rev' => 1,
+    'saveUrl' => '/admin/s/demo/entries/e1/blocks',
+    'renderUrl' => '/admin/s/demo/elementor/render',
+    'configUrl' => '/admin/s/demo/elementor/config',
+    'previewUrl' => '/post/page-a',
+    'revisionsUrl' => '/admin/s/demo/elementor/revisions',
+    'backUrl' => '/admin/s/demo/entries',
+    'title' => '编辑内容 · 关于我们',
+    'csrf' => 'test-csrf',
+    'canPublish' => true,
+    'previewUrls' => ['desktop' => '/post/page-a'],
+    'context' => ['entry_id' => 'e1'],
+    'templateMeta' => null,
 ], $ctx, '页面编辑');
 
 echo "== 页面渲染 ==\n";
 ok(strlen($html) > 4000, '页面渲染出内容（' . strlen($html) . ' 字节）');
 ok(!str_contains($html, 'missing view'), '视图文件解析成功');
 ok(!str_contains($html, 'Fatal error') && !str_contains($html, 'Warning:'), '渲染无 Fatal / Warning');
-ok(str_contains($html, 'id="block-list"'), '有块列表容器');
-ok(str_contains($html, 'data-blk="blk_aaa111"') || str_contains($html, 'data-ref="blk_aaa111"'), '已有块带分身钥匙 ref');
-ok(str_contains($html, 'id="proto-hero"'), '组件库里生成了 hero 原型模板');
-ok(str_contains($html, 'data-add="paragraph"'), '组件库可点选加组件');
-ok(str_contains($html, 'blocks[k0_'), '块字段按 blocks[uid][data] 命名');
-ok(str_contains($html, '给海外访客换标题'), '组件分身列表展示已建分身');
-ok(str_contains($html, 'country 等于 US') || str_contains($html, 'country'), '条件以可读文本展示');
-ok(str_contains($html, '/blocks/variants/save'), '有新建组件分身的提交地址');
-ok(str_contains($html, 'assets/blocks.js'), '引入了块编辑器脚本');
+ok(str_contains($html, 'id="el-app"') && str_contains($html, 'id="el-canvas"') && str_contains($html, 'id="el-inspector"'), '统一编辑器三栏壳渲染');
+ok(str_contains($html, 'id="el-widgets-list"') && str_contains($html, 'id="el-template-library"') && str_contains($html, 'id="el-navigator"'), '面板容器存在');
+ok(str_contains($html, 'id="el-status"') && str_contains($html, 'data-el-action="undo"') && str_contains($html, 'data-el-action="save"'), '顶栏/状态/保存控件存在');
+ok(str_contains($html, 'data-open-canvas') && str_contains($html, 'id="el-fp-frame"'), '整页预览入口与浮层 iframe 存在');
+ok(str_contains($html, '/assets/elementor.js') && str_contains($html, '/assets/elementor.css'), '加载统一编辑器资源');
+ok(str_contains($html, 'window.__ELEMENTOR') && str_contains($html, 'entry_blocks'), '注入编辑器配置与模式');
 ok(str_contains($html, 'name="_csrf"'), '表单带 CSRF 隐藏域');
 
 /* ================= 自由布局渲染（Task 2） ================= */
