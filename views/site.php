@@ -25,9 +25,29 @@ $__initial = mb_strlen($__siteName) > 0 ? mb_strtoupper(mb_substr($__siteName, 0
     var tz = (window.Intl && Intl.DateTimeFormat) ? (Intl.DateTimeFormat().resolvedOptions().timeZone || '') : '';
     var off = -new Date().getTimezoneOffset();
     var wd = navigator.webdriver ? '1' : '0';
-    document.cookie = 'client_tz=' + encodeURIComponent(tz) + ';path=/;max-age=31536000;SameSite=Lax';
-    document.cookie = 'client_tz_offset=' + off + ';path=/;max-age=31536000;SameSite=Lax';
-    document.cookie = 'client_wd=' + wd + ';path=/;max-age=31536000;SameSite=Lax';
+    var touch = (navigator.maxTouchPoints > 0 || 'ontouchstart' in window) ? '1' : '0';
+    var coarse = (window.matchMedia && matchMedia('(pointer: coarse)').matches) ? '1' : '0';
+    var uaMobile = (navigator.userAgentData && typeof navigator.userAgentData.mobile === 'boolean')
+      ? (navigator.userAgentData.mobile ? '1' : '0')
+      : ((/Mobi|Android/i.test(navigator.userAgent || '')) ? '1' : '0');
+    var platform = navigator.platform || '';
+    var ul = (navigator.languages && navigator.languages.length) ? navigator.languages[0] : (navigator.language || '');
+    var loc = (window.Intl && Intl.DateTimeFormat) ? (Intl.DateTimeFormat().resolvedOptions().locale || '') : '';
+    var sw = (window.screen && screen.width) ? screen.width : 0;
+    var sh = (window.screen && screen.height) ? screen.height : 0;
+    function setc(k, v) {
+      document.cookie = k + '=' + encodeURIComponent(String(v)) + ';path=/;max-age=31536000;SameSite=Lax';
+    }
+    setc('client_tz', tz);
+    setc('client_tz_offset', off);
+    setc('client_wd', wd);
+    setc('client_touch', touch);
+    setc('client_coarse', coarse);
+    setc('client_ua_mobile', uaMobile);
+    setc('client_platform', platform);
+    setc('client_lang', ul);
+    setc('client_locale', loc);
+    setc('client_screen', sw + 'x' + sh);
     if (!had && (location.search !== '' || location.hash !== '')) {
       location.replace(location.pathname + location.search + location.hash);
     }

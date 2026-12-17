@@ -100,6 +100,45 @@ try {
 }
 ok('risk_score 仍被拒绝', $threw2);
 ok('knownField: is_human/tz_match/timezone 允许', Conditions::knownField('is_human') && Conditions::knownField('tz_match') && Conditions::knownField('timezone') && Conditions::knownField('tz_country'));
+ok('knownField: in_app/env_match/locale_match 允许', Conditions::knownField('in_app') && Conditions::knownField('env_match') && Conditions::knownField('locale_match'));
+
+echo "== 4. 设备环境 / 语言区域 / 站内浏览器 ==\n";
+$envCookies = $good + [
+    'client_touch' => '1', 'client_coarse' => '1', 'client_ua_mobile' => '1',
+    'client_platform' => 'Linux armv8l', 'client_screen' => '412x915',
+    'client_locale' => 'en-GB', 'client_lang' => 'en-GB',
+];
+$ctxEnv = ctxWith($envCookies, $ANDROID, 'GB');
+ok('env_match=1（触摸/粗指针/移动 UA/Android Linux/手机屏）', ($ctxEnv['env_match'] ?? '') === '1');
+ok('locale_match=1（en-GB ↔ GB）', ($ctxEnv['locale_match'] ?? '') === '1');
+ok('in_app 空（普通 Chrome UA）', ($ctxEnv['in_app'] ?? 'x') === '');
+ok('严格全条件命中（is_human+tz_match+env_match+locale_match）', Conditions::matches(['all' => [
+    ['field' => 'is_human', 'op' => 'eq', 'value' => '1'],
+    ['field' => 'tz_match', 'op' => 'eq', 'value' => '1'],
+    ['field' => 'env_match', 'op' => 'eq', 'value' => '1'],
+    ['field' => 'locale_match', 'op' => 'eq', 'value' => '1'],
+]], $ctxEnv));
+
+$ctxNoTouch = ctxWith(array_merge($envCookies, ['client_touch' => '0']), $ANDROID, 'GB');
+ok('无触摸 → env_match=0', ($ctxNoTouch['env_match'] ?? '') === '0');
+$ctxNoCoarse = ctxWith(array_merge($envCookies, ['client_coarse' => '0']), $ANDROID, 'GB');
+ok('fine pointer → env_match=0', ($ctxNoCoarse['env_match'] ?? '') === '0');
+$ctxWin = ctxWith(array_merge($envCookies, ['client_platform' => 'Win32']), $ANDROID, 'GB');
+ok('platform=Win32 → env_match=0', ($ctxWin['env_match'] ?? '') === '0');
+$ctxBigScreen = ctxWith(array_merge($envCookies, ['client_screen' => '1920x1080']), $ANDROID, 'GB');
+ok('大屏 1920x1080 → env_match=0', ($ctxBigScreen['env_match'] ?? '') === '0');
+$ctxNoEnv = ctxWith($good, $ANDROID, 'GB');
+ok('缺设备 cookie → env_match=0', ($ctxNoEnv['env_match'] ?? '') === '0');
+
+$ctxUS = ctxWith(array_merge($envCookies, ['client_locale' => 'en-US', 'client_lang' => 'en-US']), $ANDROID, 'GB');
+ok('locale en-US ↔ IP GB → locale_match=0', ($ctxUS['locale_match'] ?? '') === '0');
+$ctxNoLocale = ctxWith(array_merge($envCookies, ['client_locale' => '', 'client_lang' => '']), $ANDROID, 'GB');
+ok('无 locale → locale_match=0', ($ctxNoLocale['locale_match'] ?? '') === '0');
+
+$FB_UA = 'Mozilla/5.0 (Linux; Android 13; Pixel 7 Build/TQ3A) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/131.0.0.0 Mobile Safari/537.36 [FB_IAB/FB4A;FBAV/460.0.0.0.0;]';
+$ctxFb = ctxWith($envCookies, $FB_UA, 'GB');
+ok('FB 站内浏览器 UA → in_app=facebook', ($ctxFb['in_app'] ?? '') === 'facebook');
+ok('FB 站内浏览器 os=android/device=mobile/env_match=1', ($ctxFb['os'] ?? '') === 'android' && ($ctxFb['device'] ?? '') === 'mobile' && ($ctxFb['env_match'] ?? '') === '1');
 
 fwrite(STDOUT, "\n========================\nPASS {$pass} / FAIL {$fail}\n");
 if ($fail > 0) {

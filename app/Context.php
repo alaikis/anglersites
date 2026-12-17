@@ -36,6 +36,7 @@ final class Context
         'time', 'day_of_week', 'bucket', 'is_new_visitor', 'entry_tag',
         // 严格信任信号（由客户端 JS cookie + 服务端判定得出；缺失/不一致一律不通过）
         'is_human', 'timezone', 'tz_country', 'tz_match',
+        'in_app', 'env_match', 'locale_match',
     ];
 
     /** @return array<string,mixed> */
@@ -64,13 +65,15 @@ final class Context
         $botKind = (string) ($bot['kind'] ?? 'human');
         $botPlatform = (string) ($bot['platform'] ?? '');
         $crawlKind = self::crawlKindOf($botKind, $botPlatform);
-        // 严格信任信号（宁可错过不放过）：真人判定 + 浏览器时区与 IP 国家/时差一致
-        $client = self::clientSignals((string) ($geo['country'] ?? ''));
+        // 严格信任信号（宁可错过不放过）：真人判定 + 浏览器时区/环境/语言与 IP、设备一致
+        $device = self::device($ua);
+        $os = self::os($ua);
+        $client = self::clientSignals((string) ($geo['country'] ?? ''), $ua, $device, $os);
         $isHuman = (!empty($bot['is_human']) && $botKind === 'human' && $client['webdriver'] !== '1') ? '1' : '0';
 
         return self::$cache = [
-            'device' => self::device($ua),
-            'os' => self::os($ua),
+            'device' => $device,
+            'os' => $os,
             'os_version' => self::osVersion($ua),
             'browser' => self::browser($ua),
             'language' => self::language(),
@@ -95,6 +98,9 @@ final class Context
             'timezone' => $client['timezone'],
             'tz_country' => $client['tz_country'],
             'tz_match' => $client['tz_match'],
+            'in_app' => self::inApp($ua),
+            'env_match' => $client['env_match'],
+            'locale_match' => $client['locale_match'],
             // ---- 观测字段（只读，不进 FIELDS）----
             'is_bot' => $botKind === 'human'
                 ? 'human'
@@ -474,10 +480,15 @@ final class Context
      *   client_tz        : 浏览器 IANA 时区（Intl.DateTimeFormat().resolvedOptions().timeZone）
      *   client_tz_offset : 浏览器 UTC 偏移分钟（-new Date().getTimezoneOffset()）
      *   client_wd        : navigator.webdriver ? '1' : '0'
-     * 缺失、非法或与 IP 国家/时区偏移不一致一律按「不通过」处理（宁可错过，不放过）。
-     * @return array{timezone:string,tz_country:string,tz_match:string,webdriver:string}
+     *   client_touch / client_coarse : 触摸能力 / (pointer: coarse)
+     *   client_ua_mobile : userAgentData.mobile（无则 UA 含 Mobi|Android）
+     *   client_platform  : navigator.platform
+     *   client_screen    : screen.width x screen.height
+     *   client_locale / client_lang : Intl locale / navigator.languages[0]
+     * 缺失、非法或与 IP 国家/时区偏移、设备环境、语言区域不一致一律按「不通过」（宁可错过，不放过）。
+     * @return array{timezone:string,tz_country:string,tz_match:string,webdriver:string,env_match:string,locale_match:string}
      */
-    public static function clientSignals(string $country): array
+    public static function clientSignals(string $country, string $ua = '', string $device = '', string $os = ''): array
     {
         $tzRaw = trim(urldecode((string) (Req::cookie('client_tz') ?? '')));
         $offRaw = trim((string) (Req::cookie('client_tz_offset') ?? ''));
@@ -505,11 +516,58 @@ final class Context
                 $tzMatch = '0';
             }
         }
+
+        // 设备环境一致性：Android + mobile UA 必须同时具备触摸/粗指针/移动 UA-CH/Android|Linux platform/手机屏宽
+        $touch = trim((string) (Req::cookie('client_touch') ?? ''));
+        $coarse = trim((string) (Req::cookie('client_coarse') ?? ''));
+        $uaMobile = trim((string) (Req::cookie('client_ua_mobile') ?? ''));
+        $platform = trim(urldecode((string) (Req::cookie('client_platform') ?? '')));
+        $screen = trim((string) (Req::cookie('client_screen') ?? ''));
+        $envMatch = '0';
+        if ($os === 'android' && $device === 'mobile'
+            && $touch === '1' && $coarse === '1' && $uaMobile === '1'
+            && preg_match('/^[A-Za-z0-9 _\-+.\/]{1,60}$/', $platform) === 1
+            && preg_match('/Android|Linux/i', $platform) === 1
+            && preg_match('/^\d{2,4}x\d{2,4}$/', $screen) === 1) {
+            [$sw, $sh] = array_map('intval', explode('x', $screen));
+            if (min($sw, $sh) >= 240 && min($sw, $sh) <= 600 && max($sw, $sh) <= 1100) {
+                $envMatch = '1';
+            }
+        }
+
+        // 语言区域一致性：浏览器 locale / 首选语言里的地区码必须等于 IP 国家
+        $locale = trim(urldecode((string) (Req::cookie('client_locale') ?? '')));
+        $lang = trim(urldecode((string) (Req::cookie('client_lang') ?? '')));
+        $region = '';
+        foreach ([$locale, $lang] as $tag) {
+            if ($tag !== '' && preg_match('/^[A-Za-z]{2,3}(?:[_-][A-Za-z0-9]{2,8})*$/', $tag) === 1
+                && preg_match('/[_-]([A-Za-z]{2})(?:$|[_-])/', $tag, $m) === 1) {
+                $region = strtoupper($m[1]);
+                break;
+            }
+        }
+        $cc = strtoupper(trim($country));
+        $localeMatch = ($region !== '' && $cc !== '' && $region === $cc) ? '1' : '0';
+
         return [
             'timezone' => $tz,
             'tz_country' => $tzCountry,
             'tz_match' => $tzMatch,
             'webdriver' => $wd === '1' ? '1' : '0',
+            'env_match' => $envMatch,
+            'locale_match' => $localeMatch,
         ];
+    }
+
+    /** 是否 Facebook / Instagram 站内浏览器（UA 含 FBAN/FBAV/FB_IAB/Instagram） */
+    public static function inApp(string $ua): string
+    {
+        if (preg_match('/FBAN|FBAV|FB_IAB|FB4A|FBAV/i', $ua) === 1) {
+            return 'facebook';
+        }
+        if (preg_match('/Instagram/i', $ua) === 1) {
+            return 'instagram';
+        }
+        return '';
     }
 }
