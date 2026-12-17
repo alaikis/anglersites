@@ -603,11 +603,12 @@ MD;
             ],
             [
                 'name' => 'template_create',
-                'description' => '新建模板外观并返回模板 id。tokens 为外观键值：accent/bg/fg/muted 用 #rrggbb，radius 0-28，width 600-1200，font_size 14-20，font_family 取 sans|serif|mono，header_style 取 split|center|minimal，list_style 取 card|plain，hero_title/footer_text 为纯文本；layout 取 default|hero-split|feature-grid|cta-band（页面分栏骨架，默认 default）',
+                'description' => '新建模板外观并返回模板 id。tokens 为外观键值：accent/bg/fg/muted 用 #rrggbb，radius 0-28，width 600-1200，font_size 14-20，font_family 取 sans|serif|mono，header_style 取 split|center|minimal，list_style 取 card|plain，hero_title/footer_text 为纯文本；body 为首页/模板 HTML 骨架（支持 [[field:title]] / [[site:name]] / [[token:accent]] 等标签、when 条件与 variant 槽）；css 为自定义 CSS；layout 取 default|hero-split|feature-grid|cta-band（页面分栏骨架，默认 default）',
                 'scope' => 'site:write',
                 'inputSchema' => $obj([
                     'name' => $str('模板名称'),
                     'tokens' => ['type' => 'object', 'description' => '外观 token 键值对', 'additionalProperties' => true],
+                    'body' => $str('模板 HTML 骨架（可选，≤200KB；支持 [[field:title]] 等标签 / when 条件 / variant 槽）'),
                     'css' => $str('自定义 CSS（可选，会过滤脚本与外部链接）'),
                     'layout' => ['type' => 'string', 'description' => '页面 layout 预设：default|hero-split|feature-grid|cta-band', 'enum' => ['default', 'hero-split', 'feature-grid', 'cta-band']],
                     'apply' => $bool('创建后立即启用'),
@@ -615,12 +616,13 @@ MD;
             ],
             [
                 'name' => 'template_update',
-                'description' => '修改模板外观：只传要改的字段，tokens 为增量覆盖；layout 可改页面分栏骨架',
+                'description' => '修改模板外观：只传要改的字段，tokens 为增量覆盖；body 改模板 HTML 骨架（空串清空）；css 改自定义 CSS；layout 改页面分栏骨架',
                 'scope' => 'site:write',
                 'inputSchema' => $obj([
                     'id' => $str('模板 ID'),
                     'name' => $str('新名称（可选）'),
                     'tokens' => ['type' => 'object', 'description' => '要覆盖的 token（可选）', 'additionalProperties' => true],
+                    'body' => $str('模板 HTML 骨架（可选，传空串可清空）'),
                     'css' => $str('自定义 CSS（可选，传空串可清空）'),
                     'layout' => ['type' => 'string', 'description' => '页面 layout 预设（可选）', 'enum' => ['default', 'hero-split', 'feature-grid', 'cta-band']],
                     'apply' => $bool('保存后立即启用'),
@@ -1152,8 +1154,9 @@ MD;
             'key' => (string) ($tpl['key'] ?? ''),
             'name' => (string) ($tpl['name'] ?? ''),
             'tokens' => $tpl['tokens'] ?? Templates::defaults(),
-            'css' => (string) ($tpl['css'] ?? ''),
             'body' => (string) ($tpl['body'] ?? ''),
+            'css' => (string) ($tpl['css'] ?? ''),
+            'layout' => (string) ($tpl['layout'] ?? 'default'),
         ];
     }
 

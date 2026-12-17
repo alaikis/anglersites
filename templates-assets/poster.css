@@ -1,7 +1,7 @@
 .p-page{--p-ink:#14110f;--p-paper:#f4efe6;--p-cream:#fff8ee;--p-coral:#ff6f61;--p-teal:#0f6f5c;--p-lime:#d9f26b;--p-line:rgba(20,17,15,.14);background:var(--p-paper);color:var(--p-ink);line-height:1.5;overflow-x:hidden}
 .site-body:has(.p-page){max-width:none;margin:0;padding:0}
 body:has(.p-page){background:#f4efe6}
-.site-body:has(.p-page) + .app-footer{margin-top:0}
+.site-body:has(.p-page) + .site-footer{margin-top:0}
 .p-page *{box-sizing:border-box}
 .p-page a{text-decoration:none}
 .p-page img{max-width:100%;height:auto}

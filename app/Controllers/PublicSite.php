@@ -230,7 +230,7 @@ final class PublicSite
                     . ($noindex ? '<meta name="robots" content="noindex">' : '')
                     . '<title>' . $title . '</title>'
                     . ($tokenCss !== '' ? '<style>' . $tokenCss . '</style>' : '')
-                    . '<link rel="stylesheet" href="/assets/app.v2.css?v=1">'
+                    . '<link rel="stylesheet" href="' . Str::asset('/assets/app.css') . '">'
                     . '</head><body>' . $bodyHtml . '</body></html>';
                 return ['status' => 200, 'html' => $html];
             }
