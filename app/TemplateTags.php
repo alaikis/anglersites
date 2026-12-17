@@ -116,7 +116,8 @@ final class TemplateTags
             ['tag' => '[[asset:apk-main]]', 'desc' => '资源下载链接'],
             ['tag' => '[[route:spring-promo]]', 'desc' => 'slug 路由跳转'],
             ['tag' => '[[field:title variant=hero-title]]', 'desc' => '通用参数：用分身覆盖这个标签的结果'],
-            ['tag' => '[[field:title when="device=mobile"]]', 'desc' => '通用参数：条件成立才输出'],
+            ['tag' => '[[field:title when="device=mobile"]]', 'desc' => '通用参数：条件成立才输出（支持 soul:名称 与 ! 取反）'],
+            ['tag' => '[[page:hero-fb when="soul:fb-ad-target"]]', 'desc' => '引用 pages 条目 body（发布快照，支持 when/variant/嵌套标签）'],
         ];
     }
 
@@ -137,7 +138,7 @@ final class TemplateTags
 
         // when：条件不成立直接不输出（语义和分身完全一致，机器判定字段会被拒）
         if (isset($args['when']) && $args['when'] !== '') {
-            if (!self::when((string) $args['when'], $ctx)) {
+            if (!self::when((string) $args['when'], $ctx, $site)) {
                 return '';
             }
             unset($args['when']);
@@ -207,6 +208,7 @@ final class TemplateTags
             'token' => self::tokenTag($ref, $tokens, $cls),
             'list' => self::listTag($ref, $args, $site, $cls),
             'media' => self::mediaTag($ref, $args, $site, $cls, $locale),
+            'page' => self::pageTag($ref, $args, $site, $ctx, $entry, $tokens, $cls, $locale),
             default => in_array($tag, self::LEGACY, true)
                 ? Shortcodes::render($raw, $site)
                 : $raw,
@@ -432,49 +434,122 @@ final class TemplateTags
         return $out;
     }
 
-    /** when="device=mobile" / when="country!=CN; language in zh-CN,en" */
-    private static function when(string $expr, array $ctx): bool
+    /**
+     * when="device=mobile" / when="country!=CN; language in zh-CN,en"
+     * 支持每一条前加 ! 取反（如 when="!soul:fb-ad-target"），
+     * 支持灵魂引用 soul:名称（取活动灵魂条件命中判定）。
+     */
+    private static function when(string $expr, array $ctx, array $site = []): bool
     {
-        $conds = [];
+        $siteId = (string) ($site['id'] ?? '');
+        $pieces = 0;
         foreach (explode(';', $expr) as $piece) {
             $piece = trim($piece);
             if ($piece === '') {
                 continue;
             }
-            if (!preg_match('#^([a-z_.][a-z0-9_.]*)\s*(!=|>=|<=|=|>|<|\bin\b|\bnot_in\b)\s*(.+)$#i', $piece, $m)) {
+            $pieces++;
+            $negate = false;
+            if (str_starts_with($piece, '!')) {
+                $negate = true;
+                $piece = trim(substr($piece, 1));
+            }
+            $hit = false;
+            if (preg_match('#^soul:([A-Za-z0-9_\\-]{1,120})$#', $piece, $m)) {
+                $conds = null;
+                if ($siteId !== '' && class_exists('Souls')) {
+                    $conds = Souls::conditionsByName($siteId, $m[1]);
+                }
+                $hit = $conds !== null && $conds !== [] && Conditions::matches($conds, $ctx);
+            } else {
+                if (!preg_match('#^([a-z_.][a-z0-9_.]*)\s*(!=|>=|<=|=|>|<|\bin\b|\bnot_in\b)\s*(.+)$#i', $piece, $m)) {
+                    return false;
+                }
+                $field = strtolower(trim($m[1]));
+                $rawOp = strtolower(trim($m[2]));
+                $rawVal = trim($m[3], " \t\"'");
+                $op = match ($rawOp) {
+                    '=' => 'eq',
+                    '!=' => 'neq',
+                    '>' => 'gt',
+                    '>=' => 'gte',
+                    '<' => 'lt',
+                    '<=' => 'lte',
+                    'in' => 'in',
+                    'not_in' => 'not_in',
+                    default => 'eq',
+                };
+                $value = $op === 'in' || $op === 'not_in'
+                    ? array_values(array_filter(array_map('trim', explode(',', $rawVal)), static fn (string $s): bool => $s !== ''))
+                    : $rawVal;
+                $one = ['all' => [['field' => $field, 'op' => $op, 'value' => $value]]];
+                // 机器判定字段（is_bot/risk_score 之类）在 Conditions 里会被拒绝，这里直接当作不成立
+                try {
+                    Conditions::assert($one);
+                    $hit = Conditions::matches($one, $ctx);
+                } catch (Throwable $e) {
+                    error_log('[template-tags] when 条件被拒：' . $expr . ' → ' . $e->getMessage());
+                    return false;
+                }
+            }
+            if ($negate) {
+                $hit = !$hit;
+            }
+            if (!$hit) {
                 return false;
             }
-            $field = strtolower(trim($m[1]));
-            $rawOp = strtolower(trim($m[2]));
-            $rawVal = trim($m[3], " \t\"'");
-            $op = match ($rawOp) {
-                '=' => 'eq',
-                '!=' => 'neq',
-                '>' => 'gt',
-                '>=' => 'gte',
-                '<' => 'lt',
-                '<=' => 'lte',
-                'in' => 'in',
-                'not_in' => 'not_in',
-                default => 'eq',
-            };
-            $value = $op === 'in' || $op === 'not_in'
-                ? array_values(array_filter(array_map('trim', explode(',', $rawVal)), static fn (string $s): bool => $s !== ''))
-                : $rawVal;
-            $conds[] = ['field' => $field, 'op' => $op, 'value' => $value];
         }
-        if ($conds === []) {
-            return false;
+        return $pieces > 0;
+    }
+
+    /**
+     * [[page:slug]]：引用本站 pages 集合里某个已发布条目的 body（发布快照）。
+     * 支持通用 when（含 soul: 与 !）、variant 覆盖；body 内标签按当前条目上下文再展开（深度限 3）。
+     */
+    private static function pageTag(
+        string $ref,
+        array $args,
+        array $site,
+        array $ctx,
+        ?array $entry,
+        array $tokens,
+        string $cls,
+        string $locale = ''
+    ): string {
+        static $depth = 0;
+        $siteId = (string) ($site['id'] ?? '');
+        $slug = trim($ref);
+        if ($siteId === '' || $slug === '' || $depth >= 3) {
+            return '';
         }
-        $all = ['all' => $conds];
-        // 机器判定字段（is_bot/risk_score 之类）在 Conditions 里会被拒绝，这里直接当作不成立
         try {
-            Conditions::assert($all);
+            $col = Db::one("SELECT * FROM collections WHERE site_id = ? AND slug = 'pages' AND deleted_at IS NULL", [$siteId]);
+            if ($col === null) {
+                return '';
+            }
+            $page = Entries::publicFind($siteId, $col, $slug);
+            if ($page === null) {
+                return '';
+            }
+            $html = Render::entryBody($page, $ctx, false);
+            if (trim($html) === '') {
+                return '';
+            }
+            $depth++;
+            try {
+                // 动态：用当前条目上下文展开 body 里的模板标签（如 [[field:title]]）
+                $html = self::renderBody($html, $site, $ctx, $entry, null, $tokens, $locale);
+            } finally {
+                $depth--;
+            }
+            if ($cls !== '' && $html !== '') {
+                return '<div' . $cls . '>' . $html . '</div>';
+            }
+            return $html;
         } catch (Throwable $e) {
-            error_log('[template-tags] when 条件被拒：' . $expr . ' → ' . $e->getMessage());
-            return false;
+            error_log('[template-tags] page:' . $slug . ' 渲染失败 → ' . $e->getMessage());
+            return '';
         }
-        return Conditions::matches($all, $ctx);
     }
 
     private static function entryUrl(?array $entry): string

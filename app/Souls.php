@@ -159,6 +159,24 @@ final class Souls
         return is_array($c) ? $c : null;
     }
 
+    /** 按名称（或 id）取活动灵魂的条件，供模板 when="soul:xxx" 引用 */
+    public static function conditionsByName(string $siteId, string $name): ?array
+    {
+        $name = trim($name);
+        if ($siteId === '' || $name === '') {
+            return null;
+        }
+        $row = Db::one(
+            'SELECT * FROM variant_souls WHERE site_id = ? AND (name = ? OR id = ?) AND deleted_at IS NULL AND status = ? LIMIT 1',
+            [$siteId, $name, $name, 'active']
+        );
+        if ($row === null) {
+            return null;
+        }
+        $c = json_decode((string) $row['conditions_json'], true);
+        return is_array($c) ? $c : null;
+    }
+
     public static function status(string $s): string
     {
         $s = strtolower(trim($s));
