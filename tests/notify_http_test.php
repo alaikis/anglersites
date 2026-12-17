@@ -125,6 +125,7 @@ ok('/contact 200', $r['status'] === 200, 'status=' . $r['status']);
 ok('页面渲染 contact-form', str_contains($r['body'], 'class="contact-form"') && str_contains($r['body'], 'name="contact_form"'));
 ok('表单 action 指向 /contact', str_contains($r['body'], 'action="/contact#contact-form"'));
 ok('短代码已展开（无原始 [[contact:form]]）', !str_contains($r['body'], '[[contact:form]]'));
+ok('页面注入客户端环境 cookie bootstrap', str_contains($r['body'], 'client_tz=') && str_contains($r['body'], 'Intl.DateTimeFormat') && str_contains($r['body'], 'client_wd='));
 
 // 2) POST 提交
 $r2 = http2('POST', $base . '/contact', ['Host: ' . $domain], http_build_query([

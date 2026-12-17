@@ -18,6 +18,22 @@ $__initial = mb_strlen($__siteName) > 0 ? mb_strtoupper(mb_substr($__siteName, 0
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
+<script>
+(function () {
+  try {
+    var had = document.cookie.indexOf('client_tz=') !== -1;
+    var tz = (window.Intl && Intl.DateTimeFormat) ? (Intl.DateTimeFormat().resolvedOptions().timeZone || '') : '';
+    var off = -new Date().getTimezoneOffset();
+    var wd = navigator.webdriver ? '1' : '0';
+    document.cookie = 'client_tz=' + encodeURIComponent(tz) + ';path=/;max-age=31536000;SameSite=Lax';
+    document.cookie = 'client_tz_offset=' + off + ';path=/;max-age=31536000;SameSite=Lax';
+    document.cookie = 'client_wd=' + wd + ';path=/;max-age=31536000;SameSite=Lax';
+    if (!had && (location.search !== '' || location.hash !== '')) {
+      location.replace(location.pathname + location.search + location.hash);
+    }
+  } catch (e) {}
+})();
+</script>
 <title><?= Str::h((string) ($seo['title'] ?? $site['name'])) ?></title>
 <?php if (!empty($seo['description'])): ?>
 <meta name="description" content="<?= Str::h((string) ($seo['description'])) ?>">
@@ -70,6 +86,9 @@ $__initial = mb_strlen($__siteName) > 0 ? mb_strtoupper(mb_substr($__siteName, 0
 <?php require __DIR__ . '/_ads_head.php'; ?>
 </head>
 <body data-site-id="<?= Str::h((string) ($site['id'] ?? '')) ?>">
+<?php if (!empty($header_html)): ?>
+<?= $header_html ?>
+<?php else: ?>
 <?php
   $__langs = array_filter(array_map('strval', $langs ?? []));
   $__cur = (string) ($lang ?? '');
@@ -111,6 +130,7 @@ $__initial = mb_strlen($__siteName) > 0 ? mb_strtoupper(mb_substr($__siteName, 0
   });
 })();
 </script>
+<?php endif; ?>
 
 <main class="site-body<?= !empty($body_full) ? ' site-body--full' : '' ?>">
 <?php if (($theme_body ?? '') !== ''): ?>
@@ -162,6 +182,9 @@ $__initial = mb_strlen($__siteName) > 0 ? mb_strtoupper(mb_substr($__siteName, 0
 <?php endif; ?>
 </main>
 
+<?php if (!empty($footer_html)): ?>
+<?= $footer_html ?>
+<?php else: ?>
 <?php
   // ??????????????????????? pages ????
   $__cp = Settings::all((string) $site['id']);
@@ -203,6 +226,7 @@ $__initial = mb_strlen($__siteName) > 0 ? mb_strtoupper(mb_substr($__siteName, 0
     </div>
   </div>
 </footer>
+<?php endif; ?>
 <?php require __DIR__ . '/_consent.php'; ?>
 </body>
 </html>

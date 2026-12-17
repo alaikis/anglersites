@@ -75,6 +75,8 @@ echo "-- 专项：notifications_test（通知体系：SMTP/渠道/投递/联系�
 php tests/notifications_test.php || FAIL=1
 echo "-- 专项：notify_http_test（联系表单提交 + 通知中心/设置页 HTTP）--"
 php tests/notify_http_test.php "${BASE}" || FAIL=1
+echo "-- 专项：trust_signals_test（严格信任信号：真人/时区对齐/机器字段禁区）--"
+php tests/trust_signals_test.php || FAIL=1
 echo "-- 基线：e2e --"
 php tests/e2e.php "${BASE}" || FAIL=1
 

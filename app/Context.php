@@ -34,6 +34,8 @@ final class Context
         'referrer_host', 'utm_source', 'utm_medium', 'utm_campaign',
         'traffic_type', 'source_platform', 'source_detail', 'click_id',
         'time', 'day_of_week', 'bucket', 'is_new_visitor', 'entry_tag',
+        // 严格信任信号（由客户端 JS cookie + 服务端判定得出；缺失/不一致一律不通过）
+        'is_human', 'timezone', 'tz_country', 'tz_match',
     ];
 
     /** @return array<string,mixed> */
@@ -62,6 +64,9 @@ final class Context
         $botKind = (string) ($bot['kind'] ?? 'human');
         $botPlatform = (string) ($bot['platform'] ?? '');
         $crawlKind = self::crawlKindOf($botKind, $botPlatform);
+        // 严格信任信号（宁可错过不放过）：真人判定 + 浏览器时区与 IP 国家/时差一致
+        $client = self::clientSignals((string) ($geo['country'] ?? ''));
+        $isHuman = (!empty($bot['is_human']) && $botKind === 'human' && $client['webdriver'] !== '1') ? '1' : '0';
 
         return self::$cache = [
             'device' => self::device($ua),
@@ -85,6 +90,11 @@ final class Context
             'bucket' => self::bucket(),
             'is_new_visitor' => self::isNewVisitor(),
             'entry_tag' => null,
+            // 严格信任信号（进 FIELDS，可用于条件；缺失/不一致按不命中）
+            'is_human' => $isHuman,
+            'timezone' => $client['timezone'],
+            'tz_country' => $client['tz_country'],
+            'tz_match' => $client['tz_match'],
             // ---- 观测字段（只读，不进 FIELDS）----
             'is_bot' => $botKind === 'human'
                 ? 'human'
@@ -457,5 +467,49 @@ final class Context
             return $m !== '' ? $platform . '_' . $m : $platform . '_paid';
         }
         return $platform . '_' . $trafficType;
+    }
+
+    /**
+     * 客户端环境信号（JS 写入 cookie，用于严格反伪装/反 VPN 判定）：
+     *   client_tz        : 浏览器 IANA 时区（Intl.DateTimeFormat().resolvedOptions().timeZone）
+     *   client_tz_offset : 浏览器 UTC 偏移分钟（-new Date().getTimezoneOffset()）
+     *   client_wd        : navigator.webdriver ? '1' : '0'
+     * 缺失、非法或与 IP 国家/时区偏移不一致一律按「不通过」处理（宁可错过，不放过）。
+     * @return array{timezone:string,tz_country:string,tz_match:string,webdriver:string}
+     */
+    public static function clientSignals(string $country): array
+    {
+        $tzRaw = trim(urldecode((string) (Req::cookie('client_tz') ?? '')));
+        $offRaw = trim((string) (Req::cookie('client_tz_offset') ?? ''));
+        $wd = trim((string) (Req::cookie('client_wd') ?? ''));
+        $tz = '';
+        $tzCountry = '';
+        $tzMatch = '0';
+        if ($tzRaw !== '' && strlen($tzRaw) <= 64 && preg_match('#^[A-Za-z0-9_+\-/]+$#', $tzRaw) === 1
+            && in_array($tzRaw, DateTimeZone::listIdentifiers(DateTimeZone::ALL_WITH_BC), true)) {
+            try {
+                $zone = new DateTimeZone($tzRaw);
+                $loc = $zone->getLocation();
+                $tz = $tzRaw;
+                $tzCountry = is_array($loc) ? strtoupper(trim((string) ($loc['country_code'] ?? ''))) : '';
+                $cc = strtoupper(trim($country));
+                if ($tzCountry !== '' && $cc !== '' && $tzCountry === $cc && preg_match('/^-?\d{1,4}$/', $offRaw) === 1) {
+                    $actual = (int) round($zone->getOffset(new DateTimeImmutable('now')) / 60);
+                    if (abs($actual - (int) $offRaw) <= 60) {
+                        $tzMatch = '1';
+                    }
+                }
+            } catch (Throwable $e) {
+                $tz = '';
+                $tzCountry = '';
+                $tzMatch = '0';
+            }
+        }
+        return [
+            'timezone' => $tz,
+            'tz_country' => $tzCountry,
+            'tz_match' => $tzMatch,
+            'webdriver' => $wd === '1' ? '1' : '0',
+        ];
     }
 }
