@@ -200,6 +200,9 @@ final class PublicSite
         $posts = [];
         $activeCollection = null;
 
+        // 首页设计（page_designs.slug=home，已发布）：首页的新模型，不再依赖模板 body / 首页条目
+        $homeDesign = ($template === null && ($path === '' || $path === '/')) ? PageDesign::home($siteId) : null;
+
         if (preg_match('#^/post/([^/]+)/?$#', $path, $m)) {
             $view = 'post';
             $activeCollection = $collectionMap['posts'] ?? null;
@@ -214,7 +217,7 @@ final class PublicSite
             }
         } elseif (preg_match('#^/design/([^/]+)/?$#', $path, $m)) {
             $slug = rawurldecode($m[1]);
-            $design = PageDesign::getBySlug($siteId, $slug);
+            $design = $slug === PageDesign::HOME_SLUG ? null : PageDesign::getBySlug($siteId, $slug);
             if ($design) {
                 $doc = json_decode((string) $design['blocks_json'], true) ?: ['sections' => []];
                 $designSettings = json_decode((string) $design['settings_json'], true) ?: [];
@@ -233,18 +236,23 @@ final class PublicSite
             }
             return ['status' => 404, 'html' => '<!doctype html><meta charset="utf-8"><title>404</title><h1>404</h1><p>页面不存在。</p><p><a href="/">回首页</a></p>'];
         } elseif ($path === '/' || $path === '') {
-            // 根路径：后台指定过首页就用那条页面，没指定才回落到文章列表
-            $home = Home::get($siteId);
-            if ($home !== null) {
-                $view = 'page';
-                $entry = $home['entry'];
-                $activeCollection = $home['collection'];
-            }
-            $posts = [];
-            if ($home === null && isset($collectionMap['posts'])) {
-                foreach (Entries::publicList($siteId, $collectionMap['posts'], 20, 0) as $p) {
-                    $p['collection_slug'] = 'posts';
-                    $posts[] = $p;
+            if ($homeDesign !== null) {
+                // 首页设计接管首页：不读首页条目、不列文章
+                $posts = [];
+            } else {
+                // 根路径：后台指定过首页就用那条页面，没指定才回落到文章列表
+                $home = Home::get($siteId);
+                if ($home !== null) {
+                    $view = 'page';
+                    $entry = $home['entry'];
+                    $activeCollection = $home['collection'];
+                }
+                $posts = [];
+                if ($home === null && isset($collectionMap['posts'])) {
+                    foreach (Entries::publicList($siteId, $collectionMap['posts'], 20, 0) as $p) {
+                        $p['collection_slug'] = 'posts';
+                        $posts[] = $p;
+                    }
                 }
             }
         } else {
@@ -352,24 +360,51 @@ final class PublicSite
         $theme = $template ?? Templates::active($siteId);
         $themeCss = Templates::css($theme['tokens'] ?? [], (string) ($theme['css'] ?? ''));
 
+        // ── 首页（新模型）：独立的整页设计文档（page_designs.slug=home）优先 ──
+        // 渲染 section > columns > blocks（16 组件 + when 条件 + 自由画布），全出血铺在
+        // 共享的 header/footer 框架里；未配置首页设计时回退旧路径（首页条目 + 模板 body）。
+        $bodyFull = false;
+        $homeDesignDoc = null;
+        $homeDesignSettings = [];
+        if ($homeDesign !== null) {
+            $homeDesignDoc = json_decode((string) $homeDesign['blocks_json'], true);
+            $homeDesignDoc = is_array($homeDesignDoc) ? $homeDesignDoc : ['sections' => []];
+            $homeDesignSettings = json_decode((string) $homeDesign['settings_json'], true);
+            $homeDesignSettings = is_array($homeDesignSettings) ? $homeDesignSettings : [];
+        }
+
         // 分身的合并顺序是固定的：entry → block → tag。
         // entry / block 上面已经合进 $entry 了；tag 分身在这里展开标签时现场解析，互不打架。
         // 模板 body 是首页落地页骨架（hero/features/CTA 等），只属于首页和模板预览；
         // 其他页面（政策页 / 通用页 / 文章详情）只渲染条目内容，与首页共享 site.php 的 header/footer。
         $themeBody = '';
-        $bodySource = trim((string) ($theme['body'] ?? ''));
-        $isHome = ($path === '' || $path === '/');
-        if ($bodySource !== '' && ($isHome || $template !== null)) {
-            $viewerLocale = (string) ($ctx['language'] ?? '');
-            $themeBody = TemplateTags::renderBody(
-                $bodySource,
-                $site,
-                $ctx,
-                $entry,
-                null,
-                $theme['tokens'] ?? [],
-                $viewerLocale
-            );
+        if ($homeDesignDoc !== null) {
+            $themeBody = PageDesign::render($homeDesignDoc, $siteId, $ctx);
+            $bodyFull = $themeBody !== '';
+            $designCss = PageDesign::css($homeDesignSettings);
+            if ($designCss !== '') {
+                $themeCss .= "\n" . $designCss;
+            }
+            // 首页设计：SEO 按站点级首页（canonical /）计算，noindex 由设计设置控制
+            $seo = Render::seo($site, $settings, null, '', [], '', $lang);
+            if (!empty($homeDesignSettings['noindex'])) {
+                $seo['indexable'] = false;
+            }
+        } else {
+            $bodySource = trim((string) ($theme['body'] ?? ''));
+            $isHome = ($path === '' || $path === '/');
+            if ($bodySource !== '' && ($isHome || $template !== null)) {
+                $viewerLocale = (string) ($ctx['language'] ?? '');
+                $themeBody = TemplateTags::renderBody(
+                    $bodySource,
+                    $site,
+                    $ctx,
+                    $entry,
+                    null,
+                    $theme['tokens'] ?? [],
+                    $viewerLocale
+                );
+            }
         }
 
         // 多语言切换器数据源：站点注册语言优先；未注册时回落到页面条目的实际语言集合
@@ -401,6 +436,7 @@ final class PublicSite
             'theme' => $theme,
             'theme_css' => $themeCss,
             'theme_body' => $themeBody,
+            'body_full' => $bodyFull,
             'langs' => $langs,
             'lang' => $lang,
             'path' => $path,

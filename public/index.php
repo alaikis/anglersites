@@ -262,11 +262,13 @@ $r->get('/admin/ads/meta/oauth/callback', [Admin::class, 'metaOauthCallback']);
 $r->post('/admin/s/{site}/ads/meta/oauth/pick', [Admin::class, 'metaOauthPick']);
 $r->post('/admin/s/{site}/ads/meta/oauth/disconnect', [Admin::class, 'metaOauthDisconnect']);
 
-// 整页设计器
+// 整页设计器（含首页设计）
 $r->get('/admin/s/{site}/page-designs', [Admin::class, 'pageDesigns']);
 $r->post('/admin/s/{site}/page-designs', [Admin::class, 'pageDesignCreate']);
+$r->get('/admin/s/{site}/page-designs/home', [Admin::class, 'pageDesignHome']);
 $r->get('/admin/s/{site}/page-designs/{id}/edit', [Admin::class, 'pageDesignEdit']);
 $r->post('/admin/s/{site}/page-designs/{id}', [Admin::class, 'pageDesignSave']);
+$r->post('/admin/s/{site}/page-designs/{id}/status', [Admin::class, 'pageDesignStatus']);
 $r->post('/admin/s/{site}/page-designs/{id}/delete', [Admin::class, 'pageDesignDelete']);
 
 // 后台访问控制（登录区域 / IP / 时段）

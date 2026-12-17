@@ -20,6 +20,7 @@ final class PageDesign
     public const MAX_SECTIONS = 100;
     public const MAX_COLS     = 4;
     public const MAX_BLOCKS   = 300; // per section
+    public const HOME_SLUG    = 'home'; // 保留 slug：站点首页设计
 
     /** 生成 pd_ 前缀 ID */
     public static function newId(): string
@@ -62,6 +63,40 @@ final class PageDesign
             $sql .= " AND status = 'published'";
         }
         return Db::one($sql, $params);
+    }
+
+    /* ---------------- 首页设计（slug = home） ---------------- */
+
+    /** 已发布的首页设计（前台 `/` 渲染用） */
+    public static function home(string $siteId): ?array
+    {
+        return self::getBySlug($siteId, self::HOME_SLUG, true);
+    }
+
+    /** 后台「首页设计」入口：有就返回现有（任意状态），没有就建一条草稿 */
+    public static function getOrCreateHome(string $siteId): array
+    {
+        $row = Db::one(
+            'SELECT * FROM page_designs WHERE site_id = ? AND slug = ? AND deleted_at IS NULL',
+            [$siteId, self::HOME_SLUG]
+        );
+        if ($row !== null) {
+            return $row;
+        }
+        return self::create($siteId, self::HOME_SLUG, '首页');
+    }
+
+    /** 发布 / 下线（站点归属校验 + CAS 乐观锁） */
+    public static function setStatus(string $siteId, string $id, string $status): array
+    {
+        if (!in_array($status, ['draft', 'published', 'trashed'], true)) {
+            throw new HttpError('非法状态', 422);
+        }
+        $row = self::get($id);
+        if (!$row || (string) $row['site_id'] !== $siteId) {
+            throw new HttpError('设计不存在', 404);
+        }
+        return self::update($id, ['status' => $status], (int) $row['_rev']);
     }
 
     public static function create(string $siteId, string $slug, string $name = ''): array

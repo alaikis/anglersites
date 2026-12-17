@@ -2992,16 +2992,47 @@ final class Admin
     public static function pageDesignCreate(array $args): void
     {
         $c = self::ctx((string) $args['site'], 'settings');
+        Auth::assertCsrf();
         $sid = (string) $c['site']['id'];
-        if (Str::h((string) ($_POST['slug'] ?? '')) === '' && Str::h((string) ($_POST['name'] ?? '')) === '') {
+        $slugIn = Str::h((string) ($_POST['slug'] ?? ''));
+        $nameIn = Str::h((string) ($_POST['name'] ?? ''));
+        if ($slugIn === '' && $nameIn === '') {
             self::go((string) $c['site']['slug'], '/page-designs', '请填写 slug 或名称', 'error');
             return;
         }
+        if (Str::slugOf($slugIn !== '' ? $slugIn : $nameIn) === PageDesign::HOME_SLUG) {
+            self::go((string) $c['site']['slug'], '/page-designs', '', '首页设计请点「首页设计」入口创建');
+            return;
+        }
         try {
-            $d = PageDesign::create($sid, Str::h((string) ($_POST['slug'] ?? '')), Str::h((string) ($_POST['name'] ?? '')));
+            PageDesign::create($sid, $slugIn, $nameIn);
             self::go((string) $c['site']['slug'], '/page-designs', '整页设计已创建');
         } catch (HttpError $e) {
             self::go((string) $c['site']['slug'], '/page-designs', $e->getMessage(), 'error');
+        }
+    }
+
+    /** 首页设计入口：没有就建一条草稿，然后直接进编辑器 */
+    public static function pageDesignHome(array $args): void
+    {
+        $c = self::ctx((string) $args['site'], 'settings');
+        $d = PageDesign::getOrCreateHome((string) $c['site']['id']);
+        self::go((string) $c['site']['slug'], '/page-designs/' . $d['id'] . '/edit');
+    }
+
+    public static function pageDesignStatus(array $args): void
+    {
+        $c = self::ctx((string) $args['site'], 'settings');
+        Auth::assertCsrf();
+        $slug = (string) $c['site']['slug'];
+        $status = (string) Req::input('status', 'draft');
+        $exists = PageDesign::get((string) $args['id']);
+        $isHome = $exists !== null && (string) $exists['slug'] === PageDesign::HOME_SLUG;
+        try {
+            PageDesign::setStatus((string) $c['site']['id'], (string) $args['id'], $status);
+            self::go($slug, '/page-designs', ($isHome ? '首页设计' : '设计') . ($status === 'published' ? '已发布' : '已下线'));
+        } catch (HttpError $e) {
+            self::go($slug, '/page-designs', $e->getMessage(), 'error');
         }
     }
 
@@ -3025,6 +3056,7 @@ final class Admin
     public static function pageDesignSave(array $args): void
     {
         $c = self::ctx((string) $args['site'], 'settings');
+        Auth::assertCsrf();
         $sid = (string) $c['site']['id'];
         $d = PageDesign::get((string) $args['id']);
         if (!$d || (string) $d['site_id'] !== $sid) {
@@ -3055,6 +3087,13 @@ final class Admin
     public static function pageDesignDelete(array $args): void
     {
         $c = self::ctx((string) $args['site'], 'settings');
+        Auth::assertCsrf();
+        $sid = (string) $c['site']['id'];
+        $d = PageDesign::get((string) $args['id']);
+        if (!$d || (string) $d['site_id'] !== $sid) {
+            self::go((string) $c['site']['slug'], '/page-designs', '设计不存在', 'error');
+            return;
+        }
         PageDesign::delete((string) $args['id']);
         self::go((string) $c['site']['slug'], '/page-designs', '已删除');
     }

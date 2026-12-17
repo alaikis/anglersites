@@ -67,6 +67,10 @@ echo "-- 专项：ads_test（广告配置门控/同意/CAPI+MP 载荷/event_id �
 php tests/ads_test.php "${BASE}" || FAIL=1
 echo "-- 专项：ads_meta_test（Meta 广告一键接入 OAuth/Pixel 发现/配置写入）--"
 php tests/ads_meta_test.php || FAIL=1
+echo "-- 专项：page_design_test（整页设计器 CRUD/嵌套渲染/兼容/全局样式）--"
+php tests/page_design_test.php || FAIL=1
+echo "-- 专项：home_design_test（首页设计文档优先/条件区块/回退零回归）--"
+php tests/home_design_test.php || FAIL=1
 echo "-- 基线：e2e --"
 php tests/e2e.php "${BASE}" || FAIL=1
 

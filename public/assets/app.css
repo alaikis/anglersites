@@ -145,6 +145,17 @@ tr:hover td{background:#fcfcfd}
 .site-header{border-bottom:1px solid var(--c-border);background:var(--c-surface)}
 .site-header .wrap{max-width:760px;margin:0 auto;padding:var(--s4) var(--s5);display:flex;align-items:center;justify-content:space-between}
 .site-body{max-width:760px;margin:0 auto;padding:var(--s6) var(--s5)}
+/* 首页设计（整页设计文档）全出血：section/columns/blocks 自己控制内边距 */
+.site-body--full{max-width:none;max-width:100%;margin:0;padding:0;background:#fff}
+.pd-doc{width:100%;background:#fff}
+.pd-section{width:100%;position:relative;box-sizing:border-box}
+.pd-section-inner{box-sizing:border-box;width:100%;padding-left:clamp(14px,4vw,32px);padding-right:clamp(14px,4vw,32px)}
+.pd-col{min-width:0;box-sizing:border-box}
+.pd-doc .blk-doc{max-width:1200px;margin:0 auto;width:100%}
+@media (max-width:760px){
+  .site-body--full .pd-section-inner{display:block !important;max-width:100% !important;padding-left:14px;padding-right:14px}
+  .site-body--full .pd-col{width:100% !important;padding-left:0 !important;padding-right:0 !important}
+}
 .post-list{display:flex;flex-direction:column;gap:var(--s5)}
 .post-item h2{font-size:17px;margin-bottom:var(--s1)}
 .post-item p{margin:0;color:var(--c-muted);font-size:13.5px}

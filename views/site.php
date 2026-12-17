@@ -118,7 +118,7 @@ $ads = Ads::config((string) $site['id']);
 })();
 </script>
 
-<main class="site-body">
+<main class="site-body<?= !empty($body_full) ? ' site-body--full' : '' ?>">
 <?php if (($theme_body ?? '') !== ''): ?>
 <?= $theme_body ?>
 <?php else: ?>

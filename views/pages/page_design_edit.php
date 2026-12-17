@@ -6,17 +6,27 @@
 /** @var array $site */
 $base = '/admin/s/' . $site['slug'];
 $di = $design['id'];
+$isHome = (string) ($design['slug'] ?? '') === PageDesign::HOME_SLUG;
 $docJson = json_encode($doc, JSON_UNESCAPED_UNICODE);
 $setJson = json_encode($settings, JSON_UNESCAPED_UNICODE);
 ?>
 <div class="page-head">
   <div>
-    <h1>整页设计 · <?= Str::h($design['slug']) ?></h1>
-    <div class="sub">section → columns → blocks 三层嵌套，拖拽组件到画布，所见即所得。</div>
+    <h1><?= $isHome ? '首页设计' : '整页设计 · ' . Str::h($design['slug']) ?>
+      <span class="badge <?= $design['status'] === 'published' ? 'badge-success' : 'badge-muted' ?>" style="vertical-align:middle;font-size:12px"><?= $design['status'] === 'published' ? '已发布' : '草稿' ?></span>
+    </h1>
+    <div class="sub"><?= $isHome ? '首页 `/` 的整页布局（section / columns / blocks，支持条件区块）；发布后生效。' : 'section → columns → blocks 三层嵌套，拖拽组件到画布，所见即所得。' ?></div>
   </div>
   <div>
     <a class="btn" href="<?= $base ?>/page-designs">← 列表</a>
-    <a class="btn" target="_blank" href="/design/<?= Str::h($design['slug']) ?>">看前台</a>
+    <a class="btn" target="_blank" href="<?= $isHome ? '/' : '/design/' . Str::h($design['slug']) ?>">看前台</a>
+    <?php if ($design['status'] !== 'trashed'): ?>
+      <form method="post" action="<?= Str::h($base) ?>/page-designs/<?= Str::h($di) ?>/status" style="display:inline">
+        <input type="hidden" name="_csrf" value="<?= Str::h(Auth::csrf()) ?>">
+        <input type="hidden" name="status" value="<?= $design['status'] === 'published' ? 'draft' : 'published' ?>">
+        <button class="btn btn-sm" type="submit"><?= $design['status'] === 'published' ? '下线' : '发布' ?></button>
+      </form>
+    <?php endif; ?>
     <button type="submit" form="pd-save-form" class="btn btn-primary">保存</button>
   </div>
 </div>
@@ -48,7 +58,7 @@ $setJson = json_encode($settings, JSON_UNESCAPED_UNICODE);
     <div class="pd-canvas-viewport" id="pd-viewport">
       <div class="pd-canvas-surface" id="pd-surface">
         <form id="pd-save-form" method="post" action="<?= $base ?>/page-designs/<?= Str::h($di) ?>">
-          <input type="hidden" name="_csrf" value="<?= Str::h($site['csrf'] ?? '') ?>">
+          <input type="hidden" name="_csrf" value="<?= Str::h(Auth::csrf()) ?>">
           <input type="hidden" name="_rev" value="<?= (int) $design['_rev'] ?>">
           <input type="hidden" name="blocks_json" id="pd-blocks-json" value="">
           <input type="hidden" name="settings_json" id="pd-settings-json" value="">
@@ -130,7 +140,7 @@ $setJson = json_encode($settings, JSON_UNESCAPED_UNICODE);
 window.__PD = {
   designId: <?= json_encode($di) ?>,
   slug: <?= json_encode($design['slug']) ?>,
-  csrf: <?= json_encode($site['csrf'] ?? '') ?>,
+  csrf: <?= json_encode(Auth::csrf()) ?>,
   doc: <?= $docJson ?>,
   settings: <?= $setJson ?>,
   tokens: <?= json_encode($tokens) ?>,
