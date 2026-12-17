@@ -12,6 +12,7 @@ declare(strict_types=1);
  *   [[term:category/guides]]              → 分类归档链接
  *   [[term:category/guides list=5]]       → 分类下的文章列表
  *   [[terms:category]]                    → 全部分类名列表
+ *   [[contact:form]]                      → 联系表单（提交后落库并按通知渠道推送）
  *
  * 认不出的标签原样留着，不报错、不留半截 HTML。
  *
@@ -42,6 +43,7 @@ final class Shortcodes
                     'route' => self::route($siteId, $ref, $args),
                     'term' => self::term($siteId, $ref, $args),
                     'terms' => self::terms($siteId, $ref, $args),
+                    'contact' => self::contact($siteId, $ref, $args),
                     default => $m[0],
                 };
             } catch (Throwable) {
@@ -62,8 +64,19 @@ final class Shortcodes
             ['tag' => '[[term:category/分类slug]]', 'desc' => '分类归档链接'],
             ['tag' => '[[term:category/分类slug list=5]]', 'desc' => '分类下最新 N 篇文章列表'],
             ['tag' => '[[terms:category]]', 'desc' => '全部分类名列表'],
-            ['tag' => '[[terms:tag]]', 'desc' => '全部标签列表'],
+            ['tag' => '[[terms:tag]]', 'desc' => '全部标签名列表'],
+            ['tag' => '[[contact:form]]', 'desc' => '联系表单（提交后落库并按通知渠道推送）'],
         ];
+    }
+
+    private static function contact(string $siteId, string $ref, array $args): string
+    {
+        $ref = strtolower(trim($ref));
+        if ($ref !== 'form' && $ref !== 'contact') {
+            return '';
+        }
+        $site = Db::one('SELECT * FROM sites WHERE id = ?', [$siteId]) ?: ['id' => $siteId, 'name' => ''];
+        return Contact::renderForm($site, $args);
     }
 
     private static function slot(string $siteId, string $ref, array $args): string

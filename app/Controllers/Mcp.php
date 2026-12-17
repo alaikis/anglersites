@@ -747,6 +747,107 @@ MD;
                 'scope' => 'content:write',
                 'inputSchema' => $obj(['id' => $str('变体 ID')], ['id']),
             ],
+            /* ---- 通知中心（渠道 / SMTP / 投递日志 / 联系留言） ---- */
+            [
+                'name' => 'notify_channels_list',
+                'description' => '列出站点通知渠道（email / webhook / telegram；密钥字段打码）',
+                'scope' => 'site:read',
+                'inputSchema' => $obj(),
+            ],
+            [
+                'name' => 'notify_channel_create',
+                'description' => '新建通知渠道。kind=email 需 config{to,subject_prefix?}；webhook 需 config{url,secret?}；telegram 需 config{bot_token,chat_id}。events 默认 ["contact.submitted"]，可含 "*"',
+                'scope' => 'site:write',
+                'inputSchema' => $obj([
+                    'kind' => ['type' => 'string', 'description' => 'email / webhook / telegram', 'enum' => ['email', 'webhook', 'telegram']],
+                    'name' => $str('渠道名称（可选）'),
+                    'config' => ['type' => 'object', 'description' => '渠道配置（按 kind）', 'additionalProperties' => true],
+                    'events' => ['type' => 'array', 'items' => ['type' => 'string'], 'description' => '订阅事件（contact.submitted / notify.test / *）'],
+                    'enabled' => $bool('是否启用（默认 true）'),
+                ], ['kind', 'config']),
+            ],
+            [
+                'name' => 'notify_channel_update',
+                'description' => '更新通知渠道：只传要改的字段，config 为增量合并（密钥留空/******** 保持原值）',
+                'scope' => 'site:write',
+                'inputSchema' => $obj([
+                    'id' => $str('渠道 ID'),
+                    'name' => $str('新名称（可选）'),
+                    'config' => ['type' => 'object', 'description' => '要覆盖的配置（可选）', 'additionalProperties' => true],
+                    'events' => ['type' => 'array', 'items' => ['type' => 'string'], 'description' => '新事件列表（可选）'],
+                    'enabled' => $bool('启用/停用（可选）'),
+                ], ['id']),
+            ],
+            [
+                'name' => 'notify_channel_delete',
+                'description' => '删除通知渠道（软删；历史投递日志保留）',
+                'scope' => 'site:write',
+                'inputSchema' => $obj(['id' => $str('渠道 ID')], ['id']),
+            ],
+            [
+                'name' => 'notify_channel_test',
+                'description' => '向指定渠道发送一条测试通知（notify.test），返回是否成功与错误',
+                'scope' => 'site:write',
+                'inputSchema' => $obj(['id' => $str('渠道 ID')], ['id']),
+            ],
+            [
+                'name' => 'notify_smtp_get',
+                'description' => '读取系统级 SMTP 发信配置（密码打码）',
+                'scope' => 'site:read',
+                'inputSchema' => $obj(),
+            ],
+            [
+                'name' => 'notify_smtp_set',
+                'description' => '保存系统级 SMTP 发信配置（全站共用）。字段：enabled/host/port/encryption(tls|ssl|none)/username/password/from_email/from_name/timeout；密码留空或 ******** 保持原值',
+                'scope' => 'site:write',
+                'inputSchema' => $obj([
+                    'enabled' => $bool('启用'),
+                    'host' => $str('SMTP 主机'),
+                    'port' => ['type' => 'integer', 'description' => '端口（默认 587/465）'],
+                    'encryption' => ['type' => 'string', 'description' => 'tls / ssl / none', 'enum' => ['tls', 'ssl', 'none']],
+                    'username' => $str('用户名'),
+                    'password' => $str('密码/授权码（留空保持）'),
+                    'from_email' => $str('发件邮箱'),
+                    'from_name' => $str('发件人显示名（可选）'),
+                    'timeout' => ['type' => 'integer', 'description' => '超时秒（3-30）'],
+                ]),
+            ],
+            [
+                'name' => 'notify_deliveries_list',
+                'description' => '列出最近通知投递日志（可按 status=sent|failed 过滤）',
+                'scope' => 'content:read',
+                'inputSchema' => $obj([
+                    'status' => ['type' => 'string', 'description' => 'sent / failed / pending（可选）'],
+                    'limit' => ['type' => 'integer', 'description' => '默认 50，最大 200'],
+                ]),
+            ],
+            [
+                'name' => 'notify_delivery_retry',
+                'description' => '重发一条失败的通知投递',
+                'scope' => 'content:write',
+                'inputSchema' => $obj(['id' => $str('投递 ID')], ['id']),
+            ],
+            [
+                'name' => 'contact_messages_list',
+                'description' => '列出最近联系表单留言',
+                'scope' => 'content:read',
+                'inputSchema' => $obj(['limit' => ['type' => 'integer', 'description' => '默认 50，最大 200']]),
+            ],
+            [
+                'name' => 'contact_message_update',
+                'description' => '更新联系留言状态：new / read / spam',
+                'scope' => 'content:write',
+                'inputSchema' => $obj([
+                    'id' => $str('留言 ID'),
+                    'status' => ['type' => 'string', 'description' => 'new / read / spam', 'enum' => ['new', 'read', 'spam']],
+                ], ['id', 'status']),
+            ],
+            [
+                'name' => 'contact_message_delete',
+                'description' => '删除联系留言',
+                'scope' => 'content:write',
+                'inputSchema' => $obj(['id' => $str('留言 ID')], ['id']),
+            ],
         ];
     }
 
@@ -1141,6 +1242,72 @@ MD;
 
             case 'variant_delete':
                 Variants::remove($sid, (string) ($in['id'] ?? ''));
+                return ['ok' => true];
+
+            /* ---- 通知中心 ---- */
+
+            case 'notify_channels_list':
+                return ['channels' => Notifications::listChannels($sid, true)];
+
+            case 'notify_channel_create':
+                $ch = Notifications::createChannel($sid, [
+                    'kind' => (string) ($in['kind'] ?? ''),
+                    'name' => (string) ($in['name'] ?? ''),
+                    'config' => is_array($in['config'] ?? null) ? $in['config'] : [],
+                    'events' => (array) ($in['events'] ?? ['contact.submitted']),
+                    'enabled' => $in['enabled'] ?? true,
+                ]);
+                return ['ok' => true, 'channel' => $ch];
+
+            case 'notify_channel_update':
+                $data = [];
+                if (array_key_exists('name', $in)) {
+                    $data['name'] = (string) $in['name'];
+                }
+                if (array_key_exists('config', $in) && is_array($in['config'])) {
+                    $data['config'] = $in['config'];
+                }
+                if (array_key_exists('events', $in) && is_array($in['events'])) {
+                    $data['events'] = $in['events'];
+                }
+                if (array_key_exists('enabled', $in)) {
+                    $data['enabled'] = $in['enabled'];
+                }
+                return ['ok' => true, 'channel' => Notifications::updateChannel($sid, (string) ($in['id'] ?? ''), $data)];
+
+            case 'notify_channel_delete':
+                Notifications::deleteChannel($sid, (string) ($in['id'] ?? ''));
+                return ['ok' => true];
+
+            case 'notify_channel_test':
+                return Notifications::testChannel($sid, (string) ($in['id'] ?? ''));
+
+            case 'notify_smtp_get':
+                return ['smtp' => Notifications::smtpMasked(), 'ready' => Notifications::smtpReady()];
+
+            case 'notify_smtp_set':
+                Notifications::setSmtp($in);
+                return ['ok' => true, 'smtp' => Notifications::smtpMasked(), 'ready' => Notifications::smtpReady()];
+
+            case 'notify_deliveries_list':
+                return ['deliveries' => Notifications::deliveries(
+                    $sid,
+                    (int) ($in['limit'] ?? 50),
+                    isset($in['status']) ? (string) $in['status'] : null
+                )];
+
+            case 'notify_delivery_retry':
+                return Notifications::retryDelivery($sid, (string) ($in['id'] ?? ''));
+
+            case 'contact_messages_list':
+                return ['messages' => Contact::messages($sid, (int) ($in['limit'] ?? 50))];
+
+            case 'contact_message_update':
+                Contact::updateStatus($sid, (string) ($in['id'] ?? ''), (string) ($in['status'] ?? 'read'));
+                return ['ok' => true];
+
+            case 'contact_message_delete':
+                Contact::delete($sid, (string) ($in['id'] ?? ''));
                 return ['ok' => true];
         }
 

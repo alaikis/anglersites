@@ -71,6 +71,10 @@ echo "-- 专项：page_design_test（整页设计器 CRUD/嵌套渲染/兼容/�
 php tests/page_design_test.php || FAIL=1
 echo "-- 专项：home_design_test（首页设计文档优先/条件区块/回退零回归）--"
 php tests/home_design_test.php || FAIL=1
+echo "-- 专项：notifications_test（通知体系：SMTP/渠道/投递/联系表单单元）--"
+php tests/notifications_test.php || FAIL=1
+echo "-- 专项：notify_http_test（联系表单提交 + 通知中心/设置页 HTTP）--"
+php tests/notify_http_test.php "${BASE}" || FAIL=1
 echo "-- 基线：e2e --"
 php tests/e2e.php "${BASE}" || FAIL=1
 

@@ -1325,6 +1325,8 @@ final class Admin
             'scopes' => Scope::ALL,
             'newToken' => (string) (Req::query('token') ?? '') ?: null,
             'update' => Update::panel(),
+            'smtp' => Notifications::smtpMasked(),
+            'smtpReady' => Notifications::smtpReady(),
             'dicts' => [
                 'languages' => Dicts::languages(),
                 'countries' => Dicts::countries(),
@@ -1411,9 +1413,32 @@ final class Admin
         $sidCached = $sid;
         $post = Req::body();
         $slug0 = (string) $c['site']['slug'];
-        // 一个设置页现在有多个表单（基础 / 本地化 / 广告），按表单标记分别处理，
-        // 避免保存某个表单时把其它表单的 flag 复位。
-        $form = array_key_exists('ads_form', $post) ? 'ads' : (array_key_exists('l10n_form', $post) ? 'l10n' : 'basic');
+        // 一个设置页现在有多个表单（基础 / 本地化 / 广告 / 通知），按表单标记分别处理，
+        // 避免保存某个表单时把其它表单的 flag 复位。通知表单写系统级 SMTP（site_id='0'）。
+        $form = array_key_exists('notify_form', $post) ? 'notify'
+            : (array_key_exists('ads_form', $post) ? 'ads' : (array_key_exists('l10n_form', $post) ? 'l10n' : 'basic'));
+
+        if ($form === 'notify') {
+            try {
+                Notifications::setSmtp([
+                    'enabled' => $post['smtp_enabled'] ?? '0',
+                    'host' => (string) ($post['smtp_host'] ?? ''),
+                    'port' => (int) ($post['smtp_port'] ?? 587),
+                    'encryption' => (string) ($post['smtp_encryption'] ?? 'tls'),
+                    'username' => (string) ($post['smtp_username'] ?? ''),
+                    'password' => (string) ($post['smtp_password'] ?? ''),
+                    'from_email' => (string) ($post['smtp_from_email'] ?? ''),
+                    'from_name' => (string) ($post['smtp_from_name'] ?? ''),
+                    'timeout' => (int) ($post['smtp_timeout'] ?? 10),
+                ]);
+            } catch (HttpError $e) {
+                self::go($slug0, '/settings#notify', '', 'SMTP 保存失败：' . $e->getMessage());
+                return;
+            }
+            Audit::log('site.notify.smtp', $sidCached, 'settings', null, []);
+            self::go($slug0, '/settings#notify', '通知（SMTP）设置已保存');
+            return;
+        }
 
         if ($form === 'l10n') {
             $lang = trim((string) ($post['locale'] ?? ''));
@@ -3096,5 +3121,158 @@ final class Admin
         }
         PageDesign::delete((string) $args['id']);
         self::go((string) $c['site']['slug'], '/page-designs', '已删除');
+    }
+
+    /* ---------------- 通知中心（渠道 / 投递日志 / 联系留言） ---------------- */
+
+    public static function notifications(array $args): void
+    {
+        $c = self::ctx((string) $args['site'], 'notifications');
+        $sid = (string) $c['site']['id'];
+        $editId = trim((string) (Req::query('edit') ?? ''));
+        $editChannel = $editId !== '' ? Notifications::channel($sid, $editId) : null;
+        Res::html(Views::admin('notifications', [
+            'site' => $c['site'],
+            'channels' => Notifications::listChannels($sid, true),
+            'editChannel' => $editChannel,
+            'smtp' => Notifications::smtpMasked(),
+            'smtpReady' => Notifications::smtpReady(),
+            'deliveries' => Notifications::deliveries($sid, 30),
+            'messages' => Contact::messages($sid, 30),
+            'kinds' => Notifications::kindMeta(),
+            'events' => Notifications::EVENTS,
+            'ctx' => $c,
+        ], $c, '通知中心'));
+    }
+
+    public static function notifyChannelSave(array $args): void
+    {
+        Auth::assertCsrf();
+        $c = self::ctx((string) $args['site'], 'notifications');
+        $sid = (string) $c['site']['id'];
+        $slug = (string) $c['site']['slug'];
+        $post = Req::body();
+        $id = trim((string) ($post['id'] ?? ''));
+        $kind = strtolower(trim((string) ($post['kind'] ?? 'email')));
+        if ($id !== '') {
+            $existing = Notifications::channel($sid, $id);
+            if ($existing === null) {
+                self::go($slug, '/notifications', '', '通知渠道不存在');
+                return;
+            }
+            $kind = (string) $existing['kind'];
+        }
+        $cfg = [];
+        if ($kind === 'email') {
+            $cfg = ['to' => (string) ($post['to'] ?? ''), 'subject_prefix' => (string) ($post['subject_prefix'] ?? '')];
+        } elseif ($kind === 'webhook') {
+            $cfg = ['url' => (string) ($post['url'] ?? ''), 'secret' => (string) ($post['secret'] ?? '')];
+        } elseif ($kind === 'telegram') {
+            $cfg = ['bot_token' => (string) ($post['bot_token'] ?? ''), 'chat_id' => (string) ($post['chat_id'] ?? '')];
+        }
+        $data = [
+            'kind' => $kind,
+            'name' => trim((string) ($post['name'] ?? '')),
+            'config' => $cfg,
+            'events' => (array) ($post['events'] ?? []),
+            'enabled' => array_key_exists('enabled', $post) ? '1' : '0',
+        ];
+        try {
+            if ($id === '') {
+                Notifications::createChannel($sid, $data);
+                Audit::log('notify.channel.create', $sid, 'notification_channel', null, ['kind' => $kind]);
+                self::go($slug, '/notifications', '通知渠道已创建');
+            } else {
+                Notifications::updateChannel($sid, $id, $data);
+                Audit::log('notify.channel.update', $sid, 'notification_channel', $id, ['kind' => $kind]);
+                self::go($slug, '/notifications', '通知渠道已更新');
+            }
+        } catch (HttpError $e) {
+            self::go($slug, '/notifications', '', '保存失败：' . $e->getMessage());
+        }
+    }
+
+    public static function notifyChannelToggle(array $args): void
+    {
+        Auth::assertCsrf();
+        $c = self::ctx((string) $args['site'], 'notifications');
+        $sid = (string) $c['site']['id'];
+        $slug = (string) $c['site']['slug'];
+        $ch = Notifications::channel($sid, (string) $args['id']);
+        if ($ch === null) {
+            self::go($slug, '/notifications', '', '通知渠道不存在');
+            return;
+        }
+        Notifications::updateChannel($sid, (string) $args['id'], ['enabled' => $ch['enabled'] ? '0' : '1'], false);
+        self::go($slug, '/notifications', $ch['enabled'] ? '渠道已停用' : '渠道已启用');
+    }
+
+    public static function notifyChannelDelete(array $args): void
+    {
+        Auth::assertCsrf();
+        $c = self::ctx((string) $args['site'], 'notifications');
+        $sid = (string) $c['site']['id'];
+        Notifications::deleteChannel($sid, (string) $args['id']);
+        self::go((string) $c['site']['slug'], '/notifications', '通知渠道已删除');
+    }
+
+    public static function notifyChannelTest(array $args): void
+    {
+        Auth::assertCsrf();
+        $c = self::ctx((string) $args['site'], 'notifications');
+        $sid = (string) $c['site']['id'];
+        $slug = (string) $c['site']['slug'];
+        try {
+            $res = Notifications::testChannel($sid, (string) $args['id']);
+            if (!empty($res['ok'])) {
+                self::go($slug, '/notifications', '测试通知已发送');
+            } else {
+                $err = (string) ($res['delivery']['error'] ?? '未知错误');
+                self::go($slug, '/notifications', '', '测试发送失败：' . $err);
+            }
+        } catch (HttpError $e) {
+            self::go($slug, '/notifications', '', $e->getMessage());
+        }
+    }
+
+    public static function notifyDeliveryRetry(array $args): void
+    {
+        Auth::assertCsrf();
+        $c = self::ctx((string) $args['site'], 'notifications');
+        $sid = (string) $c['site']['id'];
+        $slug = (string) $c['site']['slug'];
+        try {
+            $res = Notifications::retryDelivery($sid, (string) $args['id']);
+            if (($res['status'] ?? '') === 'sent') {
+                self::go($slug, '/notifications', '重发成功');
+            } else {
+                self::go($slug, '/notifications', '', '重发失败：' . (string) ($res['error'] ?? '未知错误'));
+            }
+        } catch (HttpError $e) {
+            self::go($slug, '/notifications', '', $e->getMessage());
+        }
+    }
+
+    public static function contactMessageStatus(array $args): void
+    {
+        Auth::assertCsrf();
+        $c = self::ctx((string) $args['site'], 'notifications');
+        $sid = (string) $c['site']['id'];
+        $post = Req::body();
+        try {
+            Contact::updateStatus($sid, (string) $args['id'], (string) ($post['status'] ?? 'read'));
+        } catch (HttpError $e) {
+            self::go((string) $c['site']['slug'], '/notifications', '', $e->getMessage());
+            return;
+        }
+        self::go((string) $c['site']['slug'], '/notifications', '留言状态已更新');
+    }
+
+    public static function contactMessageDelete(array $args): void
+    {
+        Auth::assertCsrf();
+        $c = self::ctx((string) $args['site'], 'notifications');
+        Contact::delete((string) $c['site']['id'], (string) $args['id']);
+        self::go((string) $c['site']['slug'], '/notifications', '留言已删除');
     }
 }

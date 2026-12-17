@@ -61,6 +61,7 @@ if ($curCurrency !== '' && !in_array($curCurrency, $currencyCodes, true)) {
   <button type="button" class="settings-tab active" data-tab="basic" role="tab">基础</button>
   <button type="button" class="settings-tab" data-tab="localization" role="tab">本地化</button>
   <button type="button" class="settings-tab" data-tab="ads" role="tab">广告</button>
+  <button type="button" class="settings-tab" data-tab="notify" role="tab">通知</button>
   <button type="button" class="settings-tab" data-tab="tokens" role="tab">API 令牌</button>
   <button type="button" class="settings-tab" data-tab="update" role="tab">版本与更新</button>
 </div>
@@ -366,6 +367,74 @@ if ($curCurrency !== '' && !in_array($curCurrency, $currencyCodes, true)) {
       </div>
       <div class="hint muted" style="margin-bottom:var(--s3)">转化金额的默认货币取「本地化」里的站点货币。</div>
       <button class="btn btn-primary" type="submit">保存广告设置</button>
+    </form>
+  </div>
+</section>
+
+<!-- 通知（系统 SMTP） -->
+<section class="settings-panel" data-panel="notify" hidden>
+  <?php $sm = (array) ($smtp ?? []); ?>
+  <div class="card" id="notify" style="margin-bottom:var(--s4)">
+    <div class="card-head">
+      <h2>通知（系统 SMTP 发信）</h2>
+      <span class="muted" style="font-size:12.5px">系统级配置 · 所有站点共用 · <a href="<?= Str::h($base) ?>/notifications">通知中心</a></span>
+    </div>
+    <form method="post" action="<?= Str::h($base) ?>/settings" class="card-pad">
+      <input type="hidden" name="_csrf" value="<?= Str::h(Auth::csrf()) ?>">
+      <input type="hidden" name="notify_form" value="1">
+      <input type="hidden" name="smtp_enabled" value="0">
+      <label class="checkbox" style="margin-bottom:var(--s3)"><input type="checkbox" name="smtp_enabled" value="1" style="width:auto" <?= !empty($sm['enabled']) ? 'checked' : '' ?>> 启用系统 SMTP 发信</label>
+      <div class="grid-2">
+        <div class="field">
+          <label for="smtp-host">SMTP 主机</label>
+          <input class="input" type="text" id="smtp-host" name="smtp_host" value="<?= Str::h((string) ($sm['host'] ?? '')) ?>" placeholder="smtp.example.com">
+        </div>
+        <div class="field">
+          <label for="smtp-port">端口</label>
+          <input class="input" type="number" id="smtp-port" name="smtp_port" value="<?= (int) ($sm['port'] ?? 587) ?>" min="1" max="65535">
+        </div>
+      </div>
+      <div class="grid-2">
+        <div class="field">
+          <label for="smtp-enc">加密方式</label>
+          <select class="input" id="smtp-enc" name="smtp_encryption">
+            <?php foreach (['tls' => 'STARTTLS（587）', 'ssl' => 'SSL/TLS（465）', 'none' => '不加密（25）'] as $k => $lbl): ?>
+              <option value="<?= $k ?>" <?= (string) ($sm['encryption'] ?? 'tls') === $k ? 'selected' : '' ?>><?= $lbl ?></option>
+            <?php endforeach; ?>
+          </select>
+        </div>
+        <div class="field">
+          <label for="smtp-from">发件邮箱</label>
+          <input class="input" type="email" id="smtp-from" name="smtp_from_email" value="<?= Str::h((string) ($sm['from_email'] ?? '')) ?>" placeholder="no-reply@example.com">
+        </div>
+      </div>
+      <div class="grid-2">
+        <div class="field">
+          <label for="smtp-user">用户名</label>
+          <input class="input" type="text" id="smtp-user" name="smtp_username" value="<?= Str::h((string) ($sm['username'] ?? '')) ?>" autocomplete="off">
+        </div>
+        <div class="field">
+          <label for="smtp-pass">密码 / 授权码（留空保持不变）</label>
+          <input class="input" type="password" id="smtp-pass" name="smtp_password" value="" placeholder="<?= !empty($sm['password']) ? '已保存（留空保持不变）' : '' ?>" autocomplete="new-password">
+        </div>
+      </div>
+      <div class="grid-2">
+        <div class="field">
+          <label for="smtp-fromname">发件人显示名（可选）</label>
+          <input class="input" type="text" id="smtp-fromname" name="smtp_from_name" value="<?= Str::h((string) ($sm['from_name'] ?? '')) ?>" placeholder="vintedl">
+        </div>
+        <div class="field">
+          <label for="smtp-timeout">连接超时（秒）</label>
+          <input class="input" type="number" id="smtp-timeout" name="smtp_timeout" value="<?= (int) ($sm['timeout'] ?? 10) ?>" min="3" max="30">
+        </div>
+      </div>
+      <div class="hint muted" style="margin-bottom:var(--s3)">
+        <?= !empty($smtpReady)
+            ? 'SMTP 已就绪：通知渠道的「邮件」类型会走这里发信。'
+            : '尚未就绪：需启用并填写主机与发件邮箱。' ?>
+        保存后到 <a href="<?= Str::h($base) ?>/notifications">通知中心</a> 建渠道并「发送测试」。
+      </div>
+      <button class="btn btn-primary" type="submit">保存通知设置</button>
     </form>
   </div>
 </section>

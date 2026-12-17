@@ -18,6 +18,8 @@ require $root . '/app/Auth.php';
 require $root . '/app/Repo.php';
 require $root . '/app/Ads.php';
 require $root . '/app/AdsMeta.php';
+require $root . '/app/Notifications.php';
+require $root . '/app/Contact.php';
 require $root . '/app/Compliance.php';
 require $root . '/app/Context.php';
 require $root . '/app/Conditions.php';
@@ -256,6 +258,16 @@ $r->post('/admin/s/{site}/settings/tokens/{id}/revoke', [Admin::class, 'tokenRev
 $r->post('/admin/s/{site}/settings/update-check', [Admin::class, 'updateCheck']);
 $r->post('/admin/s/{site}/settings/update-apply', [Admin::class, 'updateApply']);
 
+// 通知中心（渠道 / 投递日志 / 联系表单留言）
+$r->get('/admin/s/{site}/notifications', [Admin::class, 'notifications']);
+$r->post('/admin/s/{site}/notifications/channels', [Admin::class, 'notifyChannelSave']);
+$r->post('/admin/s/{site}/notifications/channels/{id}/toggle', [Admin::class, 'notifyChannelToggle']);
+$r->post('/admin/s/{site}/notifications/channels/{id}/delete', [Admin::class, 'notifyChannelDelete']);
+$r->post('/admin/s/{site}/notifications/channels/{id}/test', [Admin::class, 'notifyChannelTest']);
+$r->post('/admin/s/{site}/notifications/deliveries/{id}/retry', [Admin::class, 'notifyDeliveryRetry']);
+$r->post('/admin/s/{site}/notifications/messages/{id}/status', [Admin::class, 'contactMessageStatus']);
+$r->post('/admin/s/{site}/notifications/messages/{id}/delete', [Admin::class, 'contactMessageDelete']);
+
 // Meta（Facebook）广告一键接入（OAuth）
 $r->get('/admin/s/{site}/ads/meta/oauth/start', [Admin::class, 'metaOauthStart']);
 $r->get('/admin/ads/meta/oauth/callback', [Admin::class, 'metaOauthCallback']);
@@ -489,6 +501,10 @@ if (!$isReserved) {
     $host = (string) (Req::header('host') ?? '');
     $site = SiteContext::byHost($host);
     if ($site) {
+        // 联系表单提交（页面里 [[contact:form]] 的 POST）：落库留言并触发通知事件
+        if (Req::method() === 'POST' && array_key_exists('contact_form', Req::body())) {
+            Contact::handle($site, $path);
+        }
         // 前台埋点
         if ($path === '/_e') {
             PublicSite::collect($site);

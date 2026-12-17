@@ -41,6 +41,7 @@ $navGroups = [
             ['key' => 'souls',     'label' => '受众池',   'icon' => 'users',  'href' => $base . '/souls'],
             ['key' => 'routes',    'label' => '短链路由', 'icon' => 'branch', 'href' => $base . '/routes'],
             ['key' => 'analytics', 'label' => '访问统计', 'icon' => 'chart',  'href' => $base . '/analytics'],
+            ['key' => 'notifications', 'label' => '通知中心', 'icon' => 'bell', 'href' => $base . '/notifications'],
             ['key' => 'preview',   'label' => '测试面板', 'icon' => 'sparkles', 'href' => $base . '/preview'],
         ],
     ],
