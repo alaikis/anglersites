@@ -10,16 +10,58 @@ $rows = $rows ?? [];
 $types = $types ?: ['string', 'text', 'number', 'boolean', 'datetime', 'select', 'reference', 'slug', 'portableText', 'json', 'media'];
 $types = array_values($types);
 
-$renderRow = static function (string $idx, array $f) use ($types): string {
+$typeLabels = [
+    'string' => '字符串 string',
+    'text' => '富文本 text',
+    'number' => '数字 number',
+    'boolean' => '布尔 boolean',
+    'datetime' => '日期时间 datetime',
+    'select' => '下拉单选 select',
+    'radio' => '单选 radio',
+    'multi_select' => '多选 multi_select',
+    'reference' => '引用 reference',
+    'slug' => '别名 slug',
+    'portableText' => '块正文 portableText',
+    'json' => 'JSON',
+    'media' => '媒体 media',
+];
+$renderRow = static function (string $idx, array $f) use ($types, $typeLabels): string {
     $typeOpts = '';
     foreach ($types as $t) {
         $sel = ((string) ($f['type'] ?? '') === $t) ? ' selected' : '';
-        $typeOpts .= '<option value="' . Str::h($t) . '"' . $sel . '>' . Str::h($t) . '</option>';
+        $typeOpts .= '<option value="' . Str::h($t) . '"' . $sel . '>' . Str::h($typeLabels[$t] ?? $t) . '</option>';
     }
+    $choicesRaw = '';
+    if (!isset($f['choices']) && !empty($f['options_json'])) {
+        $decodedOpts = json_decode((string) $f['options_json'], true);
+        if (is_array($decodedOpts) && isset($decodedOpts['choices'])) {
+            $f['choices'] = $decodedOpts['choices'];
+        }
+    }
+    if (is_array($f['choices'] ?? null)) {
+        $parts = [];
+        foreach ($f['choices'] as $ch) {
+            if (is_array($ch)) {
+                $cv = (string) ($ch['value'] ?? '');
+                $cl = (string) ($ch['label'] ?? $cv);
+            } else {
+                $cv = (string) $ch;
+                $cl = $cv;
+            }
+            if ($cv !== '') {
+                $parts[] = $cv === $cl ? $cv : ($cv . '|' . $cl);
+            }
+        }
+        $choicesRaw = implode("\n", $parts);
+    } elseif (is_string($f['choices'] ?? null)) {
+        $choicesRaw = $f['choices'];
+    }
+    $isChoice = in_array((string) ($f['type'] ?? ''), ['select', 'radio', 'multi_select'], true);
     return '<div class="field-row" data-field-row>'
         . '<input type="text" name="fields[' . $idx . '][slug]" value="' . Str::h((string) ($f['slug'] ?? '')) . '" placeholder="field_slug" spellcheck="false">'
         . '<input type="text" name="fields[' . $idx . '][label]" value="' . Str::h((string) ($f['label'] ?? '')) . '" placeholder="显示名">'
         . '<select name="fields[' . $idx . '][type]">' . $typeOpts . '</select>'
+        . '<input type="text" name="fields[' . $idx . '][choices]" value="' . Str::h($choicesRaw) . '" placeholder="' . ($isChoice ? '选项：值|标签，逗号分隔' : '选项（select/radio/multi_select 用）') . '" title="下拉/单选/多选的选项，多项用英文逗号分隔：值|标签">'
         . '<label class="field-chk"><input type="hidden" name="fields[' . $idx . '][required]" value="0">'
         . '<input type="checkbox" name="fields[' . $idx . '][required]" value="1"' . ((int) ($f['required'] ?? 0) === 1 ? ' checked' : '') . '> 必填</label>'
         . '<button type="button" class="btn btn-sm btn-ghost" data-field-up title="上移">↑</button>'
@@ -30,7 +72,7 @@ $renderRow = static function (string $idx, array $f) use ($types): string {
 ?>
 <div class="field-editor" data-field-editor>
   <div class="field-editor-head">
-    <span>字段标识</span><span>显示名</span><span>类型</span><span>必填</span><span class="col-actions">顺序 / 删除</span>
+    <span>字段标识</span><span>显示名</span><span>类型</span><span>选项（值|标签）</span><span>必填</span><span class="col-actions">顺序 / 删除</span>
   </div>
   <div data-field-rows>
     <?php if ($rows): ?>

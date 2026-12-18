@@ -48,6 +48,7 @@ input[type=file]{width:auto;max-width:100%;padding:6px 10px;font-size:12.5px}
 input[type=color]{width:44px;height:30px;padding:2px;border:1px solid var(--c-border);border-radius:var(--r-sm);background:var(--c-surface)}
 input:disabled,input[readonly],textarea:disabled,select:disabled{background:#f5f6f7;color:var(--c-muted);cursor:not-allowed}
 input::placeholder,textarea::placeholder{color:#9aa3aa}
+.radio-group,.check-group{display:flex;flex-wrap:wrap;gap:var(--s2) var(--s4);padding:4px 0}
 .checkbox{display:flex;align-items:center;gap:var(--s2);font-size:13.5px}
 .checkbox input{width:15px;height:15px;accent-color:var(--c-primary)}
 
@@ -211,9 +212,9 @@ tr:hover td{background:#fcfcfd}
 
 /* ---------- 字段结构编辑器 ---------- */
 .field-editor{border:1px solid var(--c-border);border-radius:var(--r-md);overflow:hidden;background:var(--c-surface)}
-.field-editor-head{display:grid;grid-template-columns:1.1fr 1.1fr 132px 86px 118px;gap:var(--s2);padding:7px var(--s3);background:#f8f9fa;border-bottom:1px solid var(--c-border);font-size:11.5px;color:var(--c-muted);font-weight:600}
+.field-editor-head{display:grid;grid-template-columns:1fr 1fr 132px 1.2fr 86px 118px;gap:var(--s2);padding:7px var(--s3);background:#f8f9fa;border-bottom:1px solid var(--c-border);font-size:11.5px;color:var(--c-muted);font-weight:600}
 .field-editor-head .col-actions{text-align:right}
-.field-row{display:grid;grid-template-columns:1.1fr 1.1fr 132px 86px 118px;gap:var(--s2);align-items:center;padding:7px var(--s3);border-top:1px solid var(--c-border)}
+.field-row{display:grid;grid-template-columns:1fr 1fr 132px 1.2fr 86px 118px;gap:var(--s2);align-items:center;padding:7px var(--s3);border-top:1px solid var(--c-border)}
 .field-row:first-child{border-top:none}
 .field-row input[type=text],.field-row select{margin:0;padding:6px 9px;font-size:13px}
 .field-row .btn-ghost{background:transparent;border-color:transparent;padding:4px 7px;color:var(--c-muted)}

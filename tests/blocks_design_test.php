@@ -63,6 +63,7 @@ ok('CSS 已移除旧预览规则', !str_contains($cssFile, '.blk-preview-wrap'))
 ok('CSS 含响应式画布宽度（平板/手机）', str_contains($cssFile, '.el-canvas-surface[data-device="tablet"]') && str_contains($cssFile, '.el-canvas-surface[data-device="mobile"]'));
 ok('JS 含全屏切换与退出', str_contains($js, 'toggleFullscreen') && str_contains($cssFile, '.is-fullscreen'));
 ok('JS 含缩放/设备切换/放置指示', str_contains($js, 'setZoom') && str_contains($js, 'applyDevice') && str_contains($js, 'is-drop-before'));
+ok('JS/CSS 颜色控件为下拉选择器（色块 + 预设色 + 自定义）', str_contains($js, 'renderColorDropdown') && str_contains($js, "fieldType === 'color'") && str_contains($js, 'data-color-option') && str_contains($js, 'data-color-custom') && str_contains($cssFile, '.el-color-menu') && str_contains($cssFile, '.el-color-swatch'));
 
 fwrite(STDOUT, "\n========================\nPASS {$pass} / FAIL {$fail}\n");
 if ($fail > 0) { foreach ($failures as $f) { fwrite(STDOUT, "  ✗ {$f}\n"); } exit(1); }

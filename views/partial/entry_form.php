@@ -68,14 +68,47 @@ $inlineMeta = $inline_meta ?? $partial;
         <input type="number" id="<?= Str::h($name) ?>" name="<?= Str::h($name) ?>" value="<?= Str::h((string) ($val ?? '')) ?>" step="any" <?= $req ? 'required' : '' ?>>
       <?php elseif ($f['type'] === 'datetime'): ?>
         <input type="datetime-local" id="<?= Str::h($name) ?>" name="<?= Str::h($name) ?>" value="<?= Str::h((string) ($val ?? '')) ?>" <?= $req ? 'required' : '' ?>>
-      <?php elseif ($f['type'] === 'select'): ?>
-        <select id="<?= Str::h($name) ?>" name="<?= Str::h($name) ?>" <?= $req ? 'required' : '' ?>>
-          <option value="">— 请选择 —</option>
-          <?php foreach (($opts['choices'] ?? []) as $ch): ?>
-            <?php $cv = is_array($ch) ? ($ch['value'] ?? '') : $ch; $cl = is_array($ch) ? ($ch['label'] ?? $cv) : $ch; ?>
-            <option value="<?= Str::h((string) $cv) ?>" <?= (string) $val === (string) $cv ? 'selected' : '' ?>><?= Str::h((string) $cl) ?></option>
-          <?php endforeach; ?>
-        </select>
+      <?php elseif ($f['type'] === 'select' || $f['type'] === 'radio' || $f['type'] === 'multi_select'): ?>
+        <?php
+          $choices = [];
+          foreach ((array) ($opts['choices'] ?? []) as $ch) {
+              if (is_array($ch)) {
+                  $cv = (string) ($ch['value'] ?? '');
+                  $cl = (string) ($ch['label'] ?? $cv);
+              } else {
+                  $cv = (string) $ch;
+                  $cl = $cv;
+              }
+              if ($cv !== '') {
+                  $choices[] = [$cv, $cl];
+              }
+          }
+          $multiVal = is_array($val) ? $val : (is_string($val) && $val !== '' ? (json_decode($val, true) ?: array_map('trim', explode(',', $val))) : []);
+          if (!is_array($multiVal)) { $multiVal = []; }
+        ?>
+        <?php if ($f['type'] === 'select'): ?>
+          <select id="<?= Str::h($name) ?>" name="<?= Str::h($name) ?>" <?= $req ? 'required' : '' ?>>
+            <option value="">— 请选择 —</option>
+            <?php foreach ($choices as [$cv, $cl]): ?>
+              <option value="<?= Str::h($cv) ?>" <?= (string) $val === $cv ? 'selected' : '' ?>><?= Str::h($cl) ?></option>
+            <?php endforeach; ?>
+          </select>
+        <?php elseif ($f['type'] === 'radio'): ?>
+          <div class="radio-group" role="radiogroup">
+            <?php foreach ($choices as [$cv, $cl]): ?>
+              <label class="checkbox"><input type="radio" name="<?= Str::h($name) ?>" value="<?= Str::h($cv) ?>" <?= (string) $val === $cv ? 'checked' : '' ?>> <?= Str::h($cl) ?></label>
+            <?php endforeach; ?>
+            <?php if ($choices === []): ?><span class="muted" style="font-size:12px">该字段尚未配置选项</span><?php endif; ?>
+          </div>
+        <?php else: ?>
+          <input type="hidden" name="<?= Str::h($name) ?>[]" value="">
+          <div class="check-group" role="group">
+            <?php foreach ($choices as [$cv, $cl]): ?>
+              <label class="checkbox"><input type="checkbox" name="<?= Str::h($name) ?>[]" value="<?= Str::h($cv) ?>" <?= in_array((string) $cv, array_map('strval', $multiVal), true) ? 'checked' : '' ?>> <?= Str::h($cl) ?></label>
+            <?php endforeach; ?>
+            <?php if ($choices === []): ?><span class="muted" style="font-size:12px">该字段尚未配置选项</span><?php endif; ?>
+          </div>
+        <?php endif; ?>
       <?php elseif ($f['type'] === 'json'): ?>
         <textarea id="<?= Str::h($name) ?>" name="<?= Str::h($name) ?>" rows="6" spellcheck="false"><?= Str::h(is_string($val) ? $val : json_encode($val, JSON_UNESCAPED_UNICODE | JSON_PRETTY_PRINT)) ?></textarea>
       <?php else: ?>

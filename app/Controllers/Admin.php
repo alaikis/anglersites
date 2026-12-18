@@ -658,6 +658,7 @@ final class Admin
                 'label' => trim((string) ($row['label'] ?? '')),
                 'type' => (string) ($row['type'] ?? 'string'),
                 'required' => (int) ($row['required'] ?? 0),
+                'choices' => (string) ($row['choices'] ?? ''),
             ];
         }
         return $out;
@@ -3740,9 +3741,19 @@ final class Admin
                     'doc' => is_array($tpl['doc'] ?? null) ? $tpl['doc'] : [],
                 ];
             }
+            $collections = [];
+            try {
+                foreach (Collections::listOf($sid) as $col) {
+                    $collections[] = ['slug' => (string) $col['slug'], 'name' => (string) $col['name']];
+                }
+            } catch (Throwable) {
+                $collections = [];
+            }
             self::jsonOk([
                 'site' => ['id' => $sid, 'slug' => (string) $c['site']['slug'], 'name' => (string) $c['site']['name']],
                 'widgets' => $widgets,
+                'presets' => ElementPresets::all(),
+                'collections' => $collections,
                 'groups' => Blocks::grouped(),
                 'structures' => [
                     'section' => ['label' => '区块', 'settings' => ['bg', 'padding', 'max_width', 'gap']],
@@ -3850,6 +3861,66 @@ final class Admin
         } catch (Throwable $e) {
             Log::error('elementor_render_failed', ['msg' => $e->getMessage()]);
             self::jsonError('渲染失败', 500, 'INTERNAL');
+        }
+    }
+
+    public static function elementorHtml(array $args): void
+    {
+        try {
+            $c = self::elementorCtx((string) $args['site']);
+            Auth::assertCsrf();
+            $sid = (string) $c['site']['id'];
+            $in = Req::body();
+            $action = is_string($in['action'] ?? null) ? trim($in['action']) : 'scan';
+            $html = is_string($in['html'] ?? null) ? $in['html'] : '';
+            if (strlen($html) > 260000) {
+                throw new HttpError('HTML 内容超过大小上限', 413, 'TOO_LARGE');
+            }
+            if ($action === 'fix') {
+                $res = HtmlAssets::fix($html);
+                self::jsonOk(['html' => $res['html'], 'changes' => $res['changes'], 'issues' => $res['issues']]);
+            }
+            if ($action === 'replace') {
+                $map = is_array($in['map'] ?? null) ? $in['map'] : [];
+                $res = HtmlAssets::replace($html, $map);
+                if ($res['replaced'] === 0) {
+                    throw new HttpError('未找到可替换的媒体地址', 422, 'NOTHING_REPLACED');
+                }
+                self::jsonOk(['html' => $res['html'], 'replaced' => $res['replaced']]);
+            }
+            $scan = HtmlAssets::scan($html);
+            $media = [];
+            $rows = [];
+            try {
+                $rows = Media::listOf($sid, 1, 200)['items'] ?? [];
+            } catch (Throwable) {
+                $rows = [];
+            }
+            foreach ($rows as $m) {
+                $mime = (string) ($m['mime'] ?? '');
+                $kind = str_starts_with($mime, 'image/') ? 'image' : (str_starts_with($mime, 'video/') ? 'video' : (str_starts_with($mime, 'audio/') ? 'audio' : ''));
+                if ($kind === '') {
+                    continue;
+                }
+                $media[] = [
+                    'id' => (string) $m['id'],
+                    'url' => '/media/' . rawurlencode((string) $m['id']),
+                    'filename' => (string) ($m['filename'] ?? ''),
+                    'mime' => $mime,
+                    'kind' => $kind,
+                ];
+            }
+            self::jsonOk([
+                'assets' => $scan['assets'],
+                'total' => $scan['total'],
+                'unique' => $scan['unique'],
+                'media' => $media,
+            ]);
+        } catch (HttpError $e) {
+            self::jsonHttpError($e);
+        } catch (Throwable $e) {
+            Log::error('elementor_html_failed', ['msg' => $e->getMessage()]);
+            self::jsonError('HTML 资源分析失败', 500, 'INTERNAL');
         }
     }
 

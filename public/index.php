@@ -41,6 +41,8 @@ require_once $root . '/app/DesignTokens.php';
 require_once $root . '/app/ElementTemplates.php';
 require_once $root . '/app/ElementRenderer.php';
 require_once $root . '/app/ElementPortability.php';
+require_once $root . '/app/ElementPresets.php';
+require_once $root . '/app/HtmlAssets.php';
 require $root . '/app/TemplateTags.php';
 require $root . '/app/Views.php';
 require $root . '/app/Update.php';
@@ -291,6 +293,7 @@ $r->post('/admin/s/{site}/page-designs/{id}/delete', [Admin::class, 'pageDesignD
 // Elementor 统一编辑器（配置/片段渲染/令牌/修订/导入导出）
 $r->get('/admin/s/{site}/elementor/config', [Admin::class, 'elementorConfig']);
 $r->post('/admin/s/{site}/elementor/render', [Admin::class, 'elementorRender']);
+$r->post('/admin/s/{site}/elementor/html', [Admin::class, 'elementorHtml']);
 $r->post('/admin/s/{site}/design/tokens', [Admin::class, 'designTokensSave']);
 $r->get('/admin/s/{site}/elementor/revisions', [Admin::class, 'elementorRevisions']);
 $r->post('/admin/s/{site}/elementor/revisions/{rid}/restore', [Admin::class, 'elementorRevisionRestore']);

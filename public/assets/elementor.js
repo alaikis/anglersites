@@ -499,24 +499,44 @@
     var box = document.getElementById('el-template-library');
     if (!box) return;
     var conf = state.config || {};
+    var presets = Array.isArray(conf.presets) ? conf.presets : [];
     var templates = (conf.templates || []).filter(function (t) { return (t.kind || 'library') === 'library'; });
     if (state.config === null) {
       box.innerHTML = '<div class="el-placeholder">加载模板库…</div>';
       return;
     }
-    if (templates.length === 0) {
-      box.innerHTML = '<div class="el-placeholder">暂无可用模板，可在画布选中节点后「存为模板」。</div>';
-      return;
+    var html = '<div class="el-template-section"><div class="el-template-section-head"><span class="el-adv-title">常规模板</span><span class="el-template-count">' + presets.length + ' 个预设</span></div>';
+    if (presets.length === 0) {
+      html += '<div class="el-placeholder">暂无预置模板</div>';
+    } else {
+      presets.forEach(function (p) {
+        html += '<div class="el-template-card el-preset-card" data-preset-id="' + escAttr(p.id) + '">'
+          + '<div class="el-template-name">' + escHtml(p.name || p.id) + '</div>'
+          + '<div class="el-template-meta">' + escHtml((p.type || 'section') + (p.desc ? ' · ' + p.desc : '')) + '</div>'
+          + '<div class="el-template-actions"><button type="button" class="el-mini-btn" data-insert-preset="' + escAttr(p.id) + '">插入画布</button></div>'
+          + '</div>';
+      });
     }
-    box.innerHTML = templates.map(function (t) {
-      return '<div class="el-template-card" draggable="true" data-template-id="' + escAttr(t.id) + '">'
-        + '<div class="el-template-name">' + escHtml(t.name || t.id) + '</div>'
-        + '<div class="el-template-meta">' + escHtml((t.type || '') + ' · ' + (t.status || 'draft')) + '</div>'
-        + '<div class="el-template-actions">'
-        + '<button type="button" class="el-mini-btn" data-insert-template="' + escAttr(t.id) + '">插入</button>'
-        + '<button type="button" class="el-mini-btn" data-detach-template="' + escAttr(t.id) + '">分离展开</button>'
-        + '</div></div>';
-    }).join('');
+    html += '</div><div class="el-template-section"><div class="el-template-section-head"><span class="el-adv-title">我的模板</span><a class="el-link" href="' + escAttr(baseUrl('/templates/library')) + '" target="_blank" rel="noopener">管理 / 新建</a></div>';
+    if (templates.length === 0) {
+      html += '<div class="el-placeholder">暂无自定义模板，可在画布选中节点后「存为模板」。</div>';
+    } else {
+      templates.forEach(function (t) {
+        var tid = String(t.id || '');
+        html += '<div class="el-template-card" draggable="true" data-template-id="' + escAttr(tid) + '">'
+          + '<div class="el-template-name">' + escHtml(t.name || tid) + '</div>'
+          + '<div class="el-template-meta">' + escHtml((t.type || '') + ' · ' + (t.status || 'draft')) + '</div>'
+          + '<div class="el-template-actions">'
+          + '<button type="button" class="el-mini-btn" data-insert-template="' + escAttr(tid) + '">插入</button>'
+          + '<button type="button" class="el-mini-btn" data-detach-template="' + escAttr(tid) + '">分离展开</button>'
+          + '<a class="el-mini-btn" href="' + escAttr(baseUrl('/templates/library/' + encodeURIComponent(tid) + '/edit')) + '" target="_blank" rel="noopener">编辑</a>'
+          + '<a class="el-mini-btn" href="' + escAttr(baseUrl('/templates/library/' + encodeURIComponent(tid) + '/preview')) + '" target="_blank" rel="noopener">预览</a>'
+          + '<button type="button" class="el-mini-btn el-mini-btn--danger" data-delete-template="' + escAttr(tid) + '">删除</button>'
+          + '</div></div>';
+      });
+    }
+    html += '</div>';
+    box.innerHTML = html;
   }
 
   function navActionsHtml(id) {
@@ -1246,6 +1266,97 @@
     return null;
   }
 
+  function findPreset(id) {
+    var list = (state.config && state.config.presets) || [];
+    for (var i = 0; i < list.length; i++) {
+      if (String(list[i].id) === String(id)) return list[i];
+    }
+    return null;
+  }
+
+  function insertPreset(id) {
+    var preset = findPreset(id);
+    if (!preset || !preset.doc) {
+      toast('常规模板不存在', 'error');
+      return null;
+    }
+    var pdoc = normalizeDoc(clone(preset.doc));
+    if (state.mode === 'entry_blocks') {
+      var blocks = [];
+      (pdoc.sections || []).forEach(function (sec) {
+        (sec.columns || []).forEach(function (col) {
+          (col.blocks || []).forEach(function (node) {
+            var copy = clone(node);
+            regenerateNodeIds(copy);
+            blocks.push(copy);
+          });
+        });
+      });
+      if (!blocks.length) {
+        toast('模板内容为空', 'error');
+        return null;
+      }
+      var target = autoInsertTarget();
+      mutate(function (rootDoc) {
+        var parent = target.parentId;
+        var at = target.index;
+        if (parent) {
+          var ploc = findNodeLocation(rootDoc, parent);
+          if (ploc && (ploc.kind === 'widget' || ploc.kind === 'template_ref' || (!STRUCTURE_PARENT_KINDS.includes(ploc.kind) && ploc.kind !== 'column'))) {
+            if (at === null) at = ploc.index + 1;
+            parent = ploc.parentId;
+          }
+        }
+        var list = ensureTargetList(rootDoc, parent || null);
+        var pos = at === null ? list.length : Math.max(0, Math.min(Number(at) || 0, list.length));
+        Array.prototype.splice.apply(list, [pos, 0].concat(blocks));
+      }, null);
+      selectNode(blocks[0].id, blocks[0].type);
+      toast('已插入常规模板：' + (preset.name || id), 'success');
+      return blocks[0].id;
+    }
+    var addSections = clone(pdoc.sections || []);
+    addSections.forEach(function (sec) { regenerateSectionIds(sec); });
+    if (!addSections.length) {
+      toast('模板内容为空', 'error');
+      return null;
+    }
+    mutate(function (rootDoc) {
+      if (!Array.isArray(rootDoc.sections)) rootDoc.sections = [];
+      var idx = rootDoc.sections.length;
+      if (state.selection) {
+        var sloc = findNodeLocation(rootDoc, state.selection.id);
+        if (sloc && sloc.section) {
+          var at = rootDoc.sections.indexOf(sloc.section);
+          if (at !== -1) idx = at + 1;
+        }
+      }
+      Array.prototype.splice.apply(rootDoc.sections, [idx, 0].concat(addSections));
+    }, null);
+    selectNode(addSections[0].id, 'section');
+    toast('已插入常规模板：' + (preset.name || id), 'success');
+    return addSections[0].id;
+  }
+
+  function deleteTemplateFromLibrary(id) {
+    if (!id) return;
+    if (!window.confirm('确认删除这个模板？')) return;
+    var url = baseUrl('/templates/library/' + encodeURIComponent(id) + '/delete');
+    apiPost(url, { _csrf: cfg.csrf || '' }).then(function (res) {
+      var d = res.data || {};
+      if (!res.ok || d.ok === false) {
+        toast(d.error || '删除模板失败', 'error');
+        return;
+      }
+      state.config = state.config || {};
+      state.config.templates = (state.config.templates || []).filter(function (t) { return String(t.id) !== String(id); });
+      renderTemplatesPanel();
+      toast('模板已删除', 'success');
+    }).catch(function () {
+      toast('删除模板失败', 'error');
+    });
+  }
+
   function insertTemplate(id, detach, target) {
     var tpl = findTemplate(id);
     if (!tpl) {
@@ -1315,7 +1426,9 @@
       }
       var attrs = ' data-token-key="' + escAttr(key) + '" data-token-type="' + escAttr(slot.type || 'text') + '"';
       var control;
-      if (slot.type === 'choice' && slot.options) {
+      if (slot.type === 'color') {
+        control = renderColorDropdown(value, attrs);
+      } else if (slot.type === 'choice' && slot.options) {
         control = '<select class="el-input"' + attrs + '>';
         if (scope === 'doc') control += '<option value="">继承</option>';
         Object.keys(slot.options).forEach(function (opt) {
@@ -1517,11 +1630,221 @@
     return out;
   }
 
+  var COLOR_PRESETS = [
+    ['#ffffff', '白色'], ['#f9fafb', '灰白'], ['#f3f4f6', '浅灰'], ['#e5e7eb', '浅灰边'],
+    ['#9ca3af', '中灰'], ['#6b7280', '灰'], ['#374151', '深灰'], ['#111827', '近黑'],
+    ['#1f2937', '炭黑'], ['#000000', '黑色'], ['#fef2f2', '红浅'], ['#ef4444', '红'],
+    ['#b91c1c', '深红'], ['#fff7ed', '橙浅'], ['#f97316', '橙'], ['#f59e0b', '琥珀'],
+    ['#fefce8', '黄浅'], ['#eab308', '黄'], ['#ecfdf5', '绿浅'], ['#10b981', '绿'],
+    ['#0f766e', '青'], ['#eff6ff', '蓝浅'], ['#3b82f6', '蓝'], ['#2563eb', '深蓝'],
+    ['#eef2ff', '靛浅'], ['#4f46e5', '靛'], ['#f5f3ff', '紫浅'], ['#8b5cf6', '紫'],
+    ['#fdf2f8', '粉浅'], ['#ec4899', '粉'], ['#0ea5e9', '天蓝'], ['#14b8a6', '蓝绿']
+  ];
+
+  function normalizeHex(v) {
+    var s = String(v === undefined || v === null ? '' : v).trim();
+    if (/^#[0-9a-fA-F]{3}$/.test(s)) {
+      s = '#' + s.charAt(1) + s.charAt(1) + s.charAt(2) + s.charAt(2) + s.charAt(3) + s.charAt(3);
+    }
+    return /^#[0-9a-fA-F]{6}$/.test(s) ? s.toLowerCase() : '';
+  }
+
+  function renderColorDropdown(value, inputAttrs) {
+    var raw = value === undefined || value === null ? '' : String(value);
+    var hex = normalizeHex(raw);
+    var html = '<div class="el-color-dropdown" data-color-dropdown>';
+    html += '<button type="button" class="el-color-trigger" data-color-trigger aria-haspopup="listbox" aria-expanded="false">'
+      + '<span class="el-color-swatch' + (hex ? '' : ' is-empty') + '" data-color-swatch' + (hex ? ' style="background-color:' + escAttr(hex) + '"' : '') + '></span>'
+      + '<span class="el-color-text" data-color-text>' + escHtml(raw || '未设置') + '</span>'
+      + '<span class="el-color-caret" aria-hidden="true">▾</span>'
+      + '</button>';
+    html += '<div class="el-color-menu" role="listbox" hidden><div class="el-color-grid">';
+    COLOR_PRESETS.forEach(function (p) {
+      html += '<button type="button" class="el-color-option" role="option" data-color-option="' + escAttr(p[0]) + '"'
+        + ' style="background-color:' + escAttr(p[0]) + '" title="' + escAttr(p[1] + ' ' + p[0]) + '" aria-label="' + escAttr(p[1] + ' ' + p[0]) + '"></button>';
+    });
+    html += '</div><div class="el-color-menu-foot">'
+      + '<label class="el-color-custom"><input type="color" data-color-custom value="' + escAttr(hex || '#ffffff') + '"><span>自定义</span></label>'
+      + '<button type="button" class="el-color-clear" data-color-clear>清除</button>'
+      + '</div></div>';
+    html += '<input type="hidden"' + inputAttrs + ' value="' + escAttr(raw) + '">';
+    html += '</div>';
+    return html;
+  }
+
+  function closeColorMenus(except) {
+    $all('[data-color-dropdown]').forEach(function (dd) {
+      if (except && dd === except) return;
+      var menu = dd.querySelector('.el-color-menu');
+      var trigger = dd.querySelector('[data-color-trigger]');
+      if (menu) menu.hidden = true;
+      if (trigger) trigger.setAttribute('aria-expanded', 'false');
+    });
+  }
+
+  function syncColorDropdown(dd, value, fireChange) {
+    if (!dd) return;
+    var raw = value === undefined || value === null ? '' : String(value);
+    var hex = normalizeHex(raw);
+    var sw = dd.querySelector('[data-color-swatch]');
+    if (sw) {
+      sw.style.backgroundColor = hex || 'transparent';
+      sw.classList.toggle('is-empty', !hex);
+    }
+    var text = dd.querySelector('[data-color-text]');
+    if (text) text.textContent = raw || '未设置';
+    var custom = dd.querySelector('[data-color-custom]');
+    if (custom && hex) custom.value = hex;
+    var hidden = dd.querySelector('input[type="hidden"]');
+    if (hidden) {
+      hidden.value = raw;
+      if (fireChange) {
+        try { hidden.dispatchEvent(new Event('change', { bubbles: true })); } catch (e) { /* ignore */ }
+      }
+    }
+  }
+
+  function bindColorPickers(app) {
+    if (!app || app.__elColorBound) return;
+    app.__elColorBound = true;
+    app.addEventListener('click', function (ev) {
+      var t = ev.target;
+      if (!t || !t.closest) return;
+      var trigger = t.closest('[data-color-trigger]');
+      if (trigger) {
+        ev.preventDefault();
+        var dd = trigger.closest('[data-color-dropdown]');
+        var menu = dd && dd.querySelector('.el-color-menu');
+        var willOpen = !!(menu && menu.hidden);
+        closeColorMenus(dd);
+        if (menu && willOpen) {
+          menu.hidden = false;
+          trigger.setAttribute('aria-expanded', 'true');
+        }
+        return;
+      }
+      var opt = t.closest('[data-color-option]');
+      if (opt) {
+        ev.preventDefault();
+        var ddOpt = opt.closest('[data-color-dropdown]');
+        syncColorDropdown(ddOpt, opt.getAttribute('data-color-option') || '', true);
+        closeColorMenus();
+        return;
+      }
+      var clearBtn = t.closest('[data-color-clear]');
+      if (clearBtn) {
+        ev.preventDefault();
+        syncColorDropdown(clearBtn.closest('[data-color-dropdown]'), '', true);
+        closeColorMenus();
+        return;
+      }
+      if (!t.closest('[data-color-dropdown]')) closeColorMenus();
+    });
+    var onCustomInput = function (ev) {
+      var t = ev.target;
+      if (!t || !t.matches || !t.matches('[data-color-custom]')) return;
+      var dd = t.closest('[data-color-dropdown]');
+      if (!dd) return;
+      syncColorDropdown(dd, t.value, true);
+    };
+    app.addEventListener('input', onCustomInput);
+    app.addEventListener('change', onCustomInput);
+    document.addEventListener('click', function (ev) {
+      var t = ev.target;
+      if (!t || !t.closest || !t.closest('[data-color-dropdown]')) closeColorMenus();
+    });
+  }
+
+  function renderRepeaterRow(itemDefs, item, idx) {
+    var h = '<div class="el-repeater-item" data-repeater-item>';
+    h += '<div class="el-repeater-head"><span class="el-repeater-index">#' + (idx + 1) + '</span>'
+      + '<span class="el-repeater-actions">'
+      + '<button type="button" class="el-mini-btn" data-repeater-up title="上移">↑</button>'
+      + '<button type="button" class="el-mini-btn" data-repeater-down title="下移">↓</button>'
+      + '<button type="button" class="el-mini-btn" data-repeater-del title="删除">✕</button>'
+      + '</span></div>';
+    itemDefs.forEach(function (sub) {
+      var sk = sub.key || '';
+      var st = sub.type || 'text';
+      var sv = item && item[sk] !== undefined && item[sk] !== null ? item[sk] : '';
+      var attrs = ' data-rep-key="' + escAttr(sk) + '" data-rep-type="' + escAttr(st) + '"';
+      h += '<label class="el-field-label">' + escHtml(sub.label || sk) + '</label>';
+      if (st === 'select' && sub.options) {
+        h += '<select class="el-input"' + attrs + '>';
+        optionsPairs(sub.options).forEach(function (p) {
+          h += '<option value="' + escAttr(p[0]) + '"' + (String(sv) === p[0] ? ' selected' : '') + '>' + escHtml(p[1]) + '</option>';
+        });
+        h += '</select>';
+      } else if (st === 'color') {
+        h += renderColorDropdown(sv, attrs);
+      } else if (st === 'textarea' || st === 'richtext' || st === 'html' || st === 'list') {
+        var tv = st === 'list' ? JSON.stringify(sv || []) : String(sv);
+        h += '<textarea class="el-input" rows="2"' + attrs + '>' + escHtml(tv) + '</textarea>';
+      } else if (st === 'boolean') {
+        h += '<label class="el-check"><input type="checkbox"' + attrs + (sv ? ' checked' : '') + '> 启用</label>';
+      } else {
+        h += '<input type="text" class="el-input"' + attrs + ' value="' + escAttr(sv) + '"' + (sub.max ? ' maxlength="' + escAttr(sub.max) + '"' : '') + '>';
+      }
+    });
+    h += '</div>';
+    return h;
+  }
+
+  function renderRepeater(field, value, prop, key) {
+    var items = Array.isArray(value) ? value : [];
+    var itemDefs = Array.isArray(field.item) ? field.item : [];
+    var attrs = ' data-el-prop="' + escAttr(prop) + '" data-el-key="' + escAttr(key) + '" data-field-type="list"';
+    var h = '<div class="el-repeater" data-el-repeater' + attrs + ' data-max-items="' + escAttr(Number(field.max_items) || 20) + '">';
+    h += '<div class="el-repeater-items">';
+    items.forEach(function (item, idx) { h += renderRepeaterRow(itemDefs, item || {}, idx); });
+    h += '</div>';
+    if (!items.length) h += '<div class="el-placeholder">暂无条目，点击下方按钮添加。</div>';
+    h += '<button type="button" class="el-mini-btn" data-repeater-add>＋ 添加一项</button></div>';
+    return h;
+  }
+
+  function readRepeaterItems(repeater) {
+    var items = [];
+    $all('.el-repeater-item', repeater).forEach(function (row) {
+      var obj = {};
+      $all('[data-rep-key]', row).forEach(function (el) {
+        var k = el.getAttribute('data-rep-key') || '';
+        if (!k || Object.prototype.hasOwnProperty.call(obj, k)) return;
+        var ty = el.getAttribute('data-rep-type') || 'text';
+        if (el.type === 'checkbox') obj[k] = !!el.checked;
+        else obj[k] = el.value;
+      });
+      items.push(obj);
+    });
+    return items;
+  }
+
   function renderControl(field, value, prop, key) {
     var fieldType = field.type || 'text';
     var attrs = ' data-el-prop="' + escAttr(prop) + '" data-el-key="' + escAttr(key) + '" data-field-type="' + escAttr(fieldType) + '"';
     var label = field.label || key;
     var html = '<label class="el-field-label">' + escHtml(label) + '</label>';
+    if (fieldType === 'color') {
+      return html + renderColorDropdown(value, attrs);
+    }
+    if (fieldType === 'list') {
+      return html + renderRepeater(field, value, prop, key);
+    }
+    if (fieldType === 'radio') {
+      html += '<div class="el-radio-group">';
+      optionsPairs(field.options).forEach(function (p) {
+        html += '<label class="el-check"><input type="radio" name="el-radio-' + escAttr(prop + '-' + key) + '"' + attrs + ' value="' + escAttr(p[0]) + '"' + (String(value === undefined ? '' : value) === p[0] ? ' checked' : '') + '> ' + escHtml(p[1]) + '</label>';
+      });
+      return html + '</div>';
+    }
+    if (fieldType === 'multi_select') {
+      var selected = Array.isArray(value) ? value.map(String) : (value ? [String(value)] : []);
+      html += '<div class="el-multi-group" data-el-multi' + attrs + '>';
+      optionsPairs(field.options).forEach(function (p) {
+        html += '<label class="el-check"><input type="checkbox" data-el-multi-option value="' + escAttr(p[0]) + '"' + (selected.indexOf(p[0]) !== -1 ? ' checked' : '') + '> ' + escHtml(p[1]) + '</label>';
+      });
+      return html + '</div>';
+    }
     if (fieldType === 'select' || fieldType === 'choice') {
       html += '<select class="el-input"' + attrs + '><option value="">未设置</option>';
       optionsPairs(field.options).forEach(function (p) {
@@ -1532,14 +1855,14 @@
     if (fieldType === 'boolean') {
       return html + '<label class="el-check"><input type="checkbox"' + attrs + (value ? ' checked' : '') + '> 启用</label>';
     }
-    if (fieldType === 'textarea' || fieldType === 'richtext' || fieldType === 'html' || fieldType === 'list') {
-      var tv = fieldType === 'list' ? JSON.stringify(value || [], null, 2) : (value === undefined || value === null ? '' : String(value));
+    if (fieldType === 'textarea' || fieldType === 'richtext' || fieldType === 'html') {
+      var tv = value === undefined || value === null ? '' : String(value);
       return html + '<textarea class="el-input" rows="4"' + attrs + '>' + escHtml(tv) + '</textarea>';
     }
     if (fieldType === 'number' || fieldType === 'range') {
       return html + '<input type="number" class="el-input"' + attrs + ' value="' + escAttr(value === undefined || value === null ? '' : value) + '"' + (field.min !== undefined ? ' min="' + escAttr(field.min) + '"' : '') + (field.max !== undefined ? ' max="' + escAttr(field.max) + '"' : '') + (field.step !== undefined ? ' step="' + escAttr(field.step) + '"' : '') + '>';
     }
-    return html + '<input type="' + (fieldType === 'image' ? 'text' : 'text') + '" class="el-input"' + attrs + ' value="' + escAttr(value === undefined || value === null ? '' : value) + '"' + (field.max ? ' maxlength="' + escAttr(field.max) + '"' : '') + '>';
+    return html + '<input type="text" class="el-input"' + attrs + ' value="' + escAttr(value === undefined || value === null ? '' : value) + '"' + (field.max ? ' maxlength="' + escAttr(field.max) + '"' : '') + '>';
   }
 
   function renderStructureParams(node, type) {
@@ -1565,7 +1888,22 @@
     }
     if (type === 'loop') {
       var ls = node.settings || {};
-      html += '<label class="el-field-label">集合 slug</label><input type="text" class="el-input" data-el-prop="settings" data-el-key="collection" value="' + escAttr(ls.collection || '') + '" placeholder="posts">';
+      var cols = (state.config && state.config.collections) || [];
+      html += '<label class="el-field-label">集合</label>';
+      if (cols.length) {
+        html += '<select class="el-input" data-el-prop="settings" data-el-key="collection"><option value="">选择集合</option>';
+        var hasCol = false;
+        cols.forEach(function (col) {
+          if (String(col.slug) === String(ls.collection || '')) hasCol = true;
+          html += '<option value="' + escAttr(col.slug) + '"' + (String(ls.collection || '') === String(col.slug) ? ' selected' : '') + '>' + escHtml(col.name || col.slug) + ' (' + escHtml(col.slug) + ')</option>';
+        });
+        if (!hasCol && ls.collection) {
+          html += '<option value="' + escAttr(ls.collection) + '" selected>' + escHtml(ls.collection) + '</option>';
+        }
+        html += '</select>';
+      } else {
+        html += '<input type="text" class="el-input" data-el-prop="settings" data-el-key="collection" value="' + escAttr(ls.collection || '') + '" placeholder="posts">';
+      }
       html += '<label class="el-field-label">条数上限（1-50）</label><input type="number" class="el-input" data-el-prop="settings" data-el-key="limit" data-field-type="number" min="1" max="50" value="' + escAttr(ls.limit === undefined ? 10 : ls.limit) + '">';
       html += '<label class="el-field-label">偏移</label><input type="number" class="el-input" data-el-prop="settings" data-el-key="offset" data-field-type="number" min="0" max="1000" value="' + escAttr(ls.offset === undefined ? 0 : ls.offset) + '">';
       html += '<label class="el-field-label">排序</label><select class="el-input" data-el-prop="settings" data-el-key="order"><option value="recent"' + ((ls.order || 'recent') === 'recent' ? ' selected' : '') + '>最新</option><option value="oldest"' + (ls.order === 'oldest' ? ' selected' : '') + '>最早</option></select>';
@@ -1582,7 +1920,7 @@
     }
     if (type === 'section') {
       var ss = node.settings || {};
-      html += '<label class="el-field-label">背景色</label><input type="text" class="el-input" data-el-prop="settings" data-el-key="bg" value="' + escAttr(ss.bg || '') + '" placeholder="#ffffff">';
+      html += '<label class="el-field-label">背景色</label>' + renderColorDropdown(ss.bg || '', ' data-el-prop="settings" data-el-key="bg" data-field-type="color"');
       html += '<label class="el-field-label">内边距</label><input type="text" class="el-input" data-el-prop="settings" data-el-key="padding" value="' + escAttr(ss.padding || '') + '" placeholder="60 0">';
       html += '<label class="el-field-label">最大宽度</label><input type="number" class="el-input" data-el-prop="settings" data-el-key="max_width" data-field-type="number" min="320" max="1400" value="' + escAttr(ss.max_width || 1200) + '">';
       html += '<label class="el-field-label">列间距</label><input type="number" class="el-input" data-el-prop="settings" data-el-key="gap" data-field-type="number" min="0" max="100" value="' + escAttr(ss.gap || 0) + '">';
@@ -1598,6 +1936,12 @@
       (def.fields || []).forEach(function (f) {
         html += renderControl(f, node.data ? node.data[f.key] : '', 'data', f.key);
       });
+      if (type === 'html') {
+        html += '<div class="el-html-tools">'
+          + '<button type="button" class="el-mini-btn" data-el-action="html-scan">分析 HTML 媒体（图片 / 视频 / 背景）</button>'
+          + '<button type="button" class="el-mini-btn" data-el-action="html-fix">自动修正</button>'
+          + '</div><div id="el-html-assets" class="el-html-assets" hidden></div>';
+      }
       return html || '<div class="el-placeholder">该组件无内容字段</div>';
     }
     return '<div class="el-placeholder">结构节点内容参数在 Advanced 页签编辑。</div>' + renderStructureParams(node, type);
@@ -1670,6 +2014,180 @@
     return html;
   }
 
+  var htmlAssetState = { nodeId: '', assets: [], media: [], total: 0, unique: 0, changes: [], issues: [] };
+
+  function htmlToolUrl() {
+    return cfg.htmlUrl || baseUrl('/elementor/html');
+  }
+
+  function currentHtmlInfo() {
+    if (!state.selection) return null;
+    var loc = findNodeLocation(state.doc, state.selection.id);
+    if (!loc || !loc.node) return null;
+    var data = loc.node.data;
+    if (!data || typeof data !== 'object') return null;
+    if (typeof data.html !== 'string') return null;
+    return { nodeId: state.selection.id, html: data.html };
+  }
+
+  function callHtmlTool(action, payload) {
+    return apiPost(htmlToolUrl(), Object.assign({ action: action }, payload || {}));
+  }
+
+  function htmlKindLabel(kind) {
+    return { image: '图片', video: '视频', audio: '音频', background: '背景' }[kind] || String(kind || '媒体');
+  }
+
+  function renderHtmlAssets() {
+    var box = document.getElementById('el-html-assets');
+    if (!box) return;
+    var s = htmlAssetState;
+    var html = '';
+    if (s.changes && s.changes.length) {
+      html += '<div class="el-html-changes">' + s.changes.map(function (c) { return '<div>✓ ' + escHtml(c) + '</div>'; }).join('') + '</div>';
+    }
+    if (s.issues && s.issues.length) {
+      html += '<div class="el-html-issues">' + s.issues.map(function (c) { return '<div>! ' + escHtml(c) + '</div>'; }).join('') + '</div>';
+    }
+    if (!s.assets.length) {
+      html += '<div class="el-placeholder">未在 HTML 中发现图片 / 视频 / 背景资源</div>';
+      box.hidden = false;
+      box.innerHTML = html;
+      return;
+    }
+    html += '<div class="el-html-assets-head">分析到 ' + s.assets.length + ' 个媒体地址（共 ' + (s.total || s.assets.length) + ' 处）</div>';
+    s.assets.forEach(function (a, idx) {
+      var kind = a.kind || 'image';
+      var compatible = (s.media || []).filter(function (m) {
+        if (kind === 'video') return m.kind === 'video';
+        if (kind === 'audio') return m.kind === 'audio';
+        return m.kind === 'image';
+      });
+      html += '<div class="el-html-asset" data-html-asset="' + idx + '" data-html-asset-url="' + escAttr(a.url) + '">';
+      html += '<div class="el-html-asset-head">';
+      if (kind === 'image' || kind === 'background') {
+        html += '<img class="el-html-asset-thumb" src="' + escAttr(a.url) + '" alt="" loading="lazy">';
+      } else {
+        html += '<span class="el-html-asset-icon">' + (kind === 'video' ? '▶' : '♪') + '</span>';
+      }
+      html += '<span class="el-badge el-html-asset-kind">' + escHtml(htmlKindLabel(kind) + (a.role ? ' · ' + a.role : '')) + ' ×' + (Number(a.count) || 1) + '</span>';
+      html += '<span class="el-html-asset-ext">' + escHtml((a.ext || '').toUpperCase()) + '</span>';
+      html += '</div>';
+      html += '<div class="el-html-asset-url" title="' + escAttr(a.url) + '">' + escHtml(a.url) + '</div>';
+      html += '<div class="el-html-asset-row">';
+      html += '<select class="el-input el-html-asset-pick" data-html-asset-pick><option value="">从媒体库选择…</option>';
+      compatible.forEach(function (m) {
+        html += '<option value="' + escAttr(m.url) + '">' + escHtml((m.filename || m.url) + ' · ' + m.url) + '</option>';
+      });
+      html += '<option value="__custom">自定义地址…</option></select>';
+      html += '<input type="text" class="el-input el-html-asset-new" data-html-asset-new placeholder="新地址：https://… 或 /media/…" value="">';
+      html += '<button type="button" class="el-mini-btn" data-el-action="html-asset-replace">替换</button>';
+      html += '</div></div>';
+    });
+    box.hidden = false;
+    box.innerHTML = html;
+  }
+
+  function rescanHtmlWith(html, changes, issues) {
+    var box = document.getElementById('el-html-assets');
+    if (box) {
+      box.hidden = false;
+      box.innerHTML = '<div class="el-placeholder">分析中…</div>';
+    }
+    return callHtmlTool('scan', { html: html }).then(function (res) {
+      var d = res.data || {};
+      if (!res.ok || d.ok === false) {
+        if (box) box.innerHTML = '<div class="el-placeholder">' + escHtml(d.error || d.message || '分析失败') + '</div>';
+        return;
+      }
+      htmlAssetState = {
+        nodeId: state.selectedId || '',
+        assets: Array.isArray(d.assets) ? d.assets : [],
+        media: Array.isArray(d.media) ? d.media : (htmlAssetState.media || []),
+        total: Number(d.total) || 0,
+        unique: Number(d.unique) || 0,
+        changes: changes || [],
+        issues: issues || []
+      };
+      renderHtmlAssets();
+    }).catch(function () {
+      if (box) box.innerHTML = '<div class="el-placeholder">分析失败：网络错误</div>';
+    });
+  }
+
+  function scanSelectedHtml() {
+    var info = currentHtmlInfo();
+    if (!info) {
+      toast('请先选中 HTML 组件', 'error');
+      return Promise.resolve();
+    }
+    return rescanHtmlWith(info.html, [], []);
+  }
+
+  function applyHtmlToNode(newHtml) {
+    var info = currentHtmlInfo();
+    if (!info) return;
+    var ta = document.querySelector('#el-props-body [data-el-prop="data"][data-el-key="html"]');
+    if (ta) ta.value = newHtml;
+    applyField(['data', 'html'], newHtml, { skipInspector: true, coalesceKey: 'html:' + info.nodeId });
+  }
+
+  function replaceSelectedHtmlAsset(btn) {
+    if (!btn) return;
+    var assetEl = btn.closest('[data-html-asset]');
+    if (!assetEl) return;
+    var oldUrl = assetEl.getAttribute('data-html-asset-url') || '';
+    var pick = assetEl.querySelector('[data-html-asset-pick]');
+    var newInput = assetEl.querySelector('[data-html-asset-new]');
+    var newUrl = newInput && newInput.value ? String(newInput.value).trim() : '';
+    if (!newUrl && pick && pick.value && pick.value !== '__custom') newUrl = pick.value;
+    if (!newUrl) {
+      toast('请先选择媒体库资源或填写新地址', 'error');
+      return;
+    }
+    var info = currentHtmlInfo();
+    if (!info) {
+      toast('请先选中 HTML 组件', 'error');
+      return;
+    }
+    var map = {};
+    map[oldUrl] = newUrl;
+    callHtmlTool('replace', { html: info.html, map: map }).then(function (res) {
+      var d = res.data || {};
+      if (!res.ok || d.ok === false) {
+        toast(d.error || d.message || '替换失败', 'error');
+        return;
+      }
+      applyHtmlToNode(String(d.html || ''));
+      toast('已替换 ' + (d.replaced || 0) + ' 处：' + oldUrl + ' → ' + newUrl, 'success');
+      rescanHtmlWith(String(d.html || ''), ['已替换 ' + (d.replaced || 0) + ' 处：' + oldUrl + ' → ' + newUrl], []);
+    }).catch(function () {
+      toast('替换失败：网络错误', 'error');
+    });
+  }
+
+  function fixSelectedHtml() {
+    var info = currentHtmlInfo();
+    if (!info) {
+      toast('请先选中 HTML 组件', 'error');
+      return;
+    }
+    callHtmlTool('fix', { html: info.html }).then(function (res) {
+      var d = res.data || {};
+      if (!res.ok || d.ok === false) {
+        toast(d.error || d.message || '自动修正失败', 'error');
+        return;
+      }
+      applyHtmlToNode(String(d.html || ''));
+      var changes = Array.isArray(d.changes) ? d.changes : [];
+      var issues = Array.isArray(d.issues) ? d.issues : [];
+      toast(changes.length ? ('已自动修正：' + changes.join('；')) : '无需修正', changes.length ? 'success' : 'saved');
+      rescanHtmlWith(String(d.html || ''), changes, issues);
+    }).catch(function () {
+      toast('自动修正失败：网络错误', 'error');
+    });
+  }
+
   function renderInspector() {
     var empty = document.getElementById('el-props-empty');
     var body = document.getElementById('el-props-body');
@@ -1740,7 +2258,9 @@
     var key = ctrl.getAttribute('data-el-key') || '';
     var fieldType = ctrl.getAttribute('data-field-type') || t.type || 'text';
     var value;
-    if (t.type === 'checkbox') value = t.checked;
+    if (ctrl.hasAttribute('data-el-multi')) {
+      value = $all('[data-el-multi-option]', ctrl).filter(function (x) { return !!x.checked; }).map(function (x) { return x.value; });
+    } else if (t.type === 'checkbox') value = t.checked;
     else if (t.type === 'number' || t.type === 'range' || fieldType === 'number') value = t.value === '' ? '' : Number(t.value);
     else value = t.value;
     try {
@@ -2116,6 +2636,7 @@
   function bindAdvancedEvents() {
     var app = document.getElementById('el-app');
     if (!app) return;
+    bindColorPickers(app);
 
     app.addEventListener('click', function (ev) {
       var t = ev.target;
@@ -2139,6 +2660,46 @@
         addNode(target.parentId, node, target.index);
         return;
       }
+      var repBtn = t.closest('[data-repeater-add],[data-repeater-del],[data-repeater-up],[data-repeater-down]');
+      if (repBtn) {
+        ev.preventDefault();
+        var rep = repBtn.closest('[data-el-repeater]');
+        if (!rep) return;
+        var repProp = rep.getAttribute('data-el-prop') || 'data';
+        var repKey = rep.getAttribute('data-el-key') || '';
+        var items = readRepeaterItems(rep);
+        var rowEl = repBtn.closest('[data-repeater-item]');
+        var rows = $all('.el-repeater-item', rep);
+        var idx = rowEl ? rows.indexOf(rowEl) : -1;
+        var maxItems = Number(rep.getAttribute('data-max-items')) || 20;
+        if (repBtn.hasAttribute('data-repeater-add')) {
+          if (items.length >= maxItems) { toast('最多 ' + maxItems + ' 项', 'error'); return; }
+          var emptyItem = {};
+          var locSel = state.selection ? findNodeLocation(state.doc, state.selection.id) : null;
+          var wdef = locSel && locSel.node && state.config && state.config.widgets ? state.config.widgets[locSel.node.type || ''] : null;
+          var fdef = wdef && Array.isArray(wdef.fields) ? wdef.fields.filter(function (f) { return f.key === repKey; })[0] : null;
+          (fdef && Array.isArray(fdef.item) ? fdef.item : []).forEach(function (sub) {
+            if (sub.type === 'select' && sub.options) {
+              var ks = Object.keys(sub.options);
+              if (ks.length) emptyItem[sub.key] = ks[0];
+            }
+          });
+          items.push(emptyItem);
+        } else if (idx < 0) {
+          return;
+        } else if (repBtn.hasAttribute('data-repeater-del')) {
+          items.splice(idx, 1);
+        } else if (repBtn.hasAttribute('data-repeater-up')) {
+          if (idx <= 0) return;
+          var prev = items[idx - 1]; items[idx - 1] = items[idx]; items[idx] = prev;
+        } else if (repBtn.hasAttribute('data-repeater-down')) {
+          if (idx >= items.length - 1) return;
+          var nextItem = items[idx + 1]; items[idx + 1] = items[idx]; items[idx] = nextItem;
+        }
+        if (repProp === 'style') applyField(['style', repKey], items, { coalesceKey: 'repeater:' + repProp + ':' + repKey });
+        else applyField([repProp, repKey], items, { coalesceKey: 'repeater:' + repProp + ':' + repKey });
+        return;
+      }
       var insEl = t.closest('[data-insert-template]');
       if (insEl) {
         insertTemplate(insEl.getAttribute('data-insert-template'), false);
@@ -2147,6 +2708,16 @@
       var detEl = t.closest('[data-detach-template]');
       if (detEl) {
         insertTemplate(detEl.getAttribute('data-detach-template'), true);
+        return;
+      }
+      var presetEl = t.closest('[data-insert-preset]');
+      if (presetEl) {
+        insertPreset(presetEl.getAttribute('data-insert-preset'));
+        return;
+      }
+      var delTplEl = t.closest('[data-delete-template]');
+      if (delTplEl) {
+        deleteTemplateFromLibrary(delTplEl.getAttribute('data-delete-template'));
         return;
       }
       var navAction = t.closest('[data-nav-action]');
@@ -2178,6 +2749,9 @@
         if (action === 'variant-create') { ev.preventDefault(); openVariantModal(); return; }
         if (action === 'ai-rewrite') { ev.preventDefault(); runAiRewrite(actionEl.getAttribute('data-ai-act') || 'polish'); return; }
         if (action === 'ai-generate') { ev.preventDefault(); runAiGenerate(); return; }
+        if (action === 'html-scan') { ev.preventDefault(); scanSelectedHtml(); return; }
+        if (action === 'html-fix') { ev.preventDefault(); fixSelectedHtml(); return; }
+        if (action === 'html-asset-replace') { ev.preventDefault(); replaceSelectedHtmlAsset(actionEl); return; }
         if (action === 'save-tokens') { ev.preventDefault(); saveTokensPanel(); return; }
         if (action === 'history-open') {
           ev.preventDefault();
@@ -2198,15 +2772,43 @@
     var inspector = document.getElementById('el-inspector');
     if (inspector) {
       var onInspectorEvent = function (ev) {
-        var ctrl = ev.target && ev.target.closest ? ev.target.closest('[data-el-prop]') : null;
+        var t = ev.target;
+        if (t && t.closest && t.closest('[data-el-repeater]')) return;
+        var ctrl = t && t.closest ? t.closest('[data-el-prop]') : null;
         if (!ctrl) return;
         var prop = ctrl.getAttribute('data-el-prop');
         if (ev.type === 'input' && (prop === 'when' || prop === 'bindings')) return;
         onInspectorValue(ev);
       };
+      var onRepeaterEvent = function (ev) {
+        var t = ev.target;
+        if (!t || !t.closest) return;
+        var rep = t.closest('[data-el-repeater]');
+        if (!rep) return;
+        var repProp = rep.getAttribute('data-el-prop') || 'data';
+        var repKey = rep.getAttribute('data-el-key') || '';
+        var items = readRepeaterItems(rep);
+        if (repProp === 'style') applyField(['style', repKey], items, { skipInspector: true, coalesceKey: 'repeater:' + repProp + ':' + repKey });
+        else applyField([repProp, repKey], items, { skipInspector: true, coalesceKey: 'repeater:' + repProp + ':' + repKey });
+      };
       inspector.addEventListener('input', onInspectorEvent);
       inspector.addEventListener('change', onInspectorEvent);
+      inspector.addEventListener('input', onRepeaterEvent);
+      inspector.addEventListener('change', onRepeaterEvent);
     }
+    app.addEventListener('change', function (ev) {
+      var t = ev.target;
+      if (!t || !t.matches || !t.matches('[data-html-asset-pick]')) return;
+      var assetEl = t.closest('[data-html-asset]');
+      var inp = assetEl && assetEl.querySelector('[data-html-asset-new]');
+      if (!inp) return;
+      if (t.value === '__custom') {
+        inp.value = '';
+        inp.focus();
+      } else if (t.value) {
+        inp.value = t.value;
+      }
+    });
 
     var tokensPanel = document.getElementById('el-tokens-panel');
     if (tokensPanel) {

@@ -237,7 +237,7 @@ final class Collections
     /** 支持的字段类型集合：可视化编辑器与后端校验共用同一份白名单 */
     public const FIELD_TYPES = [
         'string', 'text', 'number', 'boolean', 'datetime',
-        'select', 'reference', 'slug', 'portableText', 'json', 'media',
+        'select', 'radio', 'multi_select', 'reference', 'slug', 'portableText', 'json', 'media',
     ];
 
     /** 只更新集合元信息，slug 与 kind 创建后不允许改，避免前台 URL 断裂 */
@@ -292,6 +292,20 @@ final class Collections
                 'sort' => $sort++,
             ];
 
+            $prevOpts = [];
+            if (isset($existing[$slug])) {
+                $prevOpts = json_decode((string) ($existing[$slug]['options_json'] ?? '{}'), true) ?: [];
+            }
+            if (array_key_exists('choices', $row)) {
+                $choices = self::parseChoices($row['choices']);
+                if (in_array($type, ['select', 'radio', 'multi_select'], true) && $choices !== []) {
+                    $prevOpts['choices'] = $choices;
+                } else {
+                    unset($prevOpts['choices']);
+                }
+                $payload['options_json'] = json_encode($prevOpts ?: new stdClass(), JSON_UNESCAPED_UNICODE);
+            }
+
             if (isset($existing[$slug])) {
                 Db::update('fields', $payload, 'id = :id', ['id' => $existing[$slug]['id']]);
             } else {
@@ -317,6 +331,49 @@ final class Collections
 
         Audit::log('collection.fields', $siteId, 'collection', (string) $c['id'], ['fields' => array_keys($seen)]);
         return self::get($siteId, $c['id']);
+    }
+
+    /**
+     * 解析下拉/单选/多选字段的选项配置。
+     * 支持字符串（每行或逗号分隔，value|label）或数组。
+     * @return array<int,array{value:string,label:string}>
+     */
+    public static function parseChoices(mixed $raw): array
+    {
+        $rows = [];
+        if (is_string($raw)) {
+            $raw = str_replace(',', "\n", $raw);
+            $rows = preg_split('/\r?\n/', $raw) ?: [];
+        } elseif (is_array($raw)) {
+            $rows = $raw;
+        }
+        $out = [];
+        $seen = [];
+        foreach ($rows as $line) {
+            if (is_array($line)) {
+                $v = trim((string) ($line['value'] ?? ''));
+                $l = trim((string) ($line['label'] ?? $v));
+            } else {
+                $s = trim((string) $line);
+                if ($s === '') {
+                    continue;
+                }
+                if (str_contains($s, '|')) {
+                    [$v, $l] = array_map('trim', explode('|', $s, 2));
+                } elseif (str_contains($s, '=')) {
+                    [$v, $l] = array_map('trim', explode('=', $s, 2));
+                } else {
+                    $v = $s;
+                    $l = $s;
+                }
+            }
+            if ($v === '' || isset($seen[$v])) {
+                continue;
+            }
+            $seen[$v] = true;
+            $out[] = ['value' => $v, 'label' => $l !== '' ? $l : $v];
+        }
+        return $out;
     }
 }
 
@@ -586,16 +643,17 @@ final class Entries
         $out = [];
         foreach ($collection['fields'] as $f) {
             $v = $data[$f['slug']] ?? null;
-            if ($v === null || $v === '') {
+            if ($v === null || $v === '' || ($f['type'] === 'multi_select' && is_array($v) && $v === [])) {
                 if ((int) $f['required'] === 1) {
-                    throw new HttpError('字段 "' . $f['label'] . '" 为必填', 422, 'FIELD_REQUIRED', );
+                    throw new HttpError('字段 "' . $f['label'] . '" 为必填', 422, 'FIELD_REQUIRED');
                 }
                 continue;
             }
             $out[$f['slug']] = match ($f['type']) {
                 'number' => is_numeric($v) ? (float) $v : throw new HttpError('字段 "' . $f['label'] . '" 必须是数字', 422, 'FIELD_INVALID'),
                 'boolean' => (bool) $v,
-                'select' => self::inOptions($f, (string) $v),
+                'select', 'radio' => self::inOptions($f, (string) $v),
+                'multi_select' => self::inOptionsMulti($f, $v, (int) ($f['required'] ?? 0) === 1),
                 'slug' => Str::slug((string) $v),
                 'json' => is_array($v) ? $v : (string) $v,
                 // 块编辑器提交的是 blocks JSON 字符串；解析失败就按纯文本存，前台回落到分段渲染
@@ -628,12 +686,63 @@ final class Entries
 
     private static function inOptions(array $f, string $v): string
     {
-        $opts = json_decode($f['options_json'] ?? '{}', true) ?: [];
-        $list = $opts['choices'] ?? [];
-        if ($list && !in_array($v, $list, true)) {
+        $values = self::optionValues($f);
+        if ($values && !in_array($v, $values, true)) {
             throw new HttpError('字段 "' . $f['label'] . '" 取值不在可选范围', 422, 'FIELD_INVALID');
         }
         return $v;
+    }
+
+    /** 多选字段入库校验：接受数组或逗号分隔字符串，逐项校验后去重返回数组 */
+    private static function inOptionsMulti(array $f, mixed $v, bool $required = false): array
+    {
+        if (is_string($v)) {
+            $s = trim($v);
+            $decoded = ($s !== '' && ($s[0] === '[' || $s[0] === '{')) ? json_decode($s, true) : null;
+            $items = is_array($decoded) ? $decoded : array_map('trim', explode(',', $s));
+        } elseif (is_array($v)) {
+            $items = $v;
+        } else {
+            $items = [(string) $v];
+        }
+        $values = self::optionValues($f);
+        $out = [];
+        foreach ($items as $item) {
+            if (!is_scalar($item)) {
+                continue;
+            }
+            $item = trim((string) $item);
+            if ($item === '' || in_array($item, $out, true)) {
+                continue;
+            }
+            if ($values && !in_array($item, $values, true)) {
+                throw new HttpError('字段 "' . $f['label'] . '" 取值不在可选范围', 422, 'FIELD_INVALID');
+            }
+            $out[] = $item;
+        }
+        if ($required && $out === []) {
+            throw new HttpError('字段 "' . $f['label'] . '" 为必填', 422, 'FIELD_REQUIRED');
+        }
+        return $out;
+    }
+
+    /** 字段 choices 取值列表（兼容字符串/对象两种历史格式） */
+    private static function optionValues(array $f): array
+    {
+        $opts = json_decode((string) ($f['options_json'] ?? '{}'), true) ?: [];
+        $list = is_array($opts['choices'] ?? null) ? $opts['choices'] : [];
+        $values = [];
+        foreach ($list as $ch) {
+            if (is_array($ch)) {
+                $cv = (string) ($ch['value'] ?? '');
+            } else {
+                $cv = (string) $ch;
+            }
+            if ($cv !== '') {
+                $values[] = $cv;
+            }
+        }
+        return $values;
     }
 
     public static function uniqueSlug(string $siteId, string $collectionId, string $slug, ?string $exceptId = null, ?string $locale = null): string
