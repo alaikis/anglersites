@@ -65,6 +65,10 @@ ok('CSS 含内联编辑浮层与媒体替换弹窗样式', str_contains($css, '.
 ok('Admin 含 HtmlNodeEdit 动作与媒体库/上传端点', str_contains($admin, "action === 'edit_text'") && str_contains($admin, "action === 'edit_media'") && str_contains($admin, 'function elementorMedia(') && str_contains($admin, 'function elementorMediaUpload(') && str_contains($admin, 'HtmlNodeEdit::setTextAtPath') && str_contains($admin, 'HtmlNodeEdit::setMediaAtPath'));
 ok('路由注册 elementor/media 与 upload', str_contains($index, 'elementor/media') && str_contains($index, 'elementor/media/upload') && str_contains($index, 'HtmlNodeEdit.php'));
 ok('画布提示含双击改字/点击换媒体', str_contains($view, '双击文字直接编辑') && str_contains($view, '点击图片/视频替换媒体'));
+// 灵敏度增强：内容块禁用原生拖拽、更宽松文本命中、click detail 兜底、悬停替换按钮
+ok('内容块禁用原生拖拽（保留结构拖拽）', str_contains($js, 'isContentBlock') && str_contains($js, "node.setAttribute('draggable', isContentBlock ? 'false' : 'true')") && str_contains($js, "t.closest('.blk-wrap, .blk-html, .blk, img, video, source, audio, a')"));
+ok('双击文字命中更宽松 + click detail>=2 兜底', str_contains($js, 'nearestTextNodeIn') && str_contains($js, 'document.elementFromPoint') && str_contains($js, 'ev.detail >= 2') && str_contains($js, 'lastCanvasTextOpen'));
+ok('画布媒体悬停显示「替换图片/视频」按钮', str_contains($js, 'onCanvasMediaHoverMove') && str_contains($js, 'showMediaHoverFor') && str_contains($js, 'el-media-hover-btn') && str_contains($css, '.el-media-hover-btn') && str_contains($css, 'cursor: text'));
 
 /* ---------------- 3. HTTP 端点（传 base_url 时执行） ---------------- */
 if ($base !== '') {

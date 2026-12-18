@@ -1040,3 +1040,55 @@ html.el-fullscreen-active .app-sidebar {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+
+/* 画布直接编辑命中增强：允许文本选择、媒体可点、悬停“替换媒体”按钮 */
+.el-canvas-surface .blk-wrap,
+.el-canvas-surface .blk-html,
+.el-canvas-surface .blk {
+  user-select: text;
+  -webkit-user-select: text;
+}
+.el-canvas-surface .blk-wrap img,
+.el-canvas-surface .blk-wrap video,
+.el-canvas-surface .blk-wrap a,
+.el-canvas-surface .blk-wrap [draggable="false"] {
+  -webkit-user-drag: none;
+}
+.el-canvas-surface .blk h1,
+.el-canvas-surface .blk h2,
+.el-canvas-surface .blk h3,
+.el-canvas-surface .blk h4,
+.el-canvas-surface .blk h5,
+.el-canvas-surface .blk h6,
+.el-canvas-surface .blk p,
+.el-canvas-surface .blk span,
+.el-canvas-surface .blk strong,
+.el-canvas-surface .blk em,
+.el-canvas-surface .blk li {
+  cursor: text;
+}
+.el-canvas-surface .blk img,
+.el-canvas-surface .blk video,
+.el-canvas-surface .blk picture {
+  cursor: pointer;
+}
+.el-media-hover-btn {
+  position: fixed;
+  z-index: 10040;
+  padding: 4px 10px;
+  border: 1px solid rgba(255, 255, 255, .22);
+  border-radius: 999px;
+  background: rgba(17, 24, 39, .92);
+  color: #fff;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.4;
+  cursor: pointer;
+  box-shadow: 0 6px 18px rgba(15, 23, 42, .32);
+  transition: background .12s ease, transform .12s ease;
+}
+.el-media-hover-btn:hover {
+  background: #4f46e5;
+  transform: translateY(-1px);
+}
+.el-media-hover-btn[hidden] { display: none !important; }
