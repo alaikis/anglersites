@@ -194,6 +194,9 @@ $r->post('/admin/s/{site}/home/clear', [Admin::class, 'homeClear']);
 $r->get('/admin/s/{site}/entries', [Admin::class, 'entries']);
 $r->get('/admin/s/{site}/entries/new', [Admin::class, 'entryNew']);
 $r->post('/admin/s/{site}/entries/new', [Admin::class, 'entryStore']);
+// 元素化编辑（命名槽位）：须先于 /entries/{id} 动态段注册，否则被其遮蔽
+$r->get('/admin/s/{site}/entries/{id}/slots', [Admin::class, 'entrySlots']);
+$r->post('/admin/s/{site}/entries/{id}/slots', [Admin::class, 'entrySlotsSave']);
 $r->get('/admin/s/{site}/entries/{id}', [Admin::class, 'entryEdit']);
 $r->post('/admin/s/{site}/entries/{id}', [Admin::class, 'entryUpdate']);
 $r->post('/admin/s/{site}/entries/{id}/publish', [Admin::class, 'entryPublish']);

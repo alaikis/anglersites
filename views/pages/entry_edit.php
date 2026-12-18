@@ -41,6 +41,17 @@ $rev = $isNew ? 0 : (int) $entry['rev'];
         ]) ?>
       </div>
     </div>
+
+    <?php if (!$isNew): ?>
+      <div class="card" id="slot-editor-card">
+        <div class="card-head"><h2>元素化编辑</h2><span class="muted" style="font-size:12.5px">自动提取可编辑元素 · 傻瓜改文案/链接/图片</span></div>
+        <div class="card-pad" id="slot-editor" data-entry="<?= Str::h((string) $entry['id']) ?>" data-rev="<?= $rev ?>">
+          <div class="slot-editor-hint">加载中…</div>
+        </div>
+      </div>
+      <script>window.__SLOT_EDITOR = { siteSlug: <?= Str::h(json_encode($site['slug'])) ?>, entryId: <?= Str::h(json_encode((string) $entry['id'])) ?>, csrf: <?= Str::h(json_encode(Auth::csrf())) ?> };</script>
+      <script src="<?= Str::h(Str::asset('/assets/slots.js')) ?>" defer></script>
+    <?php endif; ?>
   </div>
 
   <aside class="edit-side">

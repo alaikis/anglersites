@@ -3924,6 +3924,83 @@ final class Admin
         }
     }
 
+    /**
+     * 元素化编辑：提取条目 body 里的可编辑命名槽位。
+     * GET /admin/s/{site}/entries/{id}/slots → { slots, html_anchored, rev }
+     */
+    public static function entrySlots(array $args): void
+    {
+        try {
+            $c = self::elementorCtx((string) $args['site']);
+            $sid = (string) $c['site']['id'];
+            $entry = Entries::get($sid, (string) $args['id']);
+            $body = (string) (($entry['draft']['body'] ?? '') !== '' ? ($entry['draft']['body'] ?? '') : ($entry['data']['body'] ?? ''));
+            $ex = HtmlSlots::extract($body);
+            self::jsonOk([
+                'slots' => $ex['slots'],
+                'html_anchored' => $ex['html_anchored'],
+                'rev' => (int) $entry['rev'],
+            ]);
+        } catch (HttpError $e) {
+            self::jsonHttpError($e);
+        } catch (Throwable $e) {
+            Log::error('entry_slots_failed', ['msg' => $e->getMessage()]);
+            self::jsonError('提取可编辑元素失败', 500, 'INTERNAL');
+        }
+    }
+
+    /**
+     * 元素化编辑：把命名槽位新值写回条目 body（按 data-as-slot 锚点局部替换）。
+     * POST /admin/s/{site}/entries/{id}/slots  body={values:{key:val}, _rev}
+     *   text 槽位传字符串；link 传 {text,href}；image 传 {src,alt}。
+     */
+    public static function entrySlotsSave(array $args): void
+    {
+        try {
+            $c = self::elementorCtx((string) $args['site']);
+            Auth::assertCsrf();
+            $sid = (string) $c['site']['id'];
+            $entryId = (string) $args['id'];
+            $entry = Entries::get($sid, $entryId);
+            $in = Req::body();
+            $values = is_array($in['values'] ?? null) ? $in['values'] : [];
+            if ($values === []) {
+                throw new HttpError('缺少 values（槽位新值）', 422, 'VALUES_REQUIRED');
+            }
+            $revRaw = $in['_rev'] ?? ($in['rev'] ?? null);
+            if (!is_numeric($revRaw)) {
+                throw new HttpError('缺少 _rev', 422, 'REV_REQUIRED');
+            }
+            $rev = (int) $revRaw;
+            if ($rev !== (int) $entry['rev']) {
+                self::jsonError('版本冲突，请刷新后重试', 409, 'REV_CONFLICT', ['rev' => (int) $entry['rev']]);
+            }
+            $collection = Collections::get($sid, (string) $entry['collection_id']);
+            $body = (string) (($entry['draft']['body'] ?? '') !== '' ? ($entry['draft']['body'] ?? '') : ($entry['data']['body'] ?? ''));
+            $res = HtmlSlots::apply($body, $values);
+            try {
+                $saved = Entries::update($sid, $collection, $entryId, ['body' => $res['html']], $rev, false);
+            } catch (HttpError $e) {
+                if ($e->errorCode === 'REV_CONFLICT') {
+                    $fresh = Entries::get($sid, $entryId);
+                    self::jsonError('版本冲突，请刷新后重试', 409, 'REV_CONFLICT', ['rev' => (int) $fresh['rev']]);
+                }
+                throw $e;
+            }
+            Audit::log('content.entry.slots', $sid, 'entry', $entryId, ['keys' => array_keys($values), 'changed' => (int) $res['changed'], 'missing' => $res['missing']]);
+            self::jsonOk([
+                'rev' => (int) $saved['rev'],
+                'changed' => (int) $res['changed'],
+                'missing' => $res['missing'],
+            ]);
+        } catch (HttpError $e) {
+            self::jsonHttpError($e);
+        } catch (Throwable $e) {
+            Log::error('entry_slots_save_failed', ['msg' => $e->getMessage()]);
+            self::jsonError('保存可编辑元素失败', 500, 'INTERNAL');
+        }
+    }
+
     public static function designTokensSave(array $args): void
     {
         try {

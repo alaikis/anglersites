@@ -13,6 +13,18 @@ body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Hira
   font-size:14px;line-height:1.55;color:var(--c-text);background:var(--c-bg);-webkit-font-smoothing:antialiased}
 a{color:var(--c-primary);text-decoration:none}
 a:hover{text-decoration:underline}
+/* 元素化编辑（命名槽位）面板 */
+.slot-list{display:flex;flex-direction:column;gap:var(--s2);margin-bottom:var(--s3)}
+.slot-fld{display:flex;flex-direction:column;gap:4px;padding:10px 12px;border:1px solid var(--c-border);border-radius:var(--r-sm);background:var(--c-surface)}
+.slot-fld-label{font-size:11.5px;color:var(--c-muted);font-weight:600}
+.slot-in{width:100%;padding:6px 8px;border:1px solid var(--c-border);border-radius:var(--r-sm);font-size:13px;font-family:inherit}
+.slot-in:focus{outline:none;border-color:var(--c-primary);box-shadow:0 0 0 2px var(--c-primary-soft)}
+.slot-actions{display:flex;align-items:center;gap:var(--s2);flex-wrap:wrap;margin-top:var(--s3)}
+.slot-msg{font-size:12.5px}
+.slot-msg--ok{color:var(--c-success)}
+.slot-msg--warn{color:var(--c-warn)}
+.slot-msg--error{color:var(--c-danger)}
+.slot-editor-hint{color:var(--c-muted);font-size:13px}
 h1,h2,h3,h4{margin:0;font-weight:600;letter-spacing:-.01em}
 h1{font-size:20px} h2{font-size:16px} h3{font-size:14px}
 code,pre{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:12.5px}
