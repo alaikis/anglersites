@@ -29,6 +29,9 @@ final class Update
     private const PROTECTED = [
         '.env', '.env.local', '.env.production', '.env.testing',
         'data', 'backups', '.git', 'node_modules', 'vendor', 'dist',
+        // 仓库开发文件，运行时不需要，跳过避免不可写目录导致更新中止
+        'openspec', 'docs', 'deploy', 'tests', 'scripts', '.github',
+        'AGENTS.md', 'README.md', 'CLAUDE.md', 'LICENSE',
     ];
 
     /* ---------------- 基础信息 ---------------- */
