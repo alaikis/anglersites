@@ -184,7 +184,15 @@ $entry4 = Entries::get($siteId, $entryId);
 ok('发布后线上 data.body 含新副标题', str_contains((string) ($entry4['data']['body'] ?? ''), '已发布的新副标题'), substr((string) ($entry4['data']['body'] ?? ''), 0, 160));
 ok('发布后状态仍为 published 且 rev 递增', ($entry4['status'] ?? '') === 'published' && (int) $entry4['rev'] > (int) $entry3['rev']);
 
-// 6. ?basic=1 页：原始 HTML 正文由元素化编辑接管，隐藏易覆盖的区块正文表单字段
+// 6. 默认条目 URL：原始 HTML 正文直接进元素化编辑简单页（无需 ?basic=1）；?blocks=1 才回块编辑器
+$rdefault = hsRequest('GET', $base . "/admin/s/{$siteSlug}/entries/{$entryId}", $authJson);
+$hdefault = (string) $rdefault['body'];
+ok('默认条目 URL 即元素化编辑页（非块编辑器）', $rdefault['status'] === 200 && str_contains($hdefault, 'slot-editor-card') && str_contains($hdefault, '/assets/slots.js') && !str_contains($hdefault, 'id="el-app"'), 'status=' . $rdefault['status'] . ' len=' . strlen($hdefault));
+ok('默认元素化编辑页无旧区块正文输入', !str_contains($hdefault, 'data-be-input') && str_starts_with(trim((string) ($rdefault['headers']['content-type'][0] ?? '')), 'text/html'));
+$rblocks = hsRequest('GET', $base . "/admin/s/{$siteSlug}/entries/{$entryId}?blocks=1", $authJson);
+ok('?blocks=1 可回 Elementor 块编辑器', $rblocks['status'] === 200 && str_contains((string) $rblocks['body'], 'id="el-app"'));
+
+// 7. ?basic=1 页：原始 HTML 正文由元素化编辑接管，隐藏易覆盖的区块正文表单字段
 $rbasic = hsRequest('GET', $base . "/admin/s/{$siteSlug}/entries/{$entryId}?basic=1", $authJson);
 $hbasic = (string) $rbasic['body'];
 ok('?basic=1 含元素化编辑卡片', $rbasic['status'] === 200 && str_contains($hbasic, 'slot-editor-card') && str_contains($hbasic, '/assets/slots.js'), 'status=' . $rbasic['status']);

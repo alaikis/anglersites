@@ -971,12 +971,37 @@ final class Admin
         self::renderEntryEdit($c, $collection, null, $values, null);
     }
 
+    /** 正文是否为原始 HTML 字符串（旧版手写 HTML 条目，走元素化编辑而不是块编辑器） */
+    private static function isRawHtmlBody(mixed $body): bool
+    {
+        if (is_array($body)) {
+            return false;
+        }
+        $s = ltrim(trim((string) $body));
+        return $s !== '' && str_starts_with($s, '<');
+    }
+
     public static function entryEdit(array $args): void
     {
-        // 默认编辑 = Elementor 式块编辑器；?basic=1（或抽屉 ?partial=1）才走基础字段 / SEO 表单
+        // 默认编辑：原始 HTML 正文条目直接进「元素化编辑」简单页（傻瓜式改文字/链接）；
+        // 结构化条目仍进 Elementor 块编辑器。?basic=1 基础信息页；?blocks=1 强制块编辑器。
         $basic = (string) (Req::query('basic') ?? '') === '1' || (string) (Req::query('partial') ?? '') === '1';
+        $forceBlocks = (string) (Req::query('blocks') ?? '') === '1';
         if (!$basic) {
-            self::entryBlocks($args);
+            if ($forceBlocks) {
+                self::entryBlocks($args);
+                return;
+            }
+            $c = self::ctx((string) $args['site'], 'entries');
+            $sid = (string) $c['site']['id'];
+            $entry = Entries::get($sid, (string) $args['id']);
+            $body = ($entry['draft']['body'] ?? '') !== '' ? ($entry['draft']['body'] ?? '') : ($entry['data']['body'] ?? '');
+            if (!self::isRawHtmlBody($body)) {
+                self::entryBlocks($args);
+                return;
+            }
+            $collection = Collections::get($sid, (string) $entry['collection_id']);
+            self::renderEntryEdit($c, $collection, $entry, $entry['draft'] ?: $entry['data'], null);
             return;
         }
         $c = self::ctx((string) $args['site'], 'entries');

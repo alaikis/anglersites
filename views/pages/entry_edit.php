@@ -18,15 +18,26 @@ $hideBodyHtml = !$isNew && $bodyValue !== '' && str_starts_with($bodyValue, '<')
   </div>
   <div class="row" style="gap:var(--s2)">
     <?php if (!$isNew): ?>
-      <a class="btn btn-sm btn-outline" href="<?= Str::h($base . '/entries/' . rawurlencode((string) $entry['id'])) ?>">← 返回块编辑</a>
+      <a class="btn btn-sm btn-outline" href="<?= Str::h($base . '/entries/' . rawurlencode((string) $entry['id']) . '?blocks=1') ?>">← 返回块编辑</a>
     <?php endif; ?>
   </div>
 </div>
 
 <div class="entry-edit">
   <div class="edit-main">
+    <?php if (!$isNew && $hideBodyHtml): ?>
+      <div class="card" id="slot-editor-card">
+        <div class="card-head"><h2>元素化编辑</h2><span class="muted" style="font-size:12.5px">自动提取可编辑元素 · 傻瓜改文案/链接/按钮/图片</span></div>
+        <div class="card-pad" id="slot-editor" data-entry="<?= Str::h((string) $entry['id']) ?>" data-rev="<?= $rev ?>">
+          <div class="slot-editor-hint">加载中…</div>
+        </div>
+      </div>
+      <script>window.__SLOT_EDITOR = { siteSlug: <?= Str::h(json_encode($site['slug'])) ?>, entryId: <?= Str::h(json_encode((string) $entry['id'])) ?>, csrf: <?= Str::h(json_encode(Auth::csrf())) ?> };</script>
+      <script src="<?= Str::h(Str::asset('/assets/slots.js')) ?>" defer></script>
+    <?php endif; ?>
+
     <div class="card">
-      <div class="card-head"><h2>正文</h2></div>
+      <div class="card-head"><h2><?= $hideBodyHtml ? '基础信息' : '正文' ?></h2></div>
       <div class="card-pad">
         <?= Views::render('partial/entry_form', [
             'site' => $site,
@@ -44,17 +55,6 @@ $hideBodyHtml = !$isNew && $bodyValue !== '' && str_starts_with($bodyValue, '<')
         ]) ?>
       </div>
     </div>
-
-    <?php if (!$isNew): ?>
-      <div class="card" id="slot-editor-card">
-        <div class="card-head"><h2>元素化编辑</h2><span class="muted" style="font-size:12.5px">自动提取可编辑元素 · 傻瓜改文案/链接/图片</span></div>
-        <div class="card-pad" id="slot-editor" data-entry="<?= Str::h((string) $entry['id']) ?>" data-rev="<?= $rev ?>">
-          <div class="slot-editor-hint">加载中…</div>
-        </div>
-      </div>
-      <script>window.__SLOT_EDITOR = { siteSlug: <?= Str::h(json_encode($site['slug'])) ?>, entryId: <?= Str::h(json_encode((string) $entry['id'])) ?>, csrf: <?= Str::h(json_encode(Auth::csrf())) ?> };</script>
-      <script src="<?= Str::h(Str::asset('/assets/slots.js')) ?>" defer></script>
-    <?php endif; ?>
   </div>
 
   <aside class="edit-side">
