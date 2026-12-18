@@ -43,6 +43,7 @@ require_once $root . '/app/ElementRenderer.php';
 require_once $root . '/app/ElementPortability.php';
 require_once $root . '/app/ElementPresets.php';
 require_once $root . '/app/HtmlAssets.php';
+require_once $root . '/app/HtmlSlots.php';
 require $root . '/app/TemplateTags.php';
 require $root . '/app/Views.php';
 require $root . '/app/Update.php';

@@ -239,7 +239,8 @@ final class HtmlAssets
         }
     }
 
-    private static function parseAttrs(string $attrStr): array
+    /** 解析 HTML 开标签的属性串为 [name => value]；供 HtmlSlots 等复用 */
+    public static function parseAttrs(string $attrStr): array
     {
         $out = [];
         if (preg_match_all(self::ATTR_RE, $attrStr, $m, PREG_SET_ORDER)) {
