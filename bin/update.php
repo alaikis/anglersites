@@ -32,6 +32,13 @@ $apply = $has('--apply');
 $auto = $has('--auto');
 $force = $has('--force');
 $yes = $has('--yes') || $has('-y') || $has('--non-interactive');
+// --url / --sha-url：把安装包的下载源指向本地/内网/已签名 zip（写进 UPDATE_ZIP_URL / UPDATE_SHA_URL）
+foreach (['--url' => 'UPDATE_ZIP_URL', '--sha-url' => 'UPDATE_SHA_URL'] as $flag => $envKey) {
+    $i = array_search($flag, $argvList, true);
+    if ($i !== false && isset($argvList[$i + 1])) {
+        putenv($envKey . '=' . $argvList[$i + 1]);
+    }
+}
 
 $say = static function (string $line) use ($asJson): void {
     if (!$asJson) {

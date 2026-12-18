@@ -333,6 +333,15 @@ final class Update
         }
         $zipUrl = (string) ($info['zip_url'] ?? '');
         $shaUrl = (string) ($info['sha_url'] ?? '');
+        // 允许用 .env 覆盖下载地址（内网镜像 / 已签名 zip），便于无 GitHub 出口的主机部署
+        $envZip = trim((string) (Env::get('UPDATE_ZIP_URL') ?? ''));
+        $envSha = trim((string) (Env::get('UPDATE_SHA_URL') ?? ''));
+        if ($envZip !== '') {
+            $zipUrl = $envZip;
+        }
+        if ($envSha !== '') {
+            $shaUrl = $envSha;
+        }
         if ($zipUrl === '') {
             $out['message'] = '该 Release 未提供 zip 安装包，无法安装。';
             return $out;
@@ -412,16 +421,28 @@ final class Update
             }
             $out['steps'][] = '安装包校验通过，版本 v' . $pkgVersion;
 
-            /* 3.9 覆盖前预检：目标目录不可写就提前中止，避免「复制到一半失败 + 混合版本」 */
+            /* 3.9 覆盖前预检：区分「致命不可写」（程序文件所在目录）与「可跳过不可写」（开发目录/挂载只读目录）。
+               致命项（app/bin/public/views/migrations 等运行必需）不可写 → 中止；
+               非致命项 → 收集为 skipped，复制阶段自动跳过并记录，不让整个更新失败。 */
+            $skipped = [];
             $pre = self::preflight($work);
             if (!$pre['ok']) {
-                $list = implode("\n- ", $pre['blocked']);
-                $out['message'] = '目标目录不可写，已中止（未改动任何文件）：' . "\n- " . $list
-                    . "\n请检查 " . self::root() . ' 的属主与权限，或用拥有该目录的用户运行更新。';
-                self::writeLog('preflight-blocked', ['to' => $to, 'error' => mb_substr($list, 0, 1500)]);
-                return $out;
+                $fatal = array_values(array_filter($pre['blocked'], static fn($b) => !self::isSkippableBlock($b)));
+                $skipped = array_values(array_filter($pre['blocked'], static fn($b) => self::isSkippableBlock($b)));
+                if ($fatal !== []) {
+                    $list = implode("\n- ", $fatal);
+                    $out['message'] = '程序目录不可写，已中止（未改动任何文件）：' . "\n- " . $list
+                        . "\n请检查 " . self::root() . ' 的属主与权限，或用拥有该目录的用户运行更新。';
+                    self::writeLog('preflight-blocked', ['to' => $to, 'error' => mb_substr($list, 0, 1500)]);
+                    return $out;
+                }
+                if ($skipped !== []) {
+                    $out['steps'][] = '跳过不可写的 ' . count($skipped) . ' 个非运行必需目录：'
+                        . implode('、', array_map(static fn($b) => self::blockPath($b), $skipped));
+                }
+            } else {
+                $out['steps'][] = '覆盖前预检通过（目标目录可写）';
             }
-            $out['steps'][] = '覆盖前预检通过（目标目录可写）';
 
             /* 4. 备份现有代码（文件名加 APP_ID 前缀，多实例同目录不撞名） */
             $id = Env::appId();
@@ -435,8 +456,14 @@ final class Update
             $out['backup'] = $backup;
             $out['steps'][] = '已备份现有代码到 ' . $backup;
 
-            /* 5. 覆盖程序文件（.env、data/ 等受保护条目不动） */
-            $cp = self::copyTree($work, self::root());
+            /* 5. 覆盖程序文件（.env、data/ 等受保护条目不动；不可写的非必需目录自动跳过） */
+            $skipTargets = [];
+            if (!empty($skipped)) {
+                foreach ($skipped as $skBlock) {
+                    $skipTargets[] = self::blockPath($skBlock);
+                }
+            }
+            $cp = self::copyTree($work, self::root(), $skipTargets);
             if (!$cp['ok']) {
                 $restored = self::restore($backup);
                 $out['message'] = '覆盖文件失败（' . $cp['error'] . '），' .
@@ -445,7 +472,10 @@ final class Update
                 return $out;
             }
             $out['files'] = (int) $cp['files'];
-            $out['steps'][] = '已覆盖 ' . $cp['files'] . ' 个文件（.env 与 data/ 未触碰）';
+            $sk = isset($cp['skipped']) ? (int) $cp['skipped'] : 0;
+            $out['steps'][] = '已覆盖 ' . $cp['files'] . ' 个文件'
+                . ($sk > 0 ? '（跳过 ' . $sk . ' 个不可写文件/目录）' : '')
+                . '（.env 与 data/ 未触碰）';
 
             /* 6. 数据库迁移 */
             $mig = self::migrate();
@@ -776,22 +806,39 @@ final class Update
         return ['ok' => true, 'error' => '', 'files' => $count];
     }
 
-    /** 覆盖式复制：根层受保护条目（.env / data / backups 等）一律跳过 */
-    private static function copyTree(string $src, string $dst): array
+    /** 覆盖式复制：根层受保护条目（.env / data / backups 等）一律跳过；skipTargets 里的目标目录自动跳过 */
+    private static function copyTree(string $src, string $dst, array $skipTargets = []): array
     {
         $files = 0;
+        $skipped = 0;
         $error = '';
-        $walk = static function (string $from, string $to, int $depth) use (&$walk, &$files, &$error): void {
+        $skipSet = [];
+        foreach ($skipTargets as $t) {
+            $skipSet[rtrim(str_replace('\\', '/', $t), '/')] = true;
+        }
+        $isSkip = static function (string $p) use ($skipSet): bool {
+            return isset($skipSet[rtrim(str_replace('\\', '/', $p), '/')]);
+        };
+        $walk = static function (string $from, string $to, int $depth) use (&$walk, &$files, &$skipped, &$error, $isSkip): void {
             if ($error !== '') {
+                return;
+            }
+            if ($isSkip($to)) {
+                $skipped++;
                 return;
             }
             $items = @scandir($from);
             if ($items === false) {
-                $error = '无法读取目录：' . $from;
+                $error = "无法读取目录：" . $from;
                 return;
             }
             if (!is_dir($to) && !@mkdir($to, 0775, true) && !is_dir($to)) {
-                $error = '无法创建目录：' . $to;
+                // 目标目录不可写（挂载只读/属主不符）：非根层则跳过子树，根层则报错
+                if ($depth > 0) {
+                    $skipped++;
+                    return;
+                }
+                $error = "无法创建目录：" . $to;
                 return;
             }
             foreach ($items as $item) {
@@ -809,14 +856,15 @@ final class Update
                 }
                 [$ok, $err] = self::copyFileAtomic($s, $d);
                 if (!$ok) {
-                    $error = $err;
-                    return;
+                    // 单文件不可写（只读挂载）：记录并跳过，而非整体失败
+                    $skipped++;
+                    continue;
                 }
                 $files++;
             }
         };
         $walk(rtrim($src, '/\\'), rtrim($dst, '/\\'), 0);
-        return ['ok' => $error === '', 'error' => $error, 'files' => $files];
+        return ['ok' => $error === '', 'error' => $error, 'files' => $files, 'skipped' => $skipped];
     }
 
     /**
@@ -863,7 +911,34 @@ final class Update
         };
         $walk(rtrim($work, '/\\'), '', 0);
         $blocked = array_values(array_unique($blocked));
-        return ['ok' => $blocked === [], 'blocked' => array_slice($blocked, 0, 20), 'total' => count($blocked)];
+        return ['ok' => $blocked === [], 'blocked' => $blocked, 'total' => count($blocked)];
+    }
+
+    /** 运行必需的程序目录前缀：这些不可写才算「致命」，其余（开发目录/挂载）可跳过 */
+    private const RUNTIME_PREFIXES = ['app/', 'bin/', 'public/', 'views/', 'migrations/'];
+
+    /** 一条 preflight 阻塞项里真正不可写的目录路径（剥掉「目录不可写：」等前缀） */
+    private static function blockPath(string $block): string
+    {
+        foreach (['目录不可写：', '目标同名目录冲突：', '无法读取：'] as $p) {
+            if (str_starts_with($block, $p)) {
+                return substr($block, strlen($p));
+            }
+        }
+        return $block;
+    }
+
+    /** 阻塞目录是否属于「可跳过」：落在运行必需目录（app/bin/public/views/migrations）下为致命，其余可跳过 */
+    private static function isSkippableBlock(string $block): bool
+    {
+        $p = str_replace('\\', '/', self::blockPath($block));
+        $root = rtrim(self::root(), '/\\');
+        foreach (self::RUNTIME_PREFIXES as $pre) {
+            if (str_starts_with($p, $root . '/' . $pre) || $p === $root) {
+                return false;
+            }
+        }
+        return true;
     }
 
     /** 向上找最近一个已存在的目录（目标目录尚不存在时，用最近祖先判断可写性） */
