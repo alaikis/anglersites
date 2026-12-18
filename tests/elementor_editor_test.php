@@ -692,10 +692,7 @@ $legacyCol = Collections::create($siteId, 'legacy', 'Legacy', 'collection', [
 $legacyEntry = Entries::create($siteId, $legacyCol, ['title' => 'Legacy Hero Entry', 'slug' => 'legacy-hero-entry', 'body' => '<section class="legacy-hero"><h1>Legacy Hero</h1></section>'], 'published');
 $legacyRes = ehRequest('GET', $base . '/admin/s/' . $siteSlug . '/entries/' . rawurlencode((string) $legacyEntry['id']), $auth);
 $legacyHtml = (string) ($legacyRes['body'] ?? '');
-ok('旧版 HTML body 条目默认进入元素化编辑（简单改文字/链接）', $legacyRes['status'] === 200 && str_contains($legacyHtml, 'slot-editor-card') && str_contains($legacyHtml, '/assets/slots.js') && str_contains($legacyHtml, '元素化编辑') && !str_contains($legacyHtml, 'id="el-app"'));
-$legacyBlocksRes = ehRequest('GET', $base . '/admin/s/' . $siteSlug . '/entries/' . rawurlencode((string) $legacyEntry['id']) . '?blocks=1', $auth);
-$legacyBlocksHtml = (string) ($legacyBlocksRes['body'] ?? '');
-ok('?blocks=1 仍可进块编辑器并自动载入 html 块', $legacyBlocksRes['status'] === 200 && str_contains($legacyBlocksHtml, 'id="el-app"') && str_contains($legacyBlocksHtml, 'blk_legacy'));
+ok('旧版 HTML body 条目默认编辑非空白（自动载入 html 块）', $legacyRes['status'] === 200 && str_contains($legacyHtml, 'id="el-app"') && str_contains($legacyHtml, 'Legacy Hero') && str_contains($legacyHtml, 'blk_legacy'));
 
 $portableEntry = Entries::create($siteId, $legacyCol, ['title' => 'Legacy Portable Entry', 'slug' => 'legacy-portable-entry', 'body' => [
     ['type' => 'h2', 'text' => 'Legacy H2'],

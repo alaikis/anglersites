@@ -112,10 +112,10 @@ final class HtmlSlots
         $title = $lead = false;
         foreach (self::walkOpenTags($html) as $t) {
             $name = strtolower((string) $t['name']);
-            if (self::isVoid($name)) {
+            if (self::isVoid($name) && $name !== 'img') {
                 continue;
             }
-            $leaf = !($t['hasChild'] ?? false);
+            $leaf = $name === 'img' ? true : !($t['hasChild'] ?? false);
             if ($leaf && in_array($name, ['h1', 'h2'], true) && !$title) {
                 $out[] = self::slot($html, $t, 'title', '标题', 'text');
                 $title = true;
@@ -175,6 +175,7 @@ final class HtmlSlots
             $attrs = self::openTagAttrs($openTag);
             $slot['value'] = (string) ($attrs['src'] ?? '');
             $slot['attrs'] = ['src', 'alt'];
+            $slot['alt'] = (string) ($attrs['alt'] ?? '');
         } else {
             $slot['value'] = self::innerText($html, $openStart, $openTag, $name);
         }
@@ -199,6 +200,7 @@ final class HtmlSlots
             $attrs = self::openTagAttrs($openTag);
             $slot['value'] = (string) ($attrs['src'] ?? '');
             $slot['attrs'] = ['src', 'alt'];
+            $slot['alt'] = (string) ($attrs['alt'] ?? '');
         } else {
             $slot['value'] = self::innerText($html, (int) $t['start'], $openTag, strtolower($t['name']));
         }

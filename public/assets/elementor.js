@@ -1933,6 +1933,11 @@
     if (isWidgetType(type)) {
       var def = state.config.widgets[type];
       var html = '';
+      if (type === 'html') {
+        html += '<div class="el-html-slots"><div class="el-field-label">元素化编辑（自动提取文字 / 链接 / 图片）</div>'
+          + '<div id="el-html-slot-list" data-el-html-slots data-node-id="' + escAttr(node.id || '') + '">'
+          + '<div class="el-placeholder">正在提取可编辑元素…</div></div></div>';
+      }
       (def.fields || []).forEach(function (f) {
         html += renderControl(f, node.data ? node.data[f.key] : '', 'data', f.key);
       });
@@ -2015,6 +2020,147 @@
   }
 
   var htmlAssetState = { nodeId: '', assets: [], media: [], total: 0, unique: 0, changes: [], issues: [] };
+  var htmlSlotsState = { nodeId: '', slots: [] };
+
+  function htmlSlotFieldHtml(s) {
+    var label = escHtml(s.label || s.key || '');
+    if (s.kind === 'link') {
+      return '<label class="el-field-label">' + label + ' · 文字</label>'
+        + '<input type="text" class="el-input" data-part="text" value="' + escAttr(s.text != null ? s.text : (s.value || '')) + '">'
+        + '<label class="el-field-label">' + label + ' · 链接</label>'
+        + '<input type="text" class="el-input" data-part="href" value="' + escAttr(s.value || '') + '">';
+    }
+    if (s.kind === 'image') {
+      return '<label class="el-field-label">' + label + ' · 图片地址</label>'
+        + '<input type="text" class="el-input" data-part="src" value="' + escAttr(s.value || '') + '">'
+        + '<label class="el-field-label">' + label + ' · 替代文字 alt</label>'
+        + '<input type="text" class="el-input" data-part="alt" value="' + escAttr(s.alt || '') + '">';
+    }
+    return '<label class="el-field-label">' + label + '</label>'
+      + '<input type="text" class="el-input" data-part="text" value="' + escAttr(s.value != null ? s.value : '') + '">';
+  }
+
+  function renderHtmlSlots(box) {
+    var slots = htmlSlotsState.slots || [];
+    if (!slots.length) {
+      box.innerHTML = '<div class="el-placeholder">未发现可识别的可编辑元素（支持 .h5l-* 命名结构，或通用 h1/h2、叶子 p、a、img）</div>';
+      return;
+    }
+    var h = '';
+    slots.forEach(function (s) {
+      h += '<div class="el-html-slot" data-html-slot="' + escAttr(s.key || '') + '" data-html-kind="' + escAttr(s.kind || 'text') + '">'
+        + htmlSlotFieldHtml(s) + '</div>';
+    });
+    h += '<div class="el-html-slot-actions">'
+      + '<button type="button" class="el-mini-btn el-mini-btn--primary" data-el-action="html-slots-apply">应用修改到 HTML</button>'
+      + '<button type="button" class="el-mini-btn" data-el-action="html-slots-refresh">重新提取</button>'
+      + '<span class="el-html-slot-msg" id="el-html-slot-msg"></span></div>';
+    box.innerHTML = h;
+  }
+
+  function loadHtmlSlotsForNode(node) {
+    var box = document.getElementById('el-html-slot-list');
+    if (!box || !node) return;
+    var nodeId = node.id || '';
+    var htmlValue = node.data && typeof node.data.html === 'string' ? node.data.html : '';
+    htmlSlotsState = { nodeId: nodeId, slots: [] };
+    if (htmlValue.trim() === '') {
+      box.innerHTML = '<div class="el-placeholder">此 HTML 模块暂无内容</div>';
+      return;
+    }
+    box.innerHTML = '<div class="el-placeholder">正在提取可编辑元素…</div>';
+    callHtmlTool('slots', { html: htmlValue }).then(function (res) {
+      if (htmlSlotsState.nodeId !== nodeId) return;
+      var d = res.data || {};
+      if (!res.ok || d.ok === false) {
+        box.innerHTML = '<div class="el-placeholder">' + escHtml(d.error || d.message || '提取可编辑元素失败') + '</div>';
+        return;
+      }
+      htmlSlotsState.slots = Array.isArray(d.slots) ? d.slots : [];
+      renderHtmlSlots(box);
+    }).catch(function () {
+      if (htmlSlotsState.nodeId !== nodeId) return;
+      box.innerHTML = '<div class="el-placeholder">提取失败：网络错误</div>';
+    });
+  }
+
+  function collectHtmlSlotValues() {
+    var values = {};
+    $all('[data-html-slot]').forEach(function (row) {
+      var key = row.getAttribute('data-html-slot') || '';
+      if (!key) return;
+      var kind = row.getAttribute('data-html-kind') || 'text';
+      if (kind === 'link' || kind === 'image') {
+        var obj = {};
+        $all('[data-part]', row).forEach(function (inp) {
+          obj[inp.getAttribute('data-part') || 'text'] = inp.value;
+        });
+        values[key] = obj;
+      } else {
+        var inp = row.querySelector('[data-part="text"]');
+        values[key] = inp ? inp.value : '';
+      }
+    });
+    return values;
+  }
+
+  function applyHtmlSlotEdits() {
+    if (!state.selection) {
+      toast('请先选中 HTML 模块', 'error');
+      return;
+    }
+    var loc = findNodeLocation(state.doc, state.selection.id);
+    if (!loc || !loc.node || loc.node.type !== 'html') {
+      toast('请先选中 HTML 模块', 'error');
+      return;
+    }
+    var nodeId = loc.node.id || '';
+    var htmlValue = loc.node.data && typeof loc.node.data.html === 'string' ? loc.node.data.html : '';
+    var values = collectHtmlSlotValues();
+    if (Object.keys(values).length === 0) {
+      toast('没有可应用的元素修改', 'error');
+      return;
+    }
+    var msgEl = document.getElementById('el-html-slot-msg');
+    if (msgEl) {
+      msgEl.textContent = '应用中…';
+      msgEl.className = 'el-html-slot-msg';
+    }
+    callHtmlTool('slots_apply', { html: htmlValue, values: values }).then(function (res) {
+      if (!state.selection || state.selection.id !== nodeId) return;
+      var d = res.data || {};
+      if (!res.ok || d.ok === false) {
+        if (msgEl) {
+          msgEl.textContent = d.error || d.message || '应用失败';
+          msgEl.className = 'el-html-slot-msg is-error';
+        }
+        return;
+      }
+      var newHtml = String(d.html || '');
+      applyField(['data', 'html'], newHtml, { skipInspector: true, coalesceKey: 'html-slot:' + nodeId });
+      var ta = document.querySelector('#el-props-body [data-el-prop="data"][data-el-key="html"]');
+      if (ta) ta.value = newHtml;
+      var changed = Number(d.changed) || 0;
+      var missing = Array.isArray(d.missing) ? d.missing : [];
+      var msg = '已应用 ' + changed + ' 处修改' + (missing.length ? '（未找到：' + missing.join('、') + '）' : '');
+      if (msgEl) {
+        msgEl.textContent = msg;
+        msgEl.className = 'el-html-slot-msg' + (missing.length ? ' is-warn' : ' is-ok');
+      }
+      toast(msg, missing.length ? 'error' : 'success');
+    }).catch(function () {
+      if (msgEl) {
+        msgEl.textContent = '应用失败：网络错误';
+        msgEl.className = 'el-html-slot-msg is-error';
+      }
+    });
+  }
+
+  function refreshHtmlSlots() {
+    if (!state.selection) return;
+    var loc = findNodeLocation(state.doc, state.selection.id);
+    if (loc && loc.node && loc.node.type === 'html') loadHtmlSlotsForNode(loc.node);
+  }
 
   function htmlToolUrl() {
     return cfg.htmlUrl || baseUrl('/elementor/html');
@@ -2228,6 +2374,9 @@
     body.hidden = false;
     body.innerHTML = html;
     updateNodeToolbar();
+    if (type === 'html' && document.getElementById('el-html-slot-list')) {
+      loadHtmlSlotsForNode(node);
+    }
   }
 
   function parseWhenValue(raw) {
@@ -2752,6 +2901,8 @@
         if (action === 'html-scan') { ev.preventDefault(); scanSelectedHtml(); return; }
         if (action === 'html-fix') { ev.preventDefault(); fixSelectedHtml(); return; }
         if (action === 'html-asset-replace') { ev.preventDefault(); replaceSelectedHtmlAsset(actionEl); return; }
+        if (action === 'html-slots-apply') { ev.preventDefault(); applyHtmlSlotEdits(); return; }
+        if (action === 'html-slots-refresh') { ev.preventDefault(); refreshHtmlSlots(); return; }
         if (action === 'save-tokens') { ev.preventDefault(); saveTokensPanel(); return; }
         if (action === 'history-open') {
           ev.preventDefault();

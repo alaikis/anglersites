@@ -104,8 +104,19 @@ ok('apply 值被转义，不含 <script>', !str_contains($ap5['html'], '<script>
 $plain = '<h1>Hi</h1><p>Line one</p><a href="/x">Go</a><img src="/m/1" alt="p">';
 $exP = HtmlSlots::extract($plain);
 $pkeys = [];
-foreach ($exP['slots'] as $s) { $pkeys[] = $s['key']; }
+$imgSlot = null;
+foreach ($exP['slots'] as $s) {
+    $pkeys[] = $s['key'];
+    if ($s['key'] === 'img_1') { $imgSlot = $s; }
+}
 ok('通用兜底提取 title/lead/link/image', count(array_intersect(['title','lead','link_1','img_1'], $pkeys)) >= 3, 'got: ' . implode(',', $pkeys));
+ok('通用兜底图片槽位含 src 与 alt 属性', $imgSlot !== null && ($imgSlot['value'] ?? '') === '/m/1' && ($imgSlot['alt'] ?? '') === 'p', json_encode($imgSlot, JSON_UNESCAPED_UNICODE));
+$imgAp = HtmlSlots::apply($exP['html_anchored'], ['img_1' => ['src' => '/m/2', 'alt' => '新图']]);
+ok('apply 图片槽位改 src 与 alt', str_contains($imgAp['html'], 'src="/m/2"') && str_contains($imgAp['html'], 'alt="新图"'));
+
+// 源码断言：Elementor 编辑器 HTML 模块内的元素化编辑 UI
+$jsSrc = (string) file_get_contents($root . '/public/assets/elementor.js');
+ok('editor JS HTML 模块含元素化编辑面板与套用动作', str_contains($jsSrc, 'el-html-slot-list') && str_contains($jsSrc, 'html-slots-apply') && str_contains($jsSrc, 'slots_apply') && str_contains($jsSrc, 'loadHtmlSlotsForNode'));
 
 fwrite(STDOUT, "\n========================\nPASS {$pass} / FAIL {$fail}\n");
 if ($fail > 0) { foreach ($failures as $f) { fwrite(STDOUT, "  ✗ {$f}\n"); } exit(1); }

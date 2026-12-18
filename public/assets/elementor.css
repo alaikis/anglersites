@@ -654,3 +654,17 @@ html.el-fullscreen-active .app-sidebar {
 .el-html-asset-url { font-family: ui-monospace, monospace; font-size: 10px; color: var(--el-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin-bottom: 6px; }
 .el-html-asset-row { display: flex; flex-direction: column; gap: 4px; }
 .el-html-asset-row .el-input { margin: 0; }
+
+/* HTML 模块内元素化编辑（提取文字 / 链接 / 图片） */
+.el-html-slots { margin-bottom: 10px; padding: 8px; border: 1px solid var(--el-border); border-radius: 8px; background: #fafafa; }
+.el-html-slots > .el-field-label { margin-top: 0; }
+.el-html-slot { border: 1px solid var(--el-border); border-radius: 6px; padding: 6px 8px; margin-bottom: 6px; background: var(--el-bg); }
+.el-html-slot .el-field-label { margin-top: 4px; }
+.el-html-slot .el-input { margin-bottom: 4px; }
+.el-html-slot-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 6px; }
+.el-html-slot-msg { font-size: 11px; color: var(--el-muted); }
+.el-html-slot-msg.is-ok { color: #047857; }
+.el-html-slot-msg.is-warn { color: #b45309; }
+.el-html-slot-msg.is-error { color: #b91c1c; }
+.el-mini-btn--primary { background: #4f46e5; color: #fff; border-color: #4f46e5; }
+.el-mini-btn--primary:hover { background: #4338ca; border-color: #4338ca; }

@@ -971,37 +971,12 @@ final class Admin
         self::renderEntryEdit($c, $collection, null, $values, null);
     }
 
-    /** 正文是否为原始 HTML 字符串（旧版手写 HTML 条目，走元素化编辑而不是块编辑器） */
-    private static function isRawHtmlBody(mixed $body): bool
-    {
-        if (is_array($body)) {
-            return false;
-        }
-        $s = ltrim(trim((string) $body));
-        return $s !== '' && str_starts_with($s, '<');
-    }
-
     public static function entryEdit(array $args): void
     {
-        // 默认编辑：原始 HTML 正文条目直接进「元素化编辑」简单页（傻瓜式改文字/链接）；
-        // 结构化条目仍进 Elementor 块编辑器。?basic=1 基础信息页；?blocks=1 强制块编辑器。
+        // 默认编辑 = Elementor 式块编辑器（HTML 模块内提供「元素化编辑」/媒体替换）；?basic=1 才走基础字段 / SEO 表单
         $basic = (string) (Req::query('basic') ?? '') === '1' || (string) (Req::query('partial') ?? '') === '1';
-        $forceBlocks = (string) (Req::query('blocks') ?? '') === '1';
         if (!$basic) {
-            if ($forceBlocks) {
-                self::entryBlocks($args);
-                return;
-            }
-            $c = self::ctx((string) $args['site'], 'entries');
-            $sid = (string) $c['site']['id'];
-            $entry = Entries::get($sid, (string) $args['id']);
-            $body = ($entry['draft']['body'] ?? '') !== '' ? ($entry['draft']['body'] ?? '') : ($entry['data']['body'] ?? '');
-            if (!self::isRawHtmlBody($body)) {
-                self::entryBlocks($args);
-                return;
-            }
-            $collection = Collections::get($sid, (string) $entry['collection_id']);
-            self::renderEntryEdit($c, $collection, $entry, $entry['draft'] ?: $entry['data'], null);
+            self::entryBlocks($args);
             return;
         }
         $c = self::ctx((string) $args['site'], 'entries');
@@ -3900,6 +3875,18 @@ final class Admin
             $html = is_string($in['html'] ?? null) ? $in['html'] : '';
             if (strlen($html) > 260000) {
                 throw new HttpError('HTML 内容超过大小上限', 413, 'TOO_LARGE');
+            }
+            if ($action === 'slots') {
+                $ex = HtmlSlots::extract($html);
+                self::jsonOk(['slots' => $ex['slots'], 'html_anchored' => $ex['html_anchored']]);
+            }
+            if ($action === 'slots_apply') {
+                $values = is_array($in['values'] ?? null) ? $in['values'] : [];
+                if ($values === []) {
+                    throw new HttpError('缺少 values（槽位新值）', 422, 'VALUES_REQUIRED');
+                }
+                $res = HtmlSlots::apply($html, $values);
+                self::jsonOk(['html' => $res['html'], 'changed' => (int) $res['changed'], 'missing' => $res['missing']]);
             }
             if ($action === 'fix') {
                 $res = HtmlAssets::fix($html);

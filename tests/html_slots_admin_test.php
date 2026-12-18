@@ -184,13 +184,27 @@ $entry4 = Entries::get($siteId, $entryId);
 ok('发布后线上 data.body 含新副标题', str_contains((string) ($entry4['data']['body'] ?? ''), '已发布的新副标题'), substr((string) ($entry4['data']['body'] ?? ''), 0, 160));
 ok('发布后状态仍为 published 且 rev 递增', ($entry4['status'] ?? '') === 'published' && (int) $entry4['rev'] > (int) $entry3['rev']);
 
-// 6. 默认条目 URL：原始 HTML 正文直接进元素化编辑简单页（无需 ?basic=1）；?blocks=1 才回块编辑器
+// 6. 默认条目 URL 仍是 Elementor 块编辑器（HTML 模块内做元素化编辑，不改变默认入口）
 $rdefault = hsRequest('GET', $base . "/admin/s/{$siteSlug}/entries/{$entryId}", $authJson);
 $hdefault = (string) $rdefault['body'];
-ok('默认条目 URL 即元素化编辑页（非块编辑器）', $rdefault['status'] === 200 && str_contains($hdefault, 'slot-editor-card') && str_contains($hdefault, '/assets/slots.js') && !str_contains($hdefault, 'id="el-app"'), 'status=' . $rdefault['status'] . ' len=' . strlen($hdefault));
-ok('默认元素化编辑页无旧区块正文输入', !str_contains($hdefault, 'data-be-input') && str_starts_with(trim((string) ($rdefault['headers']['content-type'][0] ?? '')), 'text/html'));
-$rblocks = hsRequest('GET', $base . "/admin/s/{$siteSlug}/entries/{$entryId}?blocks=1", $authJson);
-ok('?blocks=1 可回 Elementor 块编辑器', $rblocks['status'] === 200 && str_contains((string) $rblocks['body'], 'id="el-app"'));
+ok('默认条目 URL 仍是 Elementor 块编辑器', $rdefault['status'] === 200 && str_contains($hdefault, 'id="el-app"') && str_contains($hdefault, '/assets/elementor.js') && !str_contains($hdefault, 'slot-editor-card'), 'status=' . $rdefault['status']);
+
+// 6.2 HTML 模块元素化编辑端点：slots / slots_apply（编辑器内提取元素并应用）
+$slotHtml = '<section class="h5l-hero"><h1 class="h5l-title">原始标题</h1><p class="h5l-lead">原始副标题</p><a class="h5l-btn-primary" href="#get">获取应用</a><img class="h5l-x" src="/img/a.jpg" alt="旧图"></section>';
+$rs = hsRequest('POST', $base . "/admin/s/{$siteSlug}/elementor/html", $authJson, ['action' => 'slots', 'html' => $slotHtml]);
+$ds = hsJson($rs);
+$skeys = array_column($ds['slots'] ?? [], 'key');
+ok('elementor/html slots 200 提取 title/lead/btn1', $rs['status'] === 200 && in_array('title', $skeys, true) && in_array('lead', $skeys, true) && in_array('btn1', $skeys, true), 'status=' . $rs['status'] . ' body=' . substr($rs['body'], 0, 200));
+$anchoredHtml = (string) ($ds['html_anchored'] ?? '');
+ok('elementor/html slots 返回 html_anchored 锚点', str_contains($anchoredHtml, 'data-as-slot="title"'));
+$ra = hsRequest('POST', $base . "/admin/s/{$siteSlug}/elementor/html", $authJson, [
+    'action' => 'slots_apply',
+    'html' => $anchoredHtml,
+    'values' => ['title' => 'HTML 模块新标题', 'btn1' => ['text' => '新按钮', 'href' => '/dl']],
+]);
+$da = hsJson($ra);
+ok('elementor/html slots_apply 200 changed=2', $ra['status'] === 200 && ($da['changed'] ?? 0) === 2 && ($da['missing'] ?? ['?']) === [], substr($ra['body'], 0, 200));
+ok('slots_apply 结果含新文字与链接', str_contains((string) ($da['html'] ?? ''), 'HTML 模块新标题') && str_contains((string) ($da['html'] ?? ''), '新按钮') && str_contains((string) ($da['html'] ?? ''), 'href="/dl"'));
 
 // 7. ?basic=1 页：原始 HTML 正文由元素化编辑接管，隐藏易覆盖的区块正文表单字段
 $rbasic = hsRequest('GET', $base . "/admin/s/{$siteSlug}/entries/{$entryId}?basic=1", $authJson);
