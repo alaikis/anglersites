@@ -3978,8 +3978,12 @@ final class Admin
             $collection = Collections::get($sid, (string) $entry['collection_id']);
             $body = (string) (($entry['draft']['body'] ?? '') !== '' ? ($entry['draft']['body'] ?? '') : ($entry['data']['body'] ?? ''));
             $res = HtmlSlots::apply($body, $values);
+            $publish = !empty($in['publish']);
             try {
                 $saved = Entries::update($sid, $collection, $entryId, ['body' => $res['html']], $rev, false);
+                if ($publish) {
+                    $saved = Entries::publish($sid, $entryId, (int) $saved['rev']);
+                }
             } catch (HttpError $e) {
                 if ($e->errorCode === 'REV_CONFLICT') {
                     $fresh = Entries::get($sid, $entryId);
@@ -3987,11 +3991,13 @@ final class Admin
                 }
                 throw $e;
             }
-            Audit::log('content.entry.slots', $sid, 'entry', $entryId, ['keys' => array_keys($values), 'changed' => (int) $res['changed'], 'missing' => $res['missing']]);
+            Audit::log('content.entry.slots', $sid, 'entry', $entryId, ['keys' => array_keys($values), 'changed' => (int) $res['changed'], 'missing' => $res['missing'], 'publish' => $publish]);
             self::jsonOk([
                 'rev' => (int) $saved['rev'],
                 'changed' => (int) $res['changed'],
                 'missing' => $res['missing'],
+                'published' => $publish,
+                'body' => $res['html'],
             ]);
         } catch (HttpError $e) {
             self::jsonHttpError($e);

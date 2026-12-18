@@ -12,6 +12,7 @@ $formId = $form_id ?? ($partial ? 'drawer-form' : 'entry-form');
 $inlineMeta = $inline_meta ?? $partial;
 ?>
 <?php if (!empty($error)): ?><div class="alert alert-error"><?= Str::h($error) ?></div><?php endif; ?>
+<?php if (!empty($hide_body_html)): ?><div class="hint" style="margin-bottom:var(--s2)">正文字段是原始 HTML，已由上方「元素化编辑」接管；这里不再显示，避免基础表单保存时覆盖。</div><?php endif; ?>
 
 <form id="<?= Str::h($formId) ?>" method="post" action="<?= Str::h($action) ?>" data-slug-sep="<?= Str::h((string) ($__slug['slug_separator'] ?? '-')) ?>" data-slug-lower="<?= (($__slug['slug_lowercase'] ?? '1') !== '0') ? '1' : '0' ?>" data-slug-max="<?= (int) ($__slug['slug_max_length'] ?? 80) ?>">
   <input type="hidden" name="_csrf" value="<?= Str::h(Auth::csrf()) ?>">
@@ -39,6 +40,9 @@ $inlineMeta = $inline_meta ?? $partial;
       $val = $values[$f['slug']] ?? null;
       $opts = json_decode((string) $f['options_json'], true) ?: [];
       $req = (int) $f['required'] === 1;
+      if (!empty($hide_body_html) && $f['slug'] === 'body' && $f['type'] === 'portableText') {
+          continue;
+      }
     ?>
     <?php
       $__primary = $req || ($f['slug'] === 'body');

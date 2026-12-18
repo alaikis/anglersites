@@ -8,6 +8,8 @@ $entryTitle = $isNew
     ? '新建内容'
     : '编辑 · ' . (string) ($entry['data']['title'] ?? ($entry['draft']['title'] ?? $entry['slug'] ?? $entry['id']));
 $rev = $isNew ? 0 : (int) $entry['rev'];
+$bodyValue = (isset($values['body']) && is_string($values['body'])) ? ltrim($values['body']) : '';
+$hideBodyHtml = !$isNew && $bodyValue !== '' && str_starts_with($bodyValue, '<');
 ?>
 <div class="page-head" style="margin-bottom:var(--s3);align-items:center">
   <div class="row" style="gap:var(--s2);align-items:center">
@@ -38,6 +40,7 @@ $rev = $isNew ? 0 : (int) $entry['rev'];
             'is_home' => $is_home ?? false,
             'types' => $types ?? [],
             'external_actions' => true,
+            'hide_body_html' => $hideBodyHtml,
         ]) ?>
       </div>
     </div>

@@ -170,7 +170,27 @@ $r3 = hsRequest('POST', $base . "/admin/s/{$siteSlug}/entries/{$entryId}/slots",
 $d3 = hsJson($r3);
 ok('POST 缺失 key 进 missing', in_array('nope', $d3['missing'] ?? [], true), json_encode($d3, JSON_UNESCAPED_UNICODE));
 
-// 5. 权限：未登录 401
+// 5. 保存并发布：publish=true 时槽位写入草稿并同步发布到线上数据
+$entry3 = Entries::get($siteId, $entryId);
+$rp = hsRequest('POST', $base . "/admin/s/{$siteSlug}/entries/{$entryId}/slots", $authJson, [
+    'values' => ['lead' => '已发布的新副标题'],
+    '_rev' => (int) $entry3['rev'],
+    'publish' => true,
+]);
+$dp = hsJson($rp);
+ok('POST /slots publish=true 200', $rp['status'] === 200, 'status=' . $rp['status'] . ' body=' . substr($rp['body'], 0, 200));
+ok('publish=true 返回 published=true', ($dp['published'] ?? false) === true, json_encode($dp, JSON_UNESCAPED_UNICODE));
+$entry4 = Entries::get($siteId, $entryId);
+ok('发布后线上 data.body 含新副标题', str_contains((string) ($entry4['data']['body'] ?? ''), '已发布的新副标题'), substr((string) ($entry4['data']['body'] ?? ''), 0, 160));
+ok('发布后状态仍为 published 且 rev 递增', ($entry4['status'] ?? '') === 'published' && (int) $entry4['rev'] > (int) $entry3['rev']);
+
+// 6. ?basic=1 页：原始 HTML 正文由元素化编辑接管，隐藏易覆盖的区块正文表单字段
+$rbasic = hsRequest('GET', $base . "/admin/s/{$siteSlug}/entries/{$entryId}?basic=1", $authJson);
+$hbasic = (string) $rbasic['body'];
+ok('?basic=1 含元素化编辑卡片', $rbasic['status'] === 200 && str_contains($hbasic, 'slot-editor-card') && str_contains($hbasic, '/assets/slots.js'), 'status=' . $rbasic['status']);
+ok('?basic=1 隐藏原始 HTML 的区块正文编辑器', !str_contains($hbasic, 'data-be-input') && str_contains($hbasic, '元素化编辑'));
+
+// 7. 权限：未登录 401
 $r4 = hsRequest('GET', $base . "/admin/s/{$siteSlug}/entries/{$entryId}/slots", [$hostHeader]);
 ok('未登录 GET /slots 401', $r4['status'] === 401, 'status=' . $r4['status']);
 

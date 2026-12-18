@@ -83,7 +83,8 @@
     });
     html += '</div>' +
       '<div class="slot-actions">' +
-      '<button type="button" class="btn btn-sm btn-primary" id="slot-save">保存元素修改</button>' +
+      '<button type="button" class="btn btn-sm" id="slot-save">保存草稿</button>' +
+      '<button type="button" class="btn btn-sm btn-primary" id="slot-publish">保存并发布</button>' +
       '<button type="button" class="btn btn-sm" id="slot-reload">重新提取</button>' +
       '<span class="slot-msg" id="slot-msg"></span>' +
       '</div>';
@@ -93,9 +94,11 @@
 
   function bind() {
     var saveBtn = document.getElementById('slot-save');
+    var pubBtn = document.getElementById('slot-publish');
     var reloadBtn = document.getElementById('slot-reload');
     if (reloadBtn) reloadBtn.addEventListener('click', function () { loadSlots(); });
-    if (saveBtn) saveBtn.addEventListener('click', save);
+    if (saveBtn) saveBtn.addEventListener('click', function () { save(false); });
+    if (pubBtn) pubBtn.addEventListener('click', function () { save(true); });
   }
 
   function collectValues() {
@@ -120,8 +123,9 @@
     return values;
   }
 
-  function save() {
+  function save(publishDraft) {
     if (saving) return;
+    var publish = publishDraft === true;
     var values = collectValues();
     var keys = Object.keys(values).filter(function (k) { return typeof values[k] === 'object' ? Object.keys(values[k]).length > 0 : values[k] !== ''; });
     if (keys.length === 0) {
@@ -139,7 +143,7 @@
         'X-CSRF-Token': cfg.csrf || ''
       },
       credentials: 'same-origin',
-      body: JSON.stringify({ values: values, _rev: rev })
+      body: JSON.stringify({ values: values, _rev: rev, publish: publish })
     }).then(function (r) {
       return r.json().then(function (d) { return { r: r, d: d }; });
     }).then(function (res) {
@@ -155,11 +159,17 @@
         return;
       }
       rev = Number(d.rev) || rev;
+      // 同步页面里基础表单的 _rev，避免侧栏再保存时误报版本冲突
+      document.querySelectorAll('input[name="_rev"]').forEach(function (inp) {
+        inp.value = String(rev);
+        inp.setAttribute('data-rev', String(rev));
+      });
       var missing = d.missing || [];
+      var verb = d.published ? '已发布' : '已保存草稿';
       if (missing.length > 0) {
-        setMsg('已保存，但未找到：' + missing.join('、'), 'warn');
+        setMsg(verb + '，但未找到：' + missing.join('、'), 'warn');
       } else {
-        setMsg('已保存 ' + d.changed + ' 处元素', 'ok');
+        setMsg(verb + ' ' + d.changed + ' 处元素', 'ok');
       }
       loadSlots();
     }).catch(function () {
