@@ -581,6 +581,22 @@ MD;
                 'inputSchema' => $obj(['id' => $str('条目 ID')], ['id']),
             ],
             [
+                'name' => 'entry_slots_extract',
+                'description' => '提取条目 body 里的可编辑命名槽位（标题/副标题/按钮/图片等叶子元素），返回槽位列表与注入锚点后的 HTML；用于傻瓜式改文案/链接/图片前看清有哪些可改项',
+                'scope' => 'content:read',
+                'inputSchema' => $obj(['id' => $str('条目 ID')], ['id']),
+            ],
+            [
+                'name' => 'entry_slots_apply',
+                'description' => '按命名槽位把新值写回条目 body（只改被定位的叶子/链接/图片，其余 HTML 原样保留）；可带 rev 做乐观锁。text 槽位传字符串，link 传 {text,href}，image 传 {src,alt}',
+                'scope' => 'content:write',
+                'inputSchema' => $obj([
+                    'id' => $str('条目 ID'),
+                    'values' => ['type' => 'object', 'description' => '槽位键 => 新值'],
+                    'rev' => ['type' => 'integer', 'description' => '期望的当前修订号，防并发覆盖'],
+                ], ['id', 'values']),
+            ],
+            [
                 'name' => 'home_get',
                 'description' => '查看当前首页配置',
                 'scope' => 'content:read',
@@ -1631,6 +1647,46 @@ MD;
                 }
                 PageDesign::delete($id);
                 return ['ok' => true];
+
+            case 'entry_slots_extract':
+                $entry = Entries::get($sid, (string) ($in['id'] ?? ''));
+                if ($entry === null) {
+                    throw new HttpError('条目不存在', 404, 'ENTRY_NOT_FOUND');
+                }
+                $body = (string) (($entry['draft']['body'] ?? '') !== '' ? ($entry['draft']['body'] ?? '') : ($entry['data']['body'] ?? ''));
+                $ex = HtmlSlots::extract($body);
+                return [
+                    'entry_id' => (string) $entry['id'],
+                    'rev' => (int) $entry['rev'],
+                    'slots' => $ex['slots'],
+                    'html_anchored' => $ex['html_anchored'],
+                ];
+
+            case 'entry_slots_apply':
+                $eid = (string) ($in['id'] ?? '');
+                $entry = Entries::get($sid, $eid);
+                if ($entry === null) {
+                    throw new HttpError('条目不存在', 404, 'ENTRY_NOT_FOUND');
+                }
+                if (isset($in['rev']) && is_numeric($in['rev']) && (int) $in['rev'] !== (int) $entry['rev']) {
+                    throw new HttpError('版本冲突，请刷新后重试', 409, 'REV_CONFLICT');
+                }
+                $values = is_array($in['values'] ?? null) ? $in['values'] : [];
+                if ($values === []) {
+                    throw new HttpError('缺少 values（槽位新值）', 422, 'VALUES_REQUIRED');
+                }
+                $col = Collections::get($sid, (string) $entry['collection_id']);
+                $body = (string) (($entry['draft']['body'] ?? '') !== '' ? ($entry['draft']['body'] ?? '') : ($entry['data']['body'] ?? ''));
+                $res = HtmlSlots::apply($body, $values);
+                $saved = Entries::update($sid, $col, $eid, ['body' => $res['html']], (int) $entry['rev']);
+                Audit::log('entry_slots.mcp_apply', $sid, 'entry', $eid, ['keys' => array_keys($values), 'changed' => (int) $res['changed'], 'missing' => $res['missing']]);
+                return [
+                    'ok' => true,
+                    'entry_id' => $eid,
+                    'rev' => (int) $saved['rev'],
+                    'changed' => (int) $res['changed'],
+                    'missing' => $res['missing'],
+                ];
 
             case 'entry_blocks_get':
                 $entry = Entries::get($sid, (string) ($in['id'] ?? ''));
