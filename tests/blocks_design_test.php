@@ -64,6 +64,16 @@ ok('CSS 含响应式画布宽度（平板/手机）', str_contains($cssFile, '.e
 ok('JS 含全屏切换与退出', str_contains($js, 'toggleFullscreen') && str_contains($cssFile, '.is-fullscreen'));
 ok('JS 含缩放/设备切换/放置指示', str_contains($js, 'setZoom') && str_contains($js, 'applyDevice') && str_contains($js, 'is-drop-before'));
 ok('JS/CSS 颜色控件为下拉选择器（色块 + 预设色 + 自定义）', str_contains($js, 'renderColorDropdown') && str_contains($js, "fieldType === 'color'") && str_contains($js, 'data-color-option') && str_contains($js, 'data-color-custom') && str_contains($cssFile, '.el-color-menu') && str_contains($cssFile, '.el-color-swatch'));
+// 组件面板：Wix 式图标磁贴 + 悬浮文字提示 + 结构导航小图标 + 布局美化
+$missingIcons = [];
+foreach (Blocks::defs() as $type => $def) {
+    $ic = (string) ($def['icon'] ?? $type);
+    if (!str_contains($js, '    ' . $ic . ": '")) { $missingIcons[] = $ic; }
+}
+ok('JS 图标库覆盖全部组件图标', $missingIcons === [], implode(',', $missingIcons));
+ok('组件面板为图标磁贴（文字隐藏 + 悬浮 tooltip）', str_contains($js, 'WIDGET_ICON_PATHS') && str_contains($js, 'widgetCardHtml') && str_contains($js, 'data-tip-title') && str_contains($js, 'data-tip-desc') && str_contains($js, 'bindWidgetTooltips') && str_contains($cssFile, '.el-widget-tip') && str_contains($cssFile, '.el-widget-icon svg'));
+ok('组件文字仅作可访问/搜索保留（sr-only 隐藏）', str_contains($js, "class=\"el-widget-label\"") && str_contains($cssFile, 'clip: rect(0 0 0 0)'));
+ok('结构导航含图标 + 编辑器布局美化（3 列磁贴/画布/检查器）', str_contains($js, 'el-nav-ico') && str_contains($cssFile, 'grid-template-columns: repeat(3, minmax(0, 1fr))') && str_contains($cssFile, '编辑器视觉升级') && str_contains($cssFile, 'backdrop-filter'));
 
 fwrite(STDOUT, "\n========================\nPASS {$pass} / FAIL {$fail}\n");
 if ($fail > 0) { foreach ($failures as $f) { fwrite(STDOUT, "  ✗ {$f}\n"); } exit(1); }

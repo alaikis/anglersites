@@ -462,6 +462,114 @@
     }).join('');
   }
 
+  /* ---------------- 组件图标库（Wix 式图标磁贴 + 悬浮文字提示） ---------------- */
+  var WIDGET_ICON_PATHS = {
+    hero: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M7 9h8M7 12h5"/><rect x="15.5" y="9" width="3.5" height="6" rx="1"/>',
+    heading: '<path d="M5 4v16M11 4v16M5 12h6"/><path d="M15 7h5M15 12h5M15 17h3"/>',
+    text: '<path d="M4 6h16M4 10h16M4 14h12M4 18h8"/>',
+    rich: '<path d="M6 4h6a4 4 0 0 1 0 8H6zM6 12h7a4 4 0 0 1 0 8H6z"/>',
+    image: '<rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="8.5" cy="9.5" r="1.5"/><path d="M21 16l-5-5-7 9"/>',
+    gallery: '<rect x="3" y="5" width="13" height="12" rx="2"/><path d="M8 3h11a2 2 0 0 1 2 2v12"/><path d="M3 14l4-3 4 4"/>',
+    video: '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M10 9l5 3-5 3z"/>',
+    quote: '<path d="M9 7H5v5h4v2a3 3 0 0 1-3 3M19 7h-4v5h4v2a3 3 0 0 1-3 3"/>',
+    list: '<path d="M9 6h11M9 12h11M9 18h11"/><circle cx="4.5" cy="6" r="1"/><circle cx="4.5" cy="12" r="1"/><circle cx="4.5" cy="18" r="1"/>',
+    table: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 10h18M3 15h18M9 4v16M15 4v16"/>',
+    cards: '<rect x="3" y="6" width="5" height="12" rx="1.5"/><rect x="9.5" y="4" width="5" height="16" rx="1.5"/><rect x="16" y="6" width="5" height="12" rx="1.5"/>',
+    cta: '<rect x="3" y="6" width="18" height="12" rx="3"/><path d="M8 12h7M12.5 9.5L15 12l-2.5 2.5"/>',
+    faq: '<circle cx="12" cy="12" r="9"/><path d="M9.5 9a2.5 2.5 0 1 1 4 2c-.9.6-1.5 1.1-1.5 2M12 17h.01"/>',
+    notice: '<circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/>',
+    divider: '<path d="M3 12h18"/><path d="M7 8h10M7 16h10" opacity=".35"/>',
+    html: '<path d="M9 8l-4 4 4 4M15 8l4 4-4 4M13 5l-2 14"/>',
+    button: '<rect x="4" y="7" width="16" height="10" rx="5"/><path d="M9 12h6"/>',
+    spacer: '<path d="M12 3v18M8 6l4-3 4 3M8 18l4 3 4-3"/><path d="M4 12h4M16 12h4" opacity=".4"/>',
+    icon: '<path d="M12 3l2.7 5.5 6.1.9-4.4 4.3 1 6.1-5.4-2.9-5.4 2.9 1-6.1L3.2 9.4l6.1-.9z"/>',
+    image_box: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 13l4-3 4 4 3-2.5 7 5.5"/><path d="M7 8h4"/>',
+    icon_box: '<rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="8" cy="9.5" r="2"/><path d="M13 9h5M13 13h5M6 16h12"/>',
+    icon_list: '<path d="M8 6l1.5 1.5L12 4.5M8 12l1.5 1.5L12 10.5M8 18l1.5 1.5L12 16.5M14 6h6M14 12h6M14 18h6"/>',
+    star_rating: '<path d="M12 3l2.8 5.7 6.2.9-4.5 4.4 1.1 6.2L12 17.3 6.4 20.2l1.1-6.2L3 9.6l6.2-.9z"/>',
+    text_path: '<path d="M4 18c4-12 12-12 16 0"/><path d="M4 6h16"/>',
+    menu_anchor: '<circle cx="12" cy="5" r="2"/><path d="M12 7v13M8 12h8M5 16a7 7 0 0 0 14 0"/>',
+    progress: '<rect x="3" y="9" width="18" height="6" rx="3"/><rect x="5.5" y="11" width="9" height="2" rx="1" fill="currentColor" stroke="none"/>',
+    counter: '<path d="M7 4L5 20M16 4l-2 16M4 9h16M3 15h16"/>',
+    accordion: '<rect x="3" y="4" width="18" height="4" rx="1.5"/><rect x="3" y="10" width="18" height="4" rx="1.5"/><rect x="3" y="16" width="18" height="4" rx="1.5"/>',
+    toggle: '<rect x="3" y="7" width="18" height="10" rx="5"/><circle cx="15" cy="12" r="3"/>',
+    tabs: '<path d="M4 19V7h6l2 2h8v10a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2z"/><path d="M4 7V5h6"/>',
+    table_of_contents: '<path d="M8 6h12M8 10h9M8 14h11M8 18h7"/><circle cx="4" cy="6" r="1"/><circle cx="4" cy="10" r="1"/><circle cx="4" cy="14" r="1"/><circle cx="4" cy="18" r="1"/>',
+    image_carousel: '<rect x="6" y="7" width="12" height="10" rx="2"/><path d="M3.5 12h1M19.5 12h1M4.5 8L3 6.5M19.5 8L21 6.5M4.5 16L3 17.5M19.5 16l1.5 1.5"/>',
+    slides: '<rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4M7 13l3-3 3 2 4-4"/>',
+    embed: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M8 10l-2 2 2 2M16 10l2 2-2 2M13 9l-2 6"/>',
+    google_map: '<path d="M12 21s7-5.2 7-11a7 7 0 1 0-14 0c0 5.8 7 11 7 11z"/><circle cx="12" cy="10" r="2.5"/>',
+    price_list: '<path d="M4 6h16M4 11h8M4 16h8"/><circle cx="17" cy="14" r="3"/><path d="M17 12.5v3M15.7 13.3h2.6"/>',
+    price_table: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9h18M9 9v11M15 9v11"/><path d="M5.5 6.5h1.5M10.8 6.5h2M16.5 6.5h2"/>',
+    testimonial: '<path d="M4 5h16a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1h-7l-4 4v-4H4a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1z"/><path d="M8 9h8M8 12h5"/>',
+    team_member: '<circle cx="12" cy="8" r="3.2"/><path d="M5 20a7 7 0 0 1 14 0"/>',
+    flip_box: '<rect x="8" y="3" width="12" height="12" rx="2"/><path d="M16 21H6a2 2 0 0 1-2-2V9"/>',
+    countdown: '<circle cx="12" cy="13" r="8"/><path d="M12 9v4l3 2M9 2h6"/>',
+    share_buttons: '<circle cx="18" cy="5" r="2.5"/><circle cx="6" cy="12" r="2.5"/><circle cx="18" cy="19" r="2.5"/><path d="M8.2 10.8l7.6-4.4M8.2 13.2l7.6 4.4"/>',
+    social_icons: '<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18"/>',
+    contact_form: '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 7l9 6 9-6"/><path d="M7 17h6"/>',
+    shortcode: '<path d="M4 6l-2 6 2 6M20 6l2 6-2 6M9 4l6 16"/>',
+    container: '<rect x="3" y="3" width="18" height="18" rx="3" stroke-dasharray="3 2"/><path d="M3 9h18M9 9v12"/>',
+    template_ref: '<rect x="4" y="4" width="16" height="16" rx="2"/><path d="M4 9h16M8 4v5M12 13h4M12 17h4"/>',
+    loop: '<path d="M4 10a6 6 0 0 1 6-6h8M18 4l-3-3M18 4l-3 3"/><path d="M20 14a6 6 0 0 1-6 6H6M6 20l3 3M6 20l3-3"/>',
+    section: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9h18"/><path d="M6 6.5h3"/>',
+    column: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M12 4v16"/>',
+    _default: '<rect x="4" y="4" width="16" height="16" rx="3"/><path d="M8 9h8M8 13h5"/>'
+  };
+  function widgetIconSvg(iconKey) {
+    var inner = WIDGET_ICON_PATHS[iconKey] || WIDGET_ICON_PATHS._default;
+    return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">' + inner + '</svg>';
+  }
+  function widgetCardHtml(type, label, desc, iconKey) {
+    var full = label + (desc ? '：' + desc : '');
+    return '<button type="button" class="el-widget-card" draggable="true" data-add-widget="' + escAttr(type) + '"'
+      + ' data-tip-title="' + escAttr(label) + '" data-tip-desc="' + escAttr(desc || '') + '" aria-label="' + escAttr(full) + '">'
+      + '<span class="el-widget-icon">' + widgetIconSvg(iconKey || type) + '</span>'
+      + '<span class="el-widget-label">' + escHtml(label) + '</span></button>';
+  }
+  function bindWidgetTooltips() {
+    if (window.__elWidgetTipsBound) return;
+    window.__elWidgetTipsBound = true;
+    var tip = document.getElementById('el-widget-tip');
+    if (!tip) {
+      tip = document.createElement('div');
+      tip.id = 'el-widget-tip';
+      tip.className = 'el-widget-tip';
+      tip.setAttribute('role', 'tooltip');
+      tip.hidden = true;
+      document.body.appendChild(tip);
+    }
+    var show = function (el) {
+      var title = el.getAttribute('data-tip-title') || '';
+      var desc = el.getAttribute('data-tip-desc') || '';
+      if (!title && !desc) return;
+      tip.innerHTML = (title ? '<strong>' + escHtml(title) + '</strong>' : '') + (desc ? '<span>' + escHtml(desc) + '</span>' : '');
+      tip.hidden = false;
+      var r = el.getBoundingClientRect();
+      var tw = tip.offsetWidth || 220;
+      var th = tip.offsetHeight || 36;
+      var left = r.right + 10;
+      if (left + tw > window.innerWidth - 8) left = Math.max(8, r.left - tw - 10);
+      var top = r.top + r.height / 2 - th / 2;
+      top = Math.max(8, Math.min(top, window.innerHeight - th - 8));
+      tip.style.left = left + 'px';
+      tip.style.top = top + 'px';
+    };
+    var hide = function () { tip.hidden = true; };
+    var targetOf = function (ev) {
+      return ev.target && ev.target.closest ? ev.target.closest('[data-tip-title]') : null;
+    };
+    document.addEventListener('mouseover', function (ev) { var el = targetOf(ev); if (el) show(el); });
+    document.addEventListener('mouseout', function (ev) {
+      var el = targetOf(ev);
+      if (el && !(ev.relatedTarget && el.contains(ev.relatedTarget))) hide();
+    });
+    document.addEventListener('focusin', function (ev) { var el = targetOf(ev); if (el) show(el); });
+    document.addEventListener('focusout', hide);
+    window.addEventListener('scroll', hide, true);
+    document.addEventListener('click', hide, true);
+  }
+
   function renderWidgetsPanel() {
     var list = document.getElementById('el-widgets-list');
     if (!list) return;
@@ -482,15 +590,14 @@
       (groups[group] || []).forEach(function (item) {
         var type = item.type || '';
         var def = widgets[type] || item;
-        html.push('<button type="button" class="el-widget-card" draggable="true" data-add-widget="' + escAttr(type) + '" title="' + escAttr(def.desc || def.label || type) + '">'
-          + '<span class="el-widget-label">' + escHtml(def.label || type) + '</span></button>');
+        html.push(widgetCardHtml(type, def.label || type, def.desc || '', def.icon || type));
       });
       html.push('</div></div>');
     });
     html.push('<div class="el-widget-group"><div class="el-widget-group-title">结构</div><div class="el-widget-grid">'
-      + '<button type="button" class="el-widget-card" draggable="true" data-add-widget="container">容器</button>'
-      + '<button type="button" class="el-widget-card" draggable="true" data-add-widget="template_ref">模板引用</button>'
-      + '<button type="button" class="el-widget-card" draggable="true" data-add-widget="loop">循环容器</button>'
+      + widgetCardHtml('container', '容器', '行 / 列布局与对齐', 'container')
+      + widgetCardHtml('template_ref', '模板引用', '复用已保存的模板', 'template_ref')
+      + widgetCardHtml('loop', '循环容器', '按集合循环渲染内容', 'loop')
       + '</div></div>');
     list.innerHTML = html.join('');
   }
@@ -564,11 +671,13 @@
       var secCollapsed = !!state.collapsed[secId];
       html.push('<div class="el-nav-item el-nav-section" data-el-select="' + escAttr(secId) + '" data-nav-id="' + escAttr(secId) + '" data-nav-kind="section" style="padding-left:0">'
         + '<button type="button" class="el-nav-toggle" data-nav-action="toggle" aria-label="展开/折叠">' + (secCollapsed ? '▸' : '▾') + '</button>'
+        + '<span class="el-nav-ico">' + widgetIconSvg('section') + '</span>'
         + '<span class="el-nav-label">区块 ' + escHtml(shortId(secId)) + '</span>' + navActionsHtml(secId) + '</div>');
       if (secCollapsed) return;
       (Array.isArray(sec.columns) ? sec.columns : []).forEach(function (col) {
         var colId = col.id || '';
         html.push('<div class="el-nav-item el-nav-col" data-el-select="' + escAttr(colId) + '" data-nav-id="' + escAttr(colId) + '" style="padding-left:16px">'
+          + '<span class="el-nav-ico">' + widgetIconSvg('column') + '</span>'
           + '<span class="el-nav-label">列 ' + escHtml(String(col.width || 1)) + '</span>' + navActionsHtml(colId) + '</div>');
         (Array.isArray(col.blocks) ? col.blocks : []).forEach(function (blk) {
           html.push(navNodeHtml(blk, 24));
@@ -587,8 +696,11 @@
     var collapsible = children.length > 0;
     var collapsed = !!state.collapsed[node.id];
     var pad = depth * 12;
+    var def = state.config && state.config.widgets ? state.config.widgets[type] : null;
+    var iconKey = (def && def.icon) ? def.icon : type;
     var html = '<div class="el-nav-item el-nav-' + escAttr(type) + '" data-el-select="' + escAttr(node.id || '') + '" data-nav-id="' + escAttr(node.id || '') + '" style="padding-left:' + pad + 'px">'
       + (collapsible ? '<button type="button" class="el-nav-toggle" data-nav-action="toggle" aria-label="展开/折叠">' + (collapsed ? '▸' : '▾') + '</button>' : '<span class="el-nav-spacer"></span>')
+      + '<span class="el-nav-ico">' + widgetIconSvg(iconKey) + '</span>'
       + '<span class="el-nav-label">' + escHtml(label) + '</span>' + navActionsHtml(node.id) + '</div>';
     if (collapsible && !collapsed) {
       children.forEach(function (child) { html += navNodeHtml(child, depth + 1); });
@@ -2976,7 +3088,12 @@
       widgetSearch.addEventListener('input', function () {
         var q = String(widgetSearch.value || '').trim().toLowerCase();
         $all('#el-widgets-list .el-widget-card').forEach(function (card) {
-          card.style.display = (!q || card.textContent.toLowerCase().indexOf(q) !== -1) ? '' : 'none';
+          var hay = (card.textContent + ' ' + (card.getAttribute('data-tip-title') || '') + ' ' + (card.getAttribute('data-tip-desc') || '')).toLowerCase();
+          card.style.display = (!q || hay.indexOf(q) !== -1) ? '' : 'none';
+        });
+        $all('#el-widgets-list .el-widget-group').forEach(function (group) {
+          var any = $all('.el-widget-card', group).some(function (c) { return c.style.display !== 'none'; });
+          group.style.display = any ? '' : 'none';
         });
       });
     }
@@ -3062,6 +3179,7 @@
     decorateCanvas();
     bindEvents();
     bindAdvancedEvents();
+    bindWidgetTooltips();
     enhanceTopbar();
     updateTopbar();
     setStatus('已保存', 'saved');
