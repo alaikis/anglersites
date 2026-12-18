@@ -684,6 +684,32 @@ $entriesListRes = ehRequest('GET', $base . '/admin/s/' . $siteSlug . '/entries?c
 $entriesListHtml = (string) ($entriesListRes['body'] ?? '');
 ok('条目列表同时提供 编辑(块) / 基础 入口', $entriesListRes['status'] === 200 && str_contains($entriesListHtml, '/entries/' . $entryId . '"') && str_contains($entriesListHtml, '/entries/' . $entryId . '?basic=1'));
 
+$legacyCol = Collections::create($siteId, 'legacy', 'Legacy', 'collection', [
+    ['slug' => 'title', 'label' => 'Title', 'type' => 'text', 'required' => 1],
+    ['slug' => 'slug', 'label' => 'Slug', 'type' => 'slug', 'required' => 1],
+    ['slug' => 'body', 'label' => 'Body', 'type' => 'portableText', 'required' => 0],
+], '/legacy/{slug}');
+$legacyEntry = Entries::create($siteId, $legacyCol, ['title' => 'Legacy Hero Entry', 'slug' => 'legacy-hero-entry', 'body' => '<section class="legacy-hero"><h1>Legacy Hero</h1></section>'], 'published');
+$legacyRes = ehRequest('GET', $base . '/admin/s/' . $siteSlug . '/entries/' . rawurlencode((string) $legacyEntry['id']), $auth);
+$legacyHtml = (string) ($legacyRes['body'] ?? '');
+ok('旧版 HTML body 条目默认编辑非空白（自动载入 html 块）', $legacyRes['status'] === 200 && str_contains($legacyHtml, 'id="el-app"') && str_contains($legacyHtml, 'Legacy Hero') && str_contains($legacyHtml, 'blk_legacy'));
+
+$portableEntry = Entries::create($siteId, $legacyCol, ['title' => 'Legacy Portable Entry', 'slug' => 'legacy-portable-entry', 'body' => [
+    ['type' => 'h2', 'text' => 'Legacy H2'],
+    ['type' => 'paragraph', 'text' => 'Legacy Paragraph'],
+]], 'published');
+$portRes = ehRequest('GET', $base . '/admin/s/' . $siteSlug . '/entries/' . rawurlencode((string) $portableEntry['id']), $auth);
+$portHtml = (string) ($portRes['body'] ?? '');
+ok('旧版 portableText 条目自动转块展示', $portRes['status'] === 200 && str_contains($portHtml, 'Legacy H2') && str_contains($portHtml, 'Legacy Paragraph') && str_contains($portHtml, 'blk_legacy'));
+
+$slotEntry = Entries::create($siteId, $legacyCol, ['title' => 'Legacy Slot Entry', 'slug' => 'legacy-slot-entry', 'body' => [
+    ['type' => 'paragraph', 'text' => 'Before slot'],
+    ['type' => 'variant-slot', 'ref' => 'fb-apk', 'id' => 'blk-fb-apk'],
+]], 'published');
+$slotRes = ehRequest('GET', $base . '/admin/s/' . $siteSlug . '/entries/' . rawurlencode((string) $slotEntry['id']), $auth);
+$slotHtml = (string) ($slotRes['body'] ?? '');
+ok('含 variant-slot 旧条目回落基础表单（非空白）', $slotRes['status'] === 200 && str_contains($slotHtml, 'entry-edit') && str_contains($slotHtml, 'id="entry-form"') && !str_contains($slotHtml, 'id="el-app"'));
+
 $skinTpl = null;
 foreach (Templates::all($siteId) as $skinRow) {
     if (!empty($skinRow['id'])) {

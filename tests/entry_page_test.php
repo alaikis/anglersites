@@ -186,7 +186,7 @@ ok('?partial=1 也返回片段', $r['status'] === 200 && !hasShell($r['body']), 
 
 echo "== 4. 新建保存后跳到编辑页 ==\n";
 $r = http('POST', '/admin/s/' . $slug . '/entries/new', [
-    'form' => ['_csrf' => $csrf, 'collection' => 'posts', 'f_title' => '编辑页专项第一篇', 'f_slug' => 'entry-page-first', 'f_excerpt' => '摘要', 'f_body_html' => '<p>正文</p>'],
+    'form' => ['_csrf' => $csrf, 'collection' => 'posts', 'f_title' => '编辑页专项第一篇', 'f_slug' => 'entry-page-first', 'f_excerpt' => '摘要', 'f_body' => json_encode([['type' => 'paragraph', 'text' => '正文']], JSON_UNESCAPED_UNICODE)],
     'headers' => $origin,
 ]);
 ok('新建 POST 303', $r['status'] === 303, 'status=' . $r['status'] . ' body=' . mb_substr(strip_tags($r['body']), 0, 160));
@@ -205,6 +205,7 @@ echo "== 5. 编辑页整页形态（默认块编辑器 / ?basic=1 基础表单�
 $editUrl = '/admin/s/' . $slug . '/entries/' . $entryId;
 $r = http('GET', $editUrl);
 ok('默认编辑页即 Elementor 块编辑器', $r['status'] === 200 && str_contains($r['body'], 'id="el-app"') && str_contains($r['body'], 'window.__ELEMENTOR') && str_contains($r['body'], '/assets/elementor.js') && str_contains($r['body'], '?basic=1'));
+ok('默认块编辑器载入旧版正文（非空白画布）', str_contains($r['body'], '正文') && str_contains($r['body'], 'blk_legacy'), 'len=' . strlen($r['body']) . ' hasWen=' . (str_contains($r['body'], '正文') ? '1' : '0') . ' hasLegacy=' . (str_contains($r['body'], 'blk_legacy') ? '1' : '0') . ' snip=' . mb_substr(preg_replace('/\s+/', ' ', strip_tags($r['body'])), 0, 160));
 $editUrl .= '?basic=1';
 $r = http('GET', $editUrl);
 ok('编辑页 200', $r['status'] === 200, 'status=' . $r['status'] . ' url=' . $editUrl . ' dbIds=' . implode(',', array_map('strval', db()->query("SELECT id FROM entries WHERE site_id = (SELECT id FROM sites WHERE slug = " . db()->quote($slug) . ")")->fetchAll(PDO::FETCH_COLUMN))) . ' body=' . mb_substr(strip_tags($r['body']), 0, 120));
@@ -233,7 +234,7 @@ if (preg_match('#name="_rev" value="(\d+)"#', $r['body'], $m)) {
 ok('编辑页带 _rev', $rev >= 1, 'rev=' . $rev);
 
 $r = http('POST', $editUrl, [
-    'form' => ['_csrf' => $csrf, 'collection' => 'posts', '_rev' => (string) $rev, 'f_title' => '编辑页专项：改过标题', 'f_slug' => 'entry-page-first', 'f_excerpt' => '摘要2', 'f_body_html' => '<p>正文2</p>'],
+    'form' => ['_csrf' => $csrf, 'collection' => 'posts', '_rev' => (string) $rev, 'f_title' => '编辑页专项：改过标题', 'f_slug' => 'entry-page-first', 'f_excerpt' => '摘要2', 'f_body' => json_encode([['type' => 'paragraph', 'text' => '正文2']], JSON_UNESCAPED_UNICODE)],
     'headers' => $origin,
 ]);
 ok('更新 POST 303', $r['status'] === 303, 'status=' . $r['status'] . ' body=' . mb_substr(strip_tags($r['body']), 0, 160));

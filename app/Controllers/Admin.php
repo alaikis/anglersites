@@ -2727,6 +2727,15 @@ final class Admin
         }
         $collection = Collections::get($sid, (string) $entry['collection_id']);
         $blocks = Blocks::documentOf($entry);
+        if ($blocks === []) {
+            $legacy = self::legacyEntryBlocks($entry, $collection);
+            if ($legacy === null) {
+                // 旧版 body 无法无损转成块（如含 variant-slot）：回落基础字段表单，避免空白画布
+                self::renderEntryEdit($c, $collection, $entry, $entry['draft'] ?: $entry['data'], null);
+                return;
+            }
+            $blocks = $legacy;
+        }
         $doc = ElementDocument::fromEntryBlocks($blocks);
         $base = '/admin/s/' . rawurlencode((string) $c['site']['slug']);
         $publicUrl = '/post/' . rawurlencode((string) $entry['slug']);
@@ -2758,6 +2767,158 @@ final class Admin
             'site' => $c['site'],
             'templateMeta' => null,
         ], $c, '编辑内容'));
+    }
+
+    /**
+     * 旧版条目正文 → 初始块文档（仅用于打开编辑器时展示，保存后写入 _blocks）。
+     * string HTML → 单个 html 块；portableText 数组 → 映射为基础块；
+     * 含 variant-slot 等无法静态转换的 → 返回 null（上层回落基础字段表单）。
+     */
+    private static function legacyEntryBlocks(array $entry, array $collection): ?array
+    {
+        $data = is_array($entry['data'] ?? null) ? $entry['data'] : [];
+        $draft = is_array($entry['draft'] ?? null) ? $entry['draft'] : [];
+        $body = array_key_exists('body', $draft) ? $draft['body'] : ($data['body'] ?? null);
+        if ($body === null || $body === '') {
+            return [];
+        }
+        if (is_string($body)) {
+            $blk = Blocks::normalize(['id' => 'blk_legacy', 'type' => 'html', 'data' => ['html' => $body]]);
+            return $blk === null ? null : [$blk];
+        }
+        if (!is_array($body)) {
+            return [];
+        }
+        $out = [];
+        $n = 0;
+        $nextId = static function (string $type) use (&$n): string {
+            $n++;
+            return 'blk_legacy_' . $type . '_' . $n;
+        };
+        $textOf = static function ($v): string {
+            if (is_string($v)) {
+                return $v;
+            }
+            if (is_array($v)) {
+                $parts = [];
+                foreach ($v as $x) {
+                    if (is_string($x)) {
+                        $parts[] = $x;
+                    } elseif (is_array($x) && isset($x['text']) && is_scalar($x['text'])) {
+                        $parts[] = (string) $x['text'];
+                    }
+                }
+                return implode(' ', $parts);
+            }
+            return is_scalar($v) ? (string) $v : '';
+        };
+        foreach ($body as $item) {
+            if (is_string($item)) {
+                if (trim($item) !== '') {
+                    $b = Blocks::normalize(['id' => $nextId('p'), 'type' => 'paragraph', 'data' => ['text' => $item]]);
+                    if ($b !== null) {
+                        $out[] = $b;
+                    }
+                }
+                continue;
+            }
+            if (!is_array($item)) {
+                continue;
+            }
+            $type = strtolower((string) ($item['type'] ?? 'paragraph'));
+            if ($type === 'variant-slot') {
+                return null;
+            }
+            switch ($type) {
+                case 'h1':
+                case 'h2':
+                case 'h3':
+                case 'h4':
+                case 'heading':
+                    $level = $type === 'h3' ? '3' : ($type === 'h4' ? '4' : '2');
+                    $text = $textOf($item['text'] ?? ($item['content'] ?? ''));
+                    if (trim($text) === '') {
+                        break;
+                    }
+                    $b = Blocks::normalize(['id' => $nextId('heading'), 'type' => 'heading', 'data' => ['text' => $text, 'level' => $level]]);
+                    if ($b !== null) {
+                        $out[] = $b;
+                    }
+                    break;
+                case 'quote':
+                case 'blockquote':
+                    $text = $textOf($item['text'] ?? ($item['quote'] ?? ''));
+                    if (trim($text) === '') {
+                        break;
+                    }
+                    $b = Blocks::normalize(['id' => $nextId('quote'), 'type' => 'quote', 'data' => ['text' => $text]]);
+                    if ($b !== null) {
+                        $out[] = $b;
+                    }
+                    break;
+                case 'ul':
+                case 'ol':
+                case 'list':
+                    $rawItems = $item['items'] ?? ($item['list'] ?? []);
+                    $listItems = [];
+                    if (is_array($rawItems)) {
+                        foreach ($rawItems as $li) {
+                            $t = $textOf($li);
+                            if (trim($t) !== '') {
+                                $listItems[] = ['text' => $t];
+                            }
+                        }
+                    }
+                    if ($listItems === []) {
+                        break;
+                    }
+                    $b = Blocks::normalize(['id' => $nextId('list'), 'type' => 'list', 'data' => ['ordered' => $type === 'ol', 'items' => $listItems]]);
+                    if ($b !== null) {
+                        $out[] = $b;
+                    }
+                    break;
+                case 'image':
+                case 'media':
+                    $src = (string) ($item['src'] ?? ($item['url'] ?? ''));
+                    if ($src === '') {
+                        break;
+                    }
+                    $b = Blocks::normalize(['id' => $nextId('image'), 'type' => 'image', 'data' => [
+                        'src' => $src, 'alt' => $textOf($item['alt'] ?? ''), 'caption' => $textOf($item['caption'] ?? ''),
+                    ]]);
+                    if ($b !== null) {
+                        $out[] = $b;
+                    }
+                    break;
+                case 'hr':
+                case 'divider':
+                    $b = Blocks::normalize(['id' => $nextId('divider'), 'type' => 'divider', 'data' => ['style' => 'line']]);
+                    if ($b !== null) {
+                        $out[] = $b;
+                    }
+                    break;
+                case 'code':
+                case 'pre':
+                    $code = (string) ($item['text'] ?? ($item['code'] ?? ''));
+                    if (trim($code) === '') {
+                        break;
+                    }
+                    $b = Blocks::normalize(['id' => $nextId('html'), 'type' => 'html', 'data' => ['html' => '<pre>' . htmlspecialchars($code, ENT_QUOTES) . '</pre>']]);
+                    if ($b !== null) {
+                        $out[] = $b;
+                    }
+                    break;
+                default:
+                    $text = $textOf($item['text'] ?? ($item['content'] ?? ''));
+                    if (trim($text) !== '') {
+                        $b = Blocks::normalize(['id' => $nextId('p'), 'type' => 'paragraph', 'data' => ['text' => $text]]);
+                        if ($b !== null) {
+                            $out[] = $b;
+                        }
+                    }
+            }
+        }
+        return $out;
     }
 
     /** 保存整页块结构（按表单顺序） */
