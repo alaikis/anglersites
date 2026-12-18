@@ -36,6 +36,7 @@ require $root . '/app/Ai.php';
 require $root . '/app/Shortcodes.php';
 require $root . '/app/Render.php';
 require $root . '/app/Templates.php';
+require_once $root . '/app/CssScope.php';
 require_once $root . '/app/ElementDocument.php';
 require_once $root . '/app/DesignTokens.php';
 require_once $root . '/app/ElementTemplates.php';

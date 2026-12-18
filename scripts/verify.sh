@@ -94,6 +94,8 @@ echo "-- 专项：elementor_mcp_test（MCP 工具/文档章节）--"
 php tests/elementor_mcp_test.php "${BASE}" || FAIL=1
 echo "-- 专项：element_presets_html_test（常规模板库/HTML 媒体分析替换/多选控件）--"
 php tests/element_presets_html_test.php || FAIL=1
+echo "-- 专项：css_scope_editor_test（编辑器画布注入站点模板真实样式）--"
+php tests/css_scope_editor_test.php || FAIL=1
 echo "-- 专项：html_slots_test（条目 HTML 元素化编辑：命名槽位提取/写回）--"
 php tests/html_slots_test.php || FAIL=1
 echo "-- 专项：html_slots_admin_test（元素化编辑后台端点 HTTP）--"

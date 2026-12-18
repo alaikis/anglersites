@@ -43,6 +43,27 @@ $previewUrls = is_array($previewUrls ?? null) ? $previewUrls : [];
 $context = is_array($context ?? null) ? $context : [];
 $templateMeta = is_array($templateMeta ?? null) ? $templateMeta : null;
 
+// 画布真实样式：当前生效模板 CSS（tokens + 自定义 CSS）与 design tokens 限定到画布表面，
+// 让中间区域呈现线上真实结果，同时不污染后台界面。（预览/画布内容由 ElementRenderer 生成）
+$canvasThemeCss = '';
+if ($siteId !== '' && class_exists('CssScope')) {
+    $rawThemeCss = '';
+    try {
+        if (class_exists('Templates')) {
+            $activeTpl = Templates::active($siteId);
+            $rawThemeCss .= Templates::css($activeTpl['tokens'] ?? [], (string) ($activeTpl['css'] ?? ''));
+        }
+    } catch (Throwable $e) {
+        $rawThemeCss .= '';
+    }
+    if (class_exists('DesignTokens')) {
+        $rawThemeCss .= "\n" . DesignTokens::css($tokens);
+    }
+    if (trim($rawThemeCss) !== '') {
+        $canvasThemeCss = str_ireplace('</style', '<\\/style', CssScope::scope($rawThemeCss, '.el-canvas-surface'));
+    }
+}
+
 $modeLabels = [
     'entry_blocks' => '内容块',
     'page_design' => '整页设计',
@@ -115,6 +136,7 @@ $metaType = $templateMeta !== null ? (string) ($templateMeta['type'] ?? '') : ''
 $metaStatus = $templateMeta !== null ? (string) ($templateMeta['status'] ?? 'draft') : 'draft';
 ?>
 <link rel="stylesheet" href="<?= Str::asset('/assets/elementor.css') ?>">
+<?php if ($canvasThemeCss !== ''): ?><style id="el-canvas-theme-css"><?= $canvasThemeCss ?></style><?php endif; ?>
 <?php if ($templateMeta !== null): ?>
 <div id="el-template-meta-form" class="el-template-meta" data-kind="<?= Str::h($metaKind) ?>">
   <input type="hidden" data-meta-key="kind" value="<?= Str::h($metaKind) ?>">
