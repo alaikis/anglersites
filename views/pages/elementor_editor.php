@@ -230,7 +230,7 @@ $metaStatus = $templateMeta !== null ? (string) ($templateMeta['status'] ?? 'dra
 
     <div id="el-canvas" class="el-canvas">
       <div class="el-canvas-toolbar">
-        <span class="el-canvas-hint">点击节点选中，使用右侧面板编辑内容 / 样式 / 高级属性</span>
+        <span class="el-canvas-hint">点击节点选中 · 双击文字直接编辑 · 点击图片/视频替换媒体</span>
         <div class="el-canvas-tools">
           <button type="button" class="el-icon-btn" data-el-action="zoom-out" title="缩小">−</button>
           <span id="el-zoom-label" class="el-zoom-label">100%</span>

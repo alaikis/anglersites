@@ -2446,6 +2446,505 @@
     });
   }
 
+  /* ---------------- 画布直接编辑：双击文字 / 点击媒体替换 ---------------- */
+  var inlineEditorClose = null;
+  var mediaPickerState = { items: [], selected: '', onPick: null, triggerInfo: null };
+
+  function blockContextFromElement(el) {
+    if (!state.doc || !el || !el.closest) return null;
+    var wrap = el.closest('[data-blkref]');
+    if (!wrap) return null;
+    var id = wrap.getAttribute('data-blkref') || '';
+    if (!id) return null;
+    var loc = findNodeLocation(state.doc, id);
+    if (!loc || !loc.node) return null;
+    return { id: id, node: loc.node, wrap: wrap, htmlRoot: wrap.querySelector('.blk-html') };
+  }
+
+  function nodePathIn(root, node) {
+    var path = [];
+    var n = node;
+    while (n && n !== root) {
+      var parent = n.parentNode;
+      if (!parent) return null;
+      var idx = Array.prototype.indexOf.call(parent.childNodes, n);
+      if (idx < 0) return null;
+      path.unshift(idx);
+      n = parent;
+    }
+    return path.length ? path : null;
+  }
+
+  function collectLeafStrings(value, base, out) {
+    if (typeof value === 'string') {
+      if (value !== '') out.push({ path: base.slice(), value: value });
+      return;
+    }
+    if (Array.isArray(value)) {
+      value.forEach(function (v, i) { collectLeafStrings(v, base.concat([String(i)]), out); });
+      return;
+    }
+    if (value && typeof value === 'object') {
+      Object.keys(value).forEach(function (k) { collectLeafStrings(value[k], base.concat([k]), out); });
+    }
+  }
+
+  function replaceOnce(str, needle, replacement) {
+    if (!needle) return str;
+    var idx = str.indexOf(needle);
+    if (idx === -1) return str;
+    return str.slice(0, idx) + replacement + str.slice(idx + needle.length);
+  }
+
+  function findStructuredTextField(node, core, newCore) {
+    var candidates = [];
+    collectLeafStrings(node && node.data ? node.data : {}, [], candidates);
+    var best = null;
+    var bestScore = Infinity;
+    candidates.forEach(function (cand) {
+      if (cand.value.indexOf(core) === -1) return;
+      var score = (cand.value.trim() === core ? 0 : 1000) + cand.value.length;
+      if (score < bestScore) {
+        bestScore = score;
+        best = { path: cand.path, value: replaceOnce(cand.value, core, newCore) };
+      }
+    });
+    return best;
+  }
+
+  function stripOrigin(url) {
+    var s = String(url || '');
+    try {
+      if (/^https?:\/\//i.test(s)) {
+        var u = new URL(s, window.location.origin);
+        return u.pathname + u.search;
+      }
+    } catch (e) { /* ignore */ }
+    return s;
+  }
+
+  function findStructuredMediaField(node, info, newUrl) {
+    var raw = String(info.old || '');
+    var rel = stripOrigin(raw);
+    var variants = [];
+    if (raw !== '') variants.push(raw);
+    if (rel !== '' && rel !== raw) variants.push(rel);
+    var candidates = [];
+    collectLeafStrings(node && node.data ? node.data : {}, [], candidates);
+    var best = null;
+    var bestScore = Infinity;
+    candidates.forEach(function (cand) {
+      for (var i = 0; i < variants.length; i++) {
+        var v = variants[i];
+        if (v === '' || cand.value.indexOf(v) === -1) continue;
+        var exact = cand.value.trim() === v;
+        var score = (exact ? i : 10 + i) * 1000 + cand.value.length;
+        if (score < bestScore) {
+          bestScore = score;
+          best = { path: cand.path, value: replaceOnce(cand.value, v, newUrl) };
+        }
+        break;
+      }
+    });
+    if (best) return best;
+    // 兜底：常见单媒体组件的 src 字段
+    if (node && node.type === 'image') return { path: ['src'], value: newUrl };
+    if (node && node.type === 'video') return { path: ['src'], value: newUrl };
+    return null;
+  }
+
+  function findCanvasMediaTarget(target) {
+    if (!target || !target.closest) return null;
+    var media = target.closest('img, video, source, audio');
+    if (media) return media;
+    var el = target.nodeType === 1 ? target : target.parentElement;
+    if (el && el.getAttribute) {
+      var style = el.getAttribute('style') || '';
+      if (/background/i.test(style) && /url\(/i.test(style)) return el;
+    }
+    return null;
+  }
+
+  function mediaInfoFromElement(el) {
+    if (!el || !el.tagName) return null;
+    var tag = el.tagName.toLowerCase();
+    if (tag === 'img') {
+      return { kind: 'image', old: el.getAttribute('src') || '', tag: tag };
+    }
+    if (tag === 'video') {
+      var v = el.getAttribute('src') || '';
+      if (!v) {
+        var srcEl = el.querySelector('source');
+        v = srcEl ? (srcEl.getAttribute('src') || '') : '';
+      }
+      return { kind: 'video', old: v, tag: tag };
+    }
+    if (tag === 'source') return { kind: 'video', old: el.getAttribute('src') || '', tag: tag };
+    if (tag === 'audio') return { kind: 'audio', old: el.getAttribute('src') || '', tag: tag };
+    var style = el.getAttribute('style') || '';
+    var m = style.match(/url\(\s*['"]?([^)'"]+)['"]?\s*\)/i);
+    if (m) return { kind: 'background', old: m[1], tag: tag };
+    return null;
+  }
+
+  function closeInlineTextEditor() {
+    if (inlineEditorClose) {
+      var fn = inlineEditorClose;
+      inlineEditorClose = null;
+      fn();
+    }
+  }
+
+  function openInlineTextEditor(rect, initial, onCommit) {
+    closeInlineTextEditor();
+    var box = document.createElement('div');
+    box.className = 'el-inline-edit';
+    var input = document.createElement('input');
+    input.type = 'text';
+    input.className = 'el-inline-edit-input';
+    input.value = initial;
+    input.setAttribute('aria-label', '编辑文字');
+    box.appendChild(input);
+    document.body.appendChild(box);
+    var width = Math.max(180, Math.min(440, ((rect && rect.width) || 180) + 24));
+    var left = Math.max(8, Math.min((rect && rect.left) || 0, window.innerWidth - width - 8));
+    var top = ((rect && rect.top) || 0) - 42;
+    if (top < 8) top = Math.min(window.innerHeight - 48, ((rect && rect.bottom) || 24) + 8);
+    box.style.left = left + 'px';
+    box.style.top = top + 'px';
+    box.style.width = width + 'px';
+    var closed = false;
+    var onKey = function (ev) {
+      if (ev.key === 'Escape') { ev.preventDefault(); ev.stopPropagation(); finish(false); }
+      else if (ev.key === 'Enter') { ev.preventDefault(); ev.stopPropagation(); finish(true); }
+    };
+    var cleanup = function () {
+      if (closed) return;
+      closed = true;
+      box.remove();
+      document.removeEventListener('keydown', onKey, true);
+      if (inlineEditorClose === cleanup) inlineEditorClose = null;
+    };
+    var finish = function (commit) {
+      if (closed) return;
+      var val = input.value;
+      cleanup();
+      if (commit && val !== initial) onCommit(val);
+    };
+    inlineEditorClose = cleanup;
+    document.addEventListener('keydown', onKey, true);
+    input.addEventListener('blur', function () { finish(true); });
+    input.addEventListener('click', function (ev) { ev.stopPropagation(); });
+    input.addEventListener('dblclick', function (ev) { ev.stopPropagation(); });
+    setTimeout(function () { input.focus(); input.select(); }, 0);
+  }
+
+  function canvasTextNodeAt(ev, surface) {
+    var node = null;
+    if (document.caretRangeFromPoint) {
+      var range = document.caretRangeFromPoint(ev.clientX, ev.clientY);
+      if (range && range.startContainer) node = range.startContainer;
+    } else if (document.caretPositionFromPoint) {
+      var pos = document.caretPositionFromPoint(ev.clientX, ev.clientY);
+      if (pos && pos.offsetNode) node = pos.offsetNode;
+    }
+    if (!node || node.nodeType !== 3) {
+      var el = ev.target;
+      if (!el) return null;
+      if (el.nodeType === 3) node = el;
+      else if (el.querySelectorAll) {
+        var walker = document.createTreeWalker(el, window.NodeFilter ? NodeFilter.SHOW_TEXT : 4, null);
+        var cur = null;
+        while ((cur = walker.nextNode())) {
+          if ((cur.nodeValue || '').trim() !== '') { node = cur; break; }
+        }
+      }
+    }
+    if (!node || node.nodeType !== 3) return null;
+    if (!surface.contains(node)) return null;
+    if ((node.nodeValue || '').trim() === '') return null;
+    return node;
+  }
+
+  function commitCanvasTextEdit(ctx, textNode, core, newFull) {
+    if (ctx.node.type === 'html') {
+      var root = ctx.htmlRoot;
+      if (!root) return;
+      var path = nodePathIn(root, textNode);
+      if (!path) {
+        toast('无法定位文字节点，请在右侧 HTML 源码中修改', 'error');
+        return;
+      }
+      callHtmlTool('edit_text', { html: String((ctx.node.data && ctx.node.data.html) || ''), path: path, value: newFull }).then(function (res) {
+        var d = res.data || {};
+        if (!res.ok || d.ok === false) {
+          toast(d.error || d.message || '文字修改失败', 'error');
+          return;
+        }
+        var newHtml = String(d.html || '');
+        applyField([ctx.id, 'data', 'html'], newHtml, { skipInspector: true, coalesceKey: 'canvas-text:' + ctx.id });
+        var ta = document.querySelector('#el-props-body [data-el-prop="data"][data-el-key="html"]');
+        if (ta) ta.value = newHtml;
+        toast('文字已修改', 'success');
+      }).catch(function () {
+        toast('文字修改失败：网络错误', 'error');
+      });
+      return;
+    }
+    var field = findStructuredTextField(ctx.node, core, newFull);
+    if (!field) {
+      toast('未找到对应文字字段，请在右侧面板修改', 'error');
+      return;
+    }
+    applyField([ctx.id, 'data'].concat(field.path), field.value, { coalesceKey: 'canvas-text:' + ctx.id });
+    toast('文字已修改', 'success');
+  }
+
+  function onCanvasTextDblClick(ev) {
+    var surface = document.getElementById('el-canvas-surface');
+    if (!surface || !ev.target || !surface.contains(ev.target)) return;
+    if (ev.target.closest && ev.target.closest('.el-node-toolbar')) return;
+    var textNode = canvasTextNodeAt(ev, surface);
+    if (!textNode) return;
+    var ctx = blockContextFromElement(textNode.parentElement || textNode);
+    if (!ctx) return;
+    ev.preventDefault();
+    ev.stopPropagation();
+    try { window.getSelection().removeAllRanges(); } catch (e) { /* ignore */ }
+    selectNode(ctx.id, ctx.node.type);
+    var raw = String(textNode.nodeValue || '');
+    var m = raw.match(/^(\s*)([\s\S]*?)(\s*)$/);
+    var lead = m ? m[1] : '';
+    var core = m ? m[2] : raw;
+    var trail = m ? m[3] : '';
+    if (core === '') return;
+    var range = document.createRange();
+    range.selectNodeContents(textNode);
+    var rect = range.getBoundingClientRect();
+    if ((!rect || (!rect.width && !rect.height)) && textNode.parentElement) {
+      var pr = textNode.parentElement.getBoundingClientRect();
+      rect = { left: pr.left, top: pr.top, bottom: pr.bottom, width: pr.width, height: pr.height };
+    }
+    openInlineTextEditor(rect, core, function (newCore) {
+      commitCanvasTextEdit(ctx, textNode, core, lead + newCore + trail);
+    });
+  }
+
+  function ensureMediaModal() {
+    var modal = document.getElementById('el-media-modal');
+    if (modal) return modal;
+    modal = document.createElement('div');
+    modal.id = 'el-media-modal';
+    modal.className = 'el-media-modal';
+    modal.hidden = true;
+    modal.innerHTML = '<div class="el-media-dialog" role="dialog" aria-modal="true" aria-labelledby="el-media-title">'
+      + '<div class="el-media-head"><strong id="el-media-title">替换媒体</strong>'
+      + '<button type="button" class="el-icon-btn" data-media-close aria-label="关闭">✕</button></div>'
+      + '<div class="el-media-tools">'
+      + '<label class="el-media-upload"><input type="file" id="el-media-upload-input" accept="image/png,image/jpeg,image/webp,image/gif,image/avif,video/mp4">上传新文件</label>'
+      + '<input type="text" id="el-media-url-input" class="el-input" placeholder="或粘贴媒体地址：/media/… 或 https://…">'
+      + '<button type="button" class="el-mini-btn" id="el-media-use-url">使用地址</button>'
+      + '</div>'
+      + '<div class="el-media-grid" id="el-media-grid"></div>'
+      + '<div class="el-media-foot"><span class="el-media-chosen" id="el-media-chosen">未选择</span>'
+      + '<span class="el-media-error" id="el-media-error"></span>'
+      + '<button type="button" class="el-mini-btn" data-media-close>取消</button>'
+      + '<button type="button" class="el-mini-btn el-mini-btn--primary" id="el-media-confirm" disabled>替换</button></div>'
+      + '</div>';
+    document.body.appendChild(modal);
+    modal.addEventListener('click', function (ev) {
+      if (ev.target === modal) { closeMediaModal(); return; }
+      if (ev.target.closest && ev.target.closest('[data-media-close]')) closeMediaModal();
+    });
+    modal.querySelector('#el-media-grid').addEventListener('click', function (ev) {
+      var btn = ev.target.closest ? ev.target.closest('[data-media-url]') : null;
+      if (btn) selectMediaValue(btn.getAttribute('data-media-url') || '');
+    });
+    var urlInput = modal.querySelector('#el-media-url-input');
+    modal.querySelector('#el-media-use-url').addEventListener('click', function () {
+      selectMediaValue((urlInput.value || '').trim());
+    });
+    urlInput.addEventListener('input', function () { selectMediaValue((urlInput.value || '').trim(), true); });
+    urlInput.addEventListener('keydown', function (ev) {
+      if (ev.key === 'Enter') { ev.preventDefault(); modal.querySelector('#el-media-confirm').click(); }
+    });
+    modal.querySelector('#el-media-confirm').addEventListener('click', function () {
+      if (!mediaPickerState.selected) return;
+      var cb = mediaPickerState.onPick;
+      var url = mediaPickerState.selected;
+      closeMediaModal();
+      if (cb) cb(url);
+    });
+    modal.querySelector('#el-media-upload-input').addEventListener('change', function (ev) {
+      var file = ev.target.files && ev.target.files[0];
+      if (file) uploadCanvasMediaFile(file);
+    });
+    return modal;
+  }
+
+  function mediaError(msg) {
+    var el = document.getElementById('el-media-error');
+    if (el) el.textContent = msg || '';
+  }
+
+  function selectMediaValue(url, fromInput) {
+    mediaPickerState.selected = url || '';
+    var chosen = document.getElementById('el-media-chosen');
+    if (chosen) chosen.textContent = url ? url : '未选择';
+    var confirmBtn = document.getElementById('el-media-confirm');
+    if (confirmBtn) confirmBtn.disabled = !url;
+    var input = document.getElementById('el-media-url-input');
+    if (input && !fromInput && input.value !== url) input.value = url || '';
+    $all('#el-media-grid [data-media-url]').forEach(function (btn) {
+      btn.classList.toggle('is-selected', !!url && btn.getAttribute('data-media-url') === url);
+    });
+    mediaError('');
+  }
+
+  function renderMediaGrid() {
+    var grid = document.getElementById('el-media-grid');
+    if (!grid) return;
+    var items = mediaPickerState.items || [];
+    if (!items.length) {
+      grid.innerHTML = '<div class="el-media-empty">媒体库暂无可用图片/视频，可在上方上传新文件或粘贴地址。</div>';
+      return;
+    }
+    grid.innerHTML = items.map(function (m) {
+      var url = String(m.url || '');
+      var img = m.kind === 'image'
+        ? '<img src="' + escAttr(url) + '" alt="' + escAttr(m.filename || '') + '" loading="lazy">'
+        : '<span class="el-media-video-icon">' + (m.kind === 'audio' ? '♪' : '▶') + '</span>';
+      return '<button type="button" class="el-media-item" data-media-url="' + escAttr(url) + '" title="' + escAttr(m.filename || url) + '">'
+        + img + '<span class="el-media-name">' + escHtml(m.filename || url) + '</span></button>';
+    }).join('');
+    $all('#el-media-grid [data-media-url]').forEach(function (btn) {
+      btn.classList.toggle('is-selected', btn.getAttribute('data-media-url') === mediaPickerState.selected);
+    });
+  }
+
+  function uploadCanvasMediaFile(file) {
+    mediaError('上传中…');
+    var fd = new FormData();
+    fd.append('file', file);
+    fd.append('_csrf', cfg.csrf || '');
+    fetch(baseUrl('/elementor/media/upload'), {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: { 'Accept': 'application/json', 'X-Elementor': '1', 'X-CSRF-Token': cfg.csrf || '' },
+      body: fd
+    }).then(function (res) {
+      return res.text().then(function (txt) {
+        var d = {};
+        try { d = JSON.parse(txt || '{}'); } catch (e) { d = { ok: false, error: '响应解析失败' }; }
+        return { ok: res.ok && d.ok !== false, d: d };
+      });
+    }).then(function (r) {
+      if (!r.ok || !r.d.media) {
+        mediaError(r.d.error || '上传失败');
+        return;
+      }
+      mediaPickerState.items.unshift(r.d.media);
+      renderMediaGrid();
+      selectMediaValue(String(r.d.media.url || ''));
+      mediaError('');
+      toast('已上传并选中新文件', 'success');
+    }).catch(function () {
+      mediaError('上传失败：网络错误');
+    });
+  }
+
+  function openMediaPickerModal(info, onPick) {
+    var modal = ensureMediaModal();
+    mediaPickerState = { items: [], selected: '', onPick: onPick, triggerInfo: info || null };
+    var kindLabel = info && info.kind === 'video' ? '视频' : (info && info.kind === 'background' ? '背景图' : (info && info.kind === 'audio' ? '音频' : '图片'));
+    var titleEl = modal.querySelector('#el-media-title');
+    if (titleEl) titleEl.textContent = '替换' + kindLabel;
+    var input = modal.querySelector('#el-media-url-input');
+    if (input) input.value = '';
+    var uploadInput = modal.querySelector('#el-media-upload-input');
+    if (uploadInput) uploadInput.value = '';
+    mediaError('加载媒体库…');
+    modal.hidden = false;
+    selectMediaValue('');
+    var grid = modal.querySelector('#el-media-grid');
+    if (grid) grid.innerHTML = '<div class="el-media-empty">加载媒体库…</div>';
+    apiGet(baseUrl('/elementor/media')).then(function (res) {
+      if (modal.hidden) return;
+      var d = res.data || {};
+      if (!res.ok || d.ok === false) {
+        if (grid) grid.innerHTML = '<div class="el-media-empty">' + escHtml(d.error || '媒体库加载失败') + '</div>';
+        mediaError(d.error || '媒体库加载失败');
+        return;
+      }
+      mediaPickerState.items = Array.isArray(d.media) ? d.media : [];
+      mediaError('');
+      renderMediaGrid();
+    }).catch(function () {
+      if (grid) grid.innerHTML = '<div class="el-media-empty">媒体库加载失败：网络错误</div>';
+      mediaError('媒体库加载失败');
+    });
+  }
+
+  function closeMediaModal() {
+    var modal = document.getElementById('el-media-modal');
+    if (modal) modal.hidden = true;
+    mediaPickerState.onPick = null;
+  }
+
+  function commitCanvasMediaEdit(ctx, mediaEl, info, newUrl) {
+    if (ctx.node.type === 'html') {
+      var root = ctx.htmlRoot;
+      if (!root) return;
+      var path = nodePathIn(root, mediaEl);
+      if (!path) {
+        toast('无法定位媒体节点，请在右侧 HTML 源码中替换', 'error');
+        return;
+      }
+      callHtmlTool('edit_media', { html: String((ctx.node.data && ctx.node.data.html) || ''), path: path, url: newUrl }).then(function (res) {
+        var d = res.data || {};
+        if (!res.ok || d.ok === false) {
+          toast(d.error || d.message || '媒体替换失败', 'error');
+          return;
+        }
+        var newHtml = String(d.html || '');
+        applyField([ctx.id, 'data', 'html'], newHtml, { skipInspector: true, coalesceKey: 'canvas-media:' + ctx.id });
+        var ta = document.querySelector('#el-props-body [data-el-prop="data"][data-el-key="html"]');
+        if (ta) ta.value = newHtml;
+        toast('媒体已替换', 'success');
+      }).catch(function () {
+        toast('媒体替换失败：网络错误', 'error');
+      });
+      return;
+    }
+    var field = findStructuredMediaField(ctx.node, info, newUrl);
+    if (!field) {
+      toast('未找到该媒体对应字段，请在右侧面板修改', 'error');
+      return;
+    }
+    applyField([ctx.id, 'data'].concat(field.path), field.value, { coalesceKey: 'canvas-media:' + ctx.id });
+    toast('媒体已替换', 'success');
+  }
+
+  function onCanvasMediaClick(ev) {
+    var surface = document.getElementById('el-canvas-surface');
+    if (!surface || !ev.target || !surface.contains(ev.target)) return;
+    if (ev.target.closest && ev.target.closest('.el-node-toolbar')) return;
+    var linkEl = ev.target.closest ? ev.target.closest('a[href]') : null;
+    if (linkEl) ev.preventDefault();
+    var mediaEl = findCanvasMediaTarget(ev.target);
+    if (!mediaEl) return;
+    var ctx = blockContextFromElement(mediaEl);
+    if (!ctx) return;
+    var info = mediaInfoFromElement(mediaEl);
+    if (!info) return;
+    ev.preventDefault();
+    ev.stopPropagation();
+    selectNode(ctx.id, ctx.node.type);
+    openMediaPickerModal(info, function (newUrl) {
+      commitCanvasMediaEdit(ctx, mediaEl, info, newUrl);
+    });
+  }
+
   function renderInspector() {
     var empty = document.getElementById('el-props-empty');
     var body = document.getElementById('el-props-body');
@@ -2898,6 +3397,24 @@
     var app = document.getElementById('el-app');
     if (!app) return;
     bindColorPickers(app);
+    var canvasSurface = document.getElementById('el-canvas-surface');
+    if (canvasSurface && !canvasSurface.__elDirectEditBound) {
+      canvasSurface.__elDirectEditBound = true;
+      canvasSurface.addEventListener('click', onCanvasMediaClick, true);
+      canvasSurface.addEventListener('dblclick', onCanvasTextDblClick, true);
+    }
+    if (!window.__elMediaEscBound) {
+      window.__elMediaEscBound = true;
+      document.addEventListener('keydown', function (ev) {
+        if (ev.key === 'Escape') {
+          var m = document.getElementById('el-media-modal');
+          if (m && !m.hidden) {
+            ev.preventDefault();
+            closeMediaModal();
+          }
+        }
+      });
+    }
 
     app.addEventListener('click', function (ev) {
       var t = ev.target;

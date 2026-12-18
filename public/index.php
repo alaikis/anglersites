@@ -45,6 +45,7 @@ require_once $root . '/app/ElementPortability.php';
 require_once $root . '/app/ElementPresets.php';
 require_once $root . '/app/HtmlAssets.php';
 require_once $root . '/app/HtmlSlots.php';
+require_once $root . '/app/HtmlNodeEdit.php';
 require $root . '/app/TemplateTags.php';
 require $root . '/app/Views.php';
 require $root . '/app/Update.php';
@@ -299,6 +300,8 @@ $r->post('/admin/s/{site}/page-designs/{id}/delete', [Admin::class, 'pageDesignD
 $r->get('/admin/s/{site}/elementor/config', [Admin::class, 'elementorConfig']);
 $r->post('/admin/s/{site}/elementor/render', [Admin::class, 'elementorRender']);
 $r->post('/admin/s/{site}/elementor/html', [Admin::class, 'elementorHtml']);
+$r->get('/admin/s/{site}/elementor/media', [Admin::class, 'elementorMedia']);
+$r->post('/admin/s/{site}/elementor/media/upload', [Admin::class, 'elementorMediaUpload']);
 $r->post('/admin/s/{site}/design/tokens', [Admin::class, 'designTokensSave']);
 $r->get('/admin/s/{site}/elementor/revisions', [Admin::class, 'elementorRevisions']);
 $r->post('/admin/s/{site}/elementor/revisions/{rid}/restore', [Admin::class, 'elementorRevisionRestore']);

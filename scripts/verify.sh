@@ -102,6 +102,8 @@ echo "-- 专项：html_slots_admin_test（元素化编辑后台端点 HTTP）--"
 php tests/html_slots_admin_test.php "${BASE}" || FAIL=1
 echo "-- 专项：mcp_slots_test（MCP entry_slots_extract/entry_slots_apply）--"
 php tests/mcp_slots_test.php "${BASE}" || FAIL=1
+echo "-- 专项：canvas_direct_edit_test（画布双击改字/点击换媒体）--"
+php tests/canvas_direct_edit_test.php "${BASE}" || FAIL=1
 echo "-- 基线：e2e --"
 php tests/e2e.php "${BASE}" || FAIL=1
 

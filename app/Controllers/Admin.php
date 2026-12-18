@@ -3888,6 +3888,30 @@ final class Admin
                 $res = HtmlSlots::apply($html, $values);
                 self::jsonOk(['html' => $res['html'], 'changed' => (int) $res['changed'], 'missing' => $res['missing']]);
             }
+            if ($action === 'edit_text') {
+                $path = is_array($in['path'] ?? null) ? $in['path'] : [];
+                $value = is_string($in['value'] ?? null) ? $in['value'] : null;
+                if ($path === [] || $value === null) {
+                    throw new HttpError('缺少 path 或 value', 422, 'INVALID_ARGUMENT');
+                }
+                $res = HtmlNodeEdit::setTextAtPath($html, $path, $value);
+                if (!$res['ok']) {
+                    throw new HttpError($res['error'], 422, $res['code']);
+                }
+                self::jsonOk(['html' => $res['html']]);
+            }
+            if ($action === 'edit_media') {
+                $path = is_array($in['path'] ?? null) ? $in['path'] : [];
+                $url = is_string($in['url'] ?? null) ? trim($in['url']) : '';
+                if ($path === [] || $url === '') {
+                    throw new HttpError('缺少 path 或 url', 422, 'INVALID_ARGUMENT');
+                }
+                $res = HtmlNodeEdit::setMediaAtPath($html, $path, $url);
+                if (!$res['ok']) {
+                    throw new HttpError($res['error'], 422, $res['code']);
+                }
+                self::jsonOk(['html' => $res['html'], 'url' => $res['url']]);
+            }
             if ($action === 'fix') {
                 $res = HtmlAssets::fix($html);
                 self::jsonOk(['html' => $res['html'], 'changes' => $res['changes'], 'issues' => $res['issues']]);
@@ -3933,6 +3957,88 @@ final class Admin
         } catch (Throwable $e) {
             Log::error('elementor_html_failed', ['msg' => $e->getMessage()]);
             self::jsonError('HTML 资源分析失败', 500, 'INTERNAL');
+        }
+    }
+
+    /** 媒体库一行 → 画布替换媒体弹窗用结构 */
+    private static function canvasMediaItem(array $m): ?array
+    {
+        $mime = (string) ($m['mime'] ?? '');
+        $kind = str_starts_with($mime, 'image/') ? 'image'
+            : (str_starts_with($mime, 'video/') ? 'video'
+                : (str_starts_with($mime, 'audio/') ? 'audio' : ''));
+        if ($kind === '') {
+            return null;
+        }
+        return [
+            'id' => (string) ($m['id'] ?? ''),
+            'url' => '/media/' . rawurlencode((string) ($m['id'] ?? '')),
+            'filename' => (string) ($m['filename'] ?? ''),
+            'mime' => $mime,
+            'kind' => $kind,
+        ];
+    }
+
+    /** GET /admin/s/{site}/elementor/media：画布「点击替换媒体」的媒体库列表 */
+    public static function elementorMedia(array $args): void
+    {
+        try {
+            $c = self::elementorCtx((string) $args['site']);
+            $sid = (string) $c['site']['id'];
+            $rows = [];
+            try {
+                $rows = Media::listOf($sid, 1, 300)['items'] ?? [];
+            } catch (Throwable) {
+                $rows = [];
+            }
+            $media = [];
+            foreach ($rows as $m) {
+                $item = self::canvasMediaItem($m);
+                if ($item !== null) {
+                    $media[] = $item;
+                }
+            }
+            self::jsonOk(['media' => $media]);
+        } catch (HttpError $e) {
+            self::jsonHttpError($e);
+        } catch (Throwable $e) {
+            Log::error('elementor_media_failed', ['msg' => $e->getMessage()]);
+            self::jsonError('读取媒体库失败', 500, 'INTERNAL');
+        }
+    }
+
+    /** POST /admin/s/{site}/elementor/media/upload：画布替换媒体时直接上传并返回媒体地址 */
+    public static function elementorMediaUpload(array $args): void
+    {
+        try {
+            $c = self::elementorCtx((string) $args['site']);
+            Auth::assertCsrf();
+            $sid = (string) $c['site']['id'];
+            $file = $_FILES['file'] ?? null;
+            if (!is_array($file) || ($file['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_OK) {
+                throw new HttpError('未收到上传文件', 422, 'UPLOAD_MISSING');
+            }
+            if ((int) ($file['size'] ?? 0) > 32 * 1024 * 1024) {
+                throw new HttpError('单个文件不超过 32MB', 413, 'TOO_LARGE');
+            }
+            $mime = (string) ($file['type'] ?? '');
+            if ($mime === '') {
+                $mime = (string) (mime_content_type((string) $file['tmp_name']) ?: '');
+            }
+            if (!preg_match('#^(image/(png|jpeg|webp|gif|avif)|video/mp4)$#i', $mime)) {
+                throw new HttpError('仅支持 PNG / JPG / WEBP / GIF / AVIF 图片或 MP4 视频', 415, 'MIME_NOT_ALLOWED');
+            }
+            $m = Media::storeFromPath($sid, (string) $file['tmp_name'], (string) ($file['name'] ?? 'upload'), $mime);
+            $item = self::canvasMediaItem($m);
+            if ($item === null) {
+                throw new HttpError('媒体保存失败', 500, 'MEDIA_SAVE_FAILED');
+            }
+            self::jsonOk(['media' => $item]);
+        } catch (HttpError $e) {
+            self::jsonHttpError($e);
+        } catch (Throwable $e) {
+            Log::error('elementor_media_upload_failed', ['msg' => $e->getMessage()]);
+            self::jsonError('上传媒体失败', 500, 'INTERNAL');
         }
     }
 
