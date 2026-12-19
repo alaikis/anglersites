@@ -491,6 +491,149 @@ ok('首页设计下仍应用 header 主题模板', str_contains($htmlHome, 'HOME
 $outDesignHome = PublicSite::build($homeSite, '/design/home', null, 'en');
 ok('/design/home 保持 404', ($outDesignHome['status'] ?? 0) === 404);
 
+echo "\n== 21. 模块级快照/恢复（ElementTemplates + PageDesign） ==\n";
+$modSite = 'et_mod_' . bin2hex(random_bytes(4));
+// 构造一个含 sec/col/blk 三层 ID 的 doc
+$modDoc = [
+    'sections' => [[
+        'id' => 'sec_mod00001',
+        'settings' => [],
+        'columns' => [[
+            'id' => 'col_mod00001',
+            'width' => 1,
+            'blocks' => [
+                ['id' => 'blk_mod00001', 'type' => 'heading', 'data' => ['text' => 'MOD BLOCK ORIGINAL']],
+            ],
+        ]],
+    ]],
+];
+$modTpl = ElementTemplates::create($modSite, 'library', 'section', 'Mod Tpl', $modDoc, [], [], 'draft', 10);
+$modTplId = (string) $modTpl['id'];
+$snap = ElementTemplates::snapshotModule($modSite, $modTplId, 'blk_mod00001', 'first');
+ok('snapshotModule 写 target_ref 修订', ($snap['revision']['node_id'] ?? '') === 'blk_mod00001' && !empty($snap['revision']['id']));
+// 改 doc 里的块内容
+$modTpl2 = ElementTemplates::update($modSite, $modTplId, ['doc' => [
+    'sections' => [[
+        'id' => 'sec_mod00001',
+        'settings' => [],
+        'columns' => [[
+            'id' => 'col_mod00001',
+            'width' => 1,
+            'blocks' => [
+                ['id' => 'blk_mod00001', 'type' => 'heading', 'data' => ['text' => 'MOD BLOCK CHANGED']],
+            ],
+        ]],
+    ]],
+]], (int) $modTpl['_rev']);
+$modTpl3 = ElementTemplates::get($modSite, $modTplId);
+ok('doc 已变为 CHANGED', ($modTpl3['doc']['sections'][0]['columns'][0]['blocks'][0]['data']['text'] ?? '') === 'MOD BLOCK CHANGED');
+$revList = ElementTemplates::listModuleRevisions($modSite, $modTplId, 'blk_mod00001');
+ok('listModuleRevisions 按节点过滤', count($revList) >= 1 && $revList[0]['target_ref'] === 'blk_mod00001');
+$restore = ElementTemplates::restoreModule($modSite, $modTplId, (string) $snap['revision']['id'], 'blk_mod00001');
+$modTpl4 = ElementTemplates::get($modSite, $modTplId);
+ok('restoreModule 把块还原为 ORIGINAL 且 _rev 递增', ($modTpl4['doc']['sections'][0]['columns'][0]['blocks'][0]['data']['text'] ?? '') === 'MOD BLOCK ORIGINAL' && (int) $modTpl4['_rev'] === (int) $restore['_rev'] && (int) $restore['_rev'] === (int) $modTpl3['_rev'] + 1);
+// 找不到节点
+expectStatus(fn() => ElementTemplates::snapshotModule($modSite, $modTplId, 'blk_doesnotexist00'), 404, 'snapshotModule 节点不存在 404');
+// 跨站访问模块快照
+expectStatus(fn() => ElementTemplates::snapshotModule($otherSite, $modTplId, 'blk_mod00001'), 404, '跨站 snapshotModule 404');
+
+echo "\n== 22. PageDesign 模块级快照/恢复 ==\n";
+$pdSite = 'et_pdmod_' . bin2hex(random_bytes(4));
+$pdMod = PageDesign::create($pdSite, 'mod-page', 'Mod Page');
+$pdDoc = PageDesign::normalizeDoc([
+    'sections' => [[
+        'id' => 'sec_pdmod001',
+        'settings' => [],
+        'columns' => [[
+            'id' => 'col_pdmod001',
+            'width' => 1,
+            'blocks' => [
+                ['id' => 'blk_pdmod001', 'type' => 'heading', 'data' => ['text' => 'PD MOD ORIG']],
+            ],
+        ]],
+    ]],
+]);
+$pdMod = PageDesign::update((string) $pdMod['id'], ['blocks_json' => $pdDoc], (int) $pdMod['_rev']);
+$pdSnap = PageDesign::snapshotModule($pdSite, (string) $pdMod['id'], 'blk_pdmod001', 'first');
+ok('PageDesign snapshotModule 写节点修订', ($pdSnap['revision']['node_id'] ?? '') === 'blk_pdmod001');
+$pdDoc2 = PageDesign::normalizeDoc([
+    'sections' => [[
+        'id' => 'sec_pdmod001',
+        'settings' => [],
+        'columns' => [[
+            'id' => 'col_pdmod001',
+            'width' => 1,
+            'blocks' => [
+                ['id' => 'blk_pdmod001', 'type' => 'heading', 'data' => ['text' => 'PD MOD CHANGED']],
+            ],
+        ]],
+    ]],
+]);
+$pdMod = PageDesign::update((string) $pdMod['id'], ['blocks_json' => $pdDoc2], (int) $pdMod['_rev']);
+$pdRevs = PageDesign::listModuleRevisions($pdSite, (string) $pdMod['id'], 'blk_pdmod001');
+ok('PageDesign listModuleRevisions 按节点过滤', count($pdRevs) >= 1 && $pdRevs[0]['target_ref'] === 'blk_pdmod001');
+$pdRestored = PageDesign::restoreModule($pdSite, (string) $pdMod['id'], (string) $pdSnap['revision']['id'], 'blk_pdmod001');
+$pdAfter = PageDesign::get((string) $pdMod['id']);
+ok('PageDesign restoreModule 还原节点且 rev 递增', str_contains((string) $pdAfter['blocks_json'], 'PD MOD ORIG') && (int) $pdAfter['_rev'] === (int) $pdRestored['_rev']);
+
+echo "\n== 23. 条目正文模块级快照/恢复（Blocks + ElementRevisions） ==\n";
+$ebSite = 'et_ebmod_' . bin2hex(random_bytes(4));
+$ebCol = etCollection($ebSite, 'eb_posts', [
+    ['slug' => 'title', 'label' => '标题', 'type' => 'string', 'required' => 1, 'indexed' => 1],
+    ['slug' => 'slug', 'label' => '路径', 'type' => 'slug', 'required' => 1, 'indexed' => 1],
+], '/post/{slug}');
+$ebEntry = Entries::create($ebSite, $ebCol, ['title' => 'EB MOD', 'slug' => 'eb-mod'], 'published');
+$ebId = (string) $ebEntry['id'];
+// 写入含 blk_ebmod001 的正文
+$ebDoc = ElementDocument::fromEntryBlocks([
+    ['id' => 'blk_ebmod001', 'type' => 'heading', 'data' => ['text' => 'EB ORIG']],
+]);
+$ebBlocks = Blocks::normalizeDocument(ElementDocument::toEntryBlocks($ebDoc));
+$ebNewRev = Blocks::saveDocument($ebSite, $ebEntry, $ebBlocks);
+ok('Blocks::saveDocument 写入成功', $ebNewRev !== false);
+ElementRevisions::record($ebSite, 'entry_blocks', $ebId, (int) $ebNewRev, $ebDoc, [], 'eb-create');
+// 模块快照
+ElementRevisions::record($ebSite, 'entry_blocks', $ebId, (int) $ebNewRev, ElementDocument::nodePayloadById($ebBlocks, 'blk_ebmod001'), [], 'mod-snap', 'blk_ebmod001');
+$modRevs = ElementRevisions::listFor($ebSite, 'entry_blocks', $ebId, 'blk_ebmod001');
+ok('entry_blocks 模块快照写入 target_ref', count($modRevs) >= 1 && $modRevs[0]['target_ref'] === 'blk_ebmod001');
+// 改正文
+$ebEntry2 = Entries::get($ebSite, $ebId);
+$ebDoc2 = ElementDocument::fromEntryBlocks([
+    ['id' => 'blk_ebmod001', 'type' => 'heading', 'data' => ['text' => 'EB CHANGED']],
+]);
+$ebBlocks2 = Blocks::normalizeDocument(ElementDocument::toEntryBlocks($ebDoc2));
+$ebNewRev2 = Blocks::saveDocument($ebSite, $ebEntry2, $ebBlocks2);
+ok('正文改为 CHANGED', $ebNewRev2 !== false && (int) $ebNewRev2 === (int) $ebNewRev + 1);
+// 模块恢复：找 target_ref 的 module 快照
+$modSnap = null;
+foreach (ElementRevisions::listFor($ebSite, 'entry_blocks', $ebId, 'blk_ebmod001') as $r) {
+    if (($r['label'] ?? '') === 'mod-snap') {
+        $modSnap = $r;
+        break;
+    }
+}
+$ebEntry3 = Entries::get($ebSite, $ebId);
+$revision = ElementRevisions::find($ebSite, 'entry_blocks', $ebId, (string) $modSnap['id'], 'blk_ebmod001');
+$node = is_array($revision['doc']['node'] ?? null) ? $revision['doc']['node'] : null;
+ok('entry_blocks 修订 doc 含 node 载荷', is_array($node) && ($node['id'] ?? '') === 'blk_ebmod001');
+if ($node !== null) {
+    $replaced = array_map(fn($b) => $b['id'] === 'blk_ebmod001' ? $node : $b, Blocks::documentOf($ebEntry3));
+    $restored = Blocks::normalizeDocument($replaced);
+    $ebNewRev3 = Blocks::saveDocument($ebSite, $ebEntry3, $restored);
+    $after = Entries::get($ebSite, $ebId);
+    $blocks = Blocks::documentOf($after);
+    $foundBlk = null;
+    foreach ($blocks as $b) {
+        if (($b['id'] ?? '') === 'blk_ebmod001') {
+            $foundBlk = $b;
+            break;
+        }
+    }
+    ok('entry_blocks 模块恢复还原节点', $ebNewRev3 !== false && ($foundBlk['data']['text'] ?? '') === 'EB ORIG');
+} else {
+    ok('entry_blocks 模块恢复还原节点', false, '无 node 载荷');
+}
+
 echo "\n结果：{$pass} 通过，{$fail} 失败\n";
 if ($fail > 0) {
     echo "失败项：\n - " . implode("\n - ", $failures) . "\n";

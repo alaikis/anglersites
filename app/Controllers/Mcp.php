@@ -415,6 +415,26 @@ template_apply（启用）
 - 修订与导入导出：模板/页设计/条目块保存均写入修订快照（每目标保留最近 20 条），可经后台历史版本恢复；`element_template_export/import` 使用 `anglersites.elementor/v1` JSON（copy 模式重映射 ID 与 template_ref，overwrite 按同 ID 校验 rev，原子事务）。
 - 权限：读取模板/整页设计需要 `site:read`，写入需要 `site:write`；条目块读取 `content:read`、写入 `content:write`；所有工具按站点令牌隔离。
 
+## 5.13 媒体与广告快配 SOP
+
+媒体：
+1. `media_list` 查已有素材；缺图/视频/APK 时用 `media_upload`。
+2. `media_upload` 支持 `url`（http/https 抓取）或 `content`（直接内容，可 base64）；成功后用返回的 `media.url` / `media.download_url` 做引用。
+3. `media_trash` 只移入回收状态，不物理删除。
+
+广告跟踪：
+1. `ads_config_get` 读取现状；密钥字段只显示打码值。
+2. `ads_config_set` 快速写入 Meta/GA4/Google Ads；密钥字段留空保持原值。
+3. 开启跟踪需要 `enabled=true`；合规场景建议 `require_consent=true`。
+
+广告/下载快配：
+1. `media_upload` 上传 APK/图片/视频，得到 `media.id`。
+2. `asset_create` 创建资产（`media_id` + `kind=apk|image|video|file`）。
+3. 需要多地址分发时 `asset_mirror_add`。
+4. `ad_slot_create` 创建响应槽（`/r/{ref}`）。
+5. `ad_response_create` 创建兜底下载（`type=download`，`payload.asset_ref` 指向资产）与条件响应（`conditions` 用灵魂/变体同款条件语法）。
+6. 调权重/优先级/状态用 `ad_response_update`，用 `ad_response_list` 核对。
+
 ## 6. 错误码
 
 - `UNAUTHENTICATED`：令牌没带上或已失效。
@@ -874,6 +894,177 @@ MD;
                 'inputSchema' => $obj(['id' => $str('留言 ID')], ['id']),
             ],
             /* ---- Elementor 编辑器体系：模板库/主题模板/导入导出/整页设计/条目块 ---- */
+            /* ---- 媒体 / 广告 / 响应池快配 ---- */
+            [
+                'name' => 'media_list',
+                'description' => '列出站点媒体库（可按语言过滤），返回可引用地址 /media/{id}',
+                'scope' => 'media:read',
+                'inputSchema' => $obj([
+                    'page' => ['type' => 'integer', 'description' => '页码，默认 1'],
+                    'per' => ['type' => 'integer', 'description' => '每页数量，默认 24，最大 100'],
+                    'locale' => $str('媒体语言 tag（可选）'),
+                ]),
+            ],
+            [
+                'name' => 'media_upload',
+                'description' => '上传或抓取媒体内容到站点媒体库；支持 url 抓取或 content 直接写（base64 可选），返回 media id 与 /media/{id} 地址',
+                'scope' => 'media:write',
+                'inputSchema' => $obj([
+                    'filename' => $str('文件名'),
+                    'url' => $str('远程下载地址（http/https）'),
+                    'content' => $str('媒体内容；若 content_base64=true 则为 base64 内容'),
+                    'content_base64' => $bool('content 是否 base64 编码'),
+                    'mime' => $str('MIME 类型（可选，缺省自动识别）'),
+                    'locale' => $str('媒体语言 tag（可选）'),
+                ], ['filename']),
+            ],
+            [
+                'name' => 'media_trash',
+                'description' => '把媒体移入回收状态（逻辑删除）',
+                'scope' => 'media:write',
+                'inputSchema' => $obj(['id' => $str('媒体 ID')], ['id']),
+            ],
+            [
+                'name' => 'ads_config_get',
+                'description' => '读取广告跟踪配置（Meta/GA4/Google Ads）与一键接入状态；密钥字段打码',
+                'scope' => 'site:read',
+                'inputSchema' => $obj(),
+            ],
+            [
+                'name' => 'ads_config_set',
+                'description' => '快速保存广告跟踪配置；密钥字段留空保持原值，Meta 手动字段变更会复位一键接入标记',
+                'scope' => 'site:write',
+                'inputSchema' => $obj([
+                    'enabled' => $bool('广告跟踪总开关'),
+                    'require_consent' => $bool('是否要求用户同意'),
+                    'meta_pixel_id' => $str('Meta Pixel ID'),
+                    'meta_capi_token' => $str('Meta CAPI access token（留空保持）'),
+                    'meta_capi_enabled' => $bool('启用 Meta Conversions API'),
+                    'meta_test_event_code' => $str('Meta 测试事件码'),
+                    'ga4_id' => $str('GA4 measurement ID'),
+                    'ga4_api_secret' => $str('GA4 API secret（留空保持）'),
+                    'google_ads_id' => $str('Google Ads 客户 ID'),
+                    'google_ads_label' => $str('Google Ads conversion label'),
+                ]),
+            ],
+            [
+                'name' => 'asset_list',
+                'description' => '列出广告/媒体资产（media_assets），可按类型过滤',
+                'scope' => 'site:read',
+                'inputSchema' => $obj([
+                    'kind' => ['type' => 'string', 'description' => 'apk / image / video / file', 'enum' => ['apk', 'image', 'video', 'file']],
+                ]),
+            ],
+            [
+                'name' => 'asset_get',
+                'description' => '按 ID 或 ref 读取资产详情，含镜像池与签名下载地址',
+                'scope' => 'site:read',
+                'inputSchema' => $obj(['id' => $str('资产 ID'), 'ref' => $str('资产 ref')]),
+            ],
+            [
+                'name' => 'asset_create',
+                'description' => '创建资产；可用 media_id 引用站内媒体或 external_url 引用外链，用于响应池下载/素材分发',
+                'scope' => 'site:write',
+                'inputSchema' => $obj([
+                    'ref' => $str('资产 ref（缺省自动生成）'),
+                    'kind' => ['type' => 'string', 'description' => 'apk / image / video / file', 'enum' => ['apk', 'image', 'video', 'file']],
+                    'name' => $str('资产名称（必填）'),
+                    'media_id' => $str('站内媒体 ID'),
+                    'external_url' => $str('外部下载地址（http/https）'),
+                    'entry_id' => $str('关联条目 ID（可选）'),
+                    'mime' => $str('MIME 类型'),
+                    'size' => ['type' => 'integer', 'description' => '文件大小（字节）'],
+                    'sha256' => $str('SHA-256 校验'),
+                    'version_label' => $str('版本标签'),
+                    'status' => ['type' => 'string', 'description' => 'active / disabled', 'enum' => ['active', 'disabled']],
+                ], ['name']),
+            ],
+            [
+                'name' => 'asset_update',
+                'description' => '更新资产名称/状态/外链/版本标签',
+                'scope' => 'site:write',
+                'inputSchema' => $obj([
+                    'id' => $str('资产 ID'),
+                    'name' => $str('新名称'),
+                    'external_url' => $str('新外链（空串清除）'),
+                    'version_label' => $str('新版本标签'),
+                    'status' => ['type' => 'string', 'description' => 'active / disabled', 'enum' => ['active', 'disabled']],
+                ], ['id']),
+            ],
+            [
+                'name' => 'asset_delete',
+                'description' => '删除资产（软删；已绑定响应会被校验）',
+                'scope' => 'site:write',
+                'inputSchema' => $obj(['id' => $str('资产 ID')], ['id']),
+            ],
+            [
+                'name' => 'asset_mirror_add',
+                'description' => '给资产添加一个镜像/分发地址（加权轮换）',
+                'scope' => 'site:write',
+                'inputSchema' => $obj([
+                    'id' => $str('资产 ID'),
+                    'url' => $str('镜像 http(s) 地址'),
+                    'weight' => ['type' => 'integer', 'description' => '权重 1-1000，默认 100'],
+                ], ['id', 'url']),
+            ],
+            [
+                'name' => 'ad_slot_list',
+                'description' => '列出广告响应槽（response_slots）',
+                'scope' => 'site:read',
+                'inputSchema' => $obj(),
+            ],
+            [
+                'name' => 'ad_slot_create',
+                'description' => '创建响应槽，用于 /r/{ref} 广告/下载分发',
+                'scope' => 'site:write',
+                'inputSchema' => $obj([
+                    'ref' => $str('响应槽 ref（缺省自动生成）'),
+                    'name' => $str('响应槽名称（必填）'),
+                    'status' => ['type' => 'string', 'description' => 'active / paused', 'enum' => ['active', 'paused']],
+                    'note' => $str('备注'),
+                ], ['name']),
+            ],
+            [
+                'name' => 'ad_response_list',
+                'description' => '列出某响应槽下的条件响应与兜底响应',
+                'scope' => 'site:read',
+                'inputSchema' => $obj(['slot' => $str('响应槽 ref 或 ID')], ['slot']),
+            ],
+            [
+                'name' => 'ad_response_create',
+                'description' => '创建广告响应；download 的 payload.asset_ref 指向资产，可配条件/权重/兜底，实现广告快速配置',
+                'scope' => 'site:write',
+                'inputSchema' => $obj([
+                    'slot' => $str('响应槽 ref 或 ID（必填）'),
+                    'type' => ['type' => 'string', 'description' => 'download / html / image / video / redirect', 'enum' => ['download', 'html', 'image', 'video', 'redirect']],
+                    'name' => $str('响应名称（必填）'),
+                    'payload' => ['type' => 'object', 'description' => '响应载荷；download 常用 {"asset_ref":"apk-main"}', 'additionalProperties' => true],
+                    'conditions' => ['type' => 'object', 'description' => '条件表达式，默认 {"all":[]}'],
+                    'is_fallback' => $bool('是否兜底响应'),
+                    'weight' => ['type' => 'integer', 'description' => '权重 1-1000'],
+                    'priority' => ['type' => 'integer', 'description' => '优先级'],
+                    'group_key' => $str('响应分组 key'),
+                    'status' => ['type' => 'string', 'description' => 'draft / active / paused', 'enum' => ['draft', 'active', 'paused']],
+                    'parent_id' => $str('分身本体响应 ID（可选）'),
+                ], ['slot', 'type', 'name']),
+            ],
+            [
+                'name' => 'ad_response_update',
+                'description' => '更新广告响应：名称/状态/条件/载荷/权重/优先级/分组/兜底',
+                'scope' => 'site:write',
+                'inputSchema' => $obj([
+                    'id' => $str('响应 ID'),
+                    'name' => $str('新名称'),
+                    'payload' => ['type' => 'object', 'description' => '新响应载荷'],
+                    'conditions' => ['type' => 'object', 'description' => '新条件表达式'],
+                    'is_fallback' => $bool('是否兜底响应'),
+                    'weight' => ['type' => 'integer'],
+                    'priority' => ['type' => 'integer'],
+                    'group_key' => $str('响应分组 key'),
+                    'status' => ['type' => 'string', 'enum' => ['draft', 'active', 'paused']],
+                    'parent_id' => $str('分身本体响应 ID'),
+                ], ['id']),
+            ],
             [
                 'name' => 'element_template_list',
                 'description' => '列出站点 Elementor 模板（kind=library 可复用模板 / kind=theme 主题模板），可按 kind/type/status/关键词筛选',
@@ -1002,6 +1193,38 @@ MD;
                     'doc' => ['type' => 'object', 'description' => '统一 Elementor v2 文档（单 section 单 column）', 'additionalProperties' => true],
                     'blocks' => ['type' => 'array', 'description' => '扁平块数组（与 doc 二选一）', 'items' => ['type' => 'object']],
                 ], ['id']),
+            ],
+            [
+                'name' => 'element_module_snapshot',
+                'description' => '对模板/整页设计/条目正文块的某个节点（sec_/col_/blk_/el_）做模块级快照，写一条 target_ref=node_id 的修订；不改动目标 _rev',
+                'scope' => 'site:write',
+                'inputSchema' => $obj([
+                    'target_type' => ['type' => 'string', 'description' => 'template / page_design / entry_blocks', 'enum' => ['template', 'page_design', 'entry_blocks']],
+                    'target_id' => $str('目标 ID（模板 etpl_ / 整页设计 pd_ / 条目 ID）'),
+                    'node_id' => $str('节点 ID（sec_xxx / col_xxx / blk_xxx / el_xxx）'),
+                    'label' => $str('快照标签（可选，≤80 字）'),
+                ], ['target_type', 'target_id', 'node_id']),
+            ],
+            [
+                'name' => 'element_snapshots_list',
+                'description' => '列出模板/整页设计/条目正文块的修订（最新在前）；传 target_ref=node_id 只看该节点的模块快照，不传看全部（全量 + 各节点）',
+                'scope' => 'site:read',
+                'inputSchema' => $obj([
+                    'target_type' => ['type' => 'string', 'description' => 'template / page_design / entry_blocks', 'enum' => ['template', 'page_design', 'entry_blocks']],
+                    'target_id' => $str('目标 ID（模板 etpl_ / 整页设计 pd_ / 条目 ID）'),
+                    'target_ref' => $str('可选：节点 ID；留空=全量快照与全部节点快照'),
+                ], ['target_type', 'target_id']),
+            ],
+            [
+                'name' => 'element_snapshot_restore',
+                'description' => '恢复修订：传 revision_id（可选 target_ref=node_id 做模块级恢复，否则全量恢复）；产生新版本',
+                'scope' => 'site:write',
+                'inputSchema' => $obj([
+                    'target_type' => ['type' => 'string', 'description' => 'template / page_design / entry_blocks', 'enum' => ['template', 'page_design', 'entry_blocks']],
+                    'target_id' => $str('目标 ID（模板 etpl_ / 整页设计 pd_ / 条目 ID）'),
+                    'revision_id' => $str('修订 ID（erev_ 开头）'),
+                    'target_ref' => $str('可选：节点 ID；传则按该节点做模块级恢复'),
+                ], ['target_type', 'target_id', 'revision_id']),
             ],
         ];
     }
@@ -1467,6 +1690,218 @@ MD;
 
             /* ---- Elementor 编辑器体系 ---- */
 
+            case 'media_list':
+                $res = Media::listOf($sid, max(1, (int) ($in['page'] ?? 1)), min(100, max(1, (int) ($in['per'] ?? 24))), isset($in['locale']) && trim((string) $in['locale']) !== '' ? trim((string) $in['locale']) : null);
+                $out = [];
+                foreach ((array) ($res['items'] ?? []) as $m) {
+                    $out[] = self::shapeMedia($m);
+                }
+                return ['total' => (int) ($res['total'] ?? count($out)), 'page' => (int) ($res['page'] ?? 1), 'media' => $out];
+
+            case 'media_upload':
+                $filename = trim((string) ($in['filename'] ?? ''));
+                if ($filename === '') {
+                    throw new HttpError('缺少 filename', 422, 'VALIDATION');
+                }
+                $mime = isset($in['mime']) && trim((string) $in['mime']) !== '' ? trim((string) $in['mime']) : null;
+                $content = '';
+                if (isset($in['url']) && trim((string) $in['url']) !== '') {
+                    $url = trim((string) $in['url']);
+                    if (!filter_var($url, FILTER_VALIDATE_URL) || !preg_match('#^https?://#i', $url)) {
+                        throw new HttpError('url 必须是 http(s) 地址', 422, 'VALIDATION');
+                    }
+                    $ctx = stream_context_create(['http' => ['ignore_errors' => true, 'timeout' => 20]]);
+                    $body = @file_get_contents($url, false, $ctx);
+                    if ($body === false) {
+                        throw new HttpError('远程媒体下载失败', 502, 'REMOTE_FETCH_FAILED');
+                    }
+                    $content = (string) $body;
+                } elseif (isset($in['content']) && trim((string) $in['content']) !== '') {
+                    $content = !empty($in['content_base64']) ? base64_decode((string) $in['content'], true) : (string) $in['content'];
+                    if ($content === false) {
+                        throw new HttpError('content base64 解码失败', 422, 'VALIDATION');
+                    }
+                } else {
+                    throw new HttpError('缺少 url 或 content', 422, 'VALIDATION');
+                }
+                if (strlen($content) > 100 * 1024 * 1024) {
+                    throw new HttpError('媒体内容不能超过 100MB', 413, 'UPLOAD_TOO_LARGE');
+                }
+                $locale = isset($in['locale']) && trim((string) $in['locale']) !== '' ? trim((string) $in['locale']) : null;
+                $m = self::storeMediaContent($sid, $filename, $content, $mime, $locale);
+                $m = $m['media'] ?? $m;
+                return ['ok' => true, 'reused' => (bool) ($m['reused'] ?? false), 'media' => self::shapeMedia($m)];
+
+            case 'media_trash':
+                Media::trash($sid, (string) ($in['id'] ?? ''));
+                return ['ok' => true];
+
+            case 'ads_config_get':
+                $cfg = Ads::config($sid);
+                $prev = Settings::all($sid);
+                $metaToken = (string) ($prev['ads_meta_capi_token'] ?? '');
+                $ga4Secret = (string) ($prev['ads_ga4_api_secret'] ?? '');
+                $cfg['meta_capi_token_masked'] = $metaToken === '' ? '' : self::maskSecret($metaToken);
+                $cfg['ga4_api_secret_masked'] = $ga4Secret === '' ? '' : self::maskSecret($ga4Secret);
+                $cfg['meta_connected'] = (string) ($prev[AdsMeta::CONNECTED_KEY] ?? '') === '1';
+                return ['ads' => $cfg];
+
+            case 'ads_config_set':
+                $cur = Ads::config($sid);
+                $prev = Settings::all($sid);
+                $metaChangedManually = false;
+                $adsKeys = [
+                    'enabled' => 'ads_tracking_enabled',
+                    'require_consent' => 'ads_require_consent',
+                    'meta_pixel_id' => 'ads_meta_pixel_id',
+                    'meta_capi_token' => 'ads_meta_capi_token',
+                    'meta_capi_enabled' => 'ads_meta_capi_enabled',
+                    'meta_test_event_code' => 'ads_meta_test_event_code',
+                    'ga4_id' => 'ads_ga4_id',
+                    'ga4_api_secret' => 'ads_ga4_api_secret',
+                    'google_ads_id' => 'ads_google_ads_id',
+                    'google_ads_label' => 'ads_google_ads_label',
+                ];
+                $secretKeys = ['ads_meta_capi_token', 'ads_ga4_api_secret'];
+                $flagKeys = ['ads_tracking_enabled', 'ads_require_consent', 'ads_meta_capi_enabled'];
+                foreach ($adsKeys as $field => $key) {
+                    if (!array_key_exists($field, $in)) {
+                        if (in_array($key, $flagKeys, true)) {
+                            Settings::set($sid, $key, '0');
+                        }
+                        continue;
+                    }
+                    $val = in_array($key, $flagKeys, true) ? (($in[$field] === true || $in[$field] === '1' || $in[$field] === 1 || $in[$field] === 'true' || $in[$field] === 'on') ? '1' : '0') : (string) $in[$field];
+                    if (in_array($key, $secretKeys, true) && trim($val) === '') {
+                        continue;
+                    }
+                    if (in_array($key, ['ads_meta_pixel_id', 'ads_meta_capi_token'], true) && (string) ($prev[$key] ?? '') !== $val) {
+                        $metaChangedManually = true;
+                    }
+                    Settings::set($sid, $key, $val);
+                }
+                if ($metaChangedManually && !empty($prev[AdsMeta::CONNECTED_KEY])) {
+                    Settings::set($sid, AdsMeta::CONNECTED_KEY, '0');
+                }
+                Audit::log('site.ads.mcp_update', $sid, 'settings', null, ['fields' => array_keys(array_intersect_key($in, array_flip(array_keys($adsKeys))))]);
+                $next = Ads::config($sid);
+                $next['meta_connected'] = (string) (Settings::all($sid)[AdsMeta::CONNECTED_KEY] ?? '') === '1';
+                return ['ok' => true, 'ads' => $next];
+
+            case 'asset_list':
+                $kind = isset($in['kind']) && trim((string) $in['kind']) !== '' ? trim((string) $in['kind']) : null;
+                if ($kind !== null && !in_array($kind, Asset::KINDS, true)) {
+                    throw new HttpError('未知资产类型：' . $kind, 422, 'VALIDATION');
+                }
+                $out = [];
+                foreach (Asset::listOf($sid, $kind, null) as $row) {
+                    $out[] = self::shapeAsset($row);
+                }
+                return ['assets' => $out];
+
+            case 'asset_get':
+                $row = trim((string) ($in['ref'] ?? '')) !== '' ? Asset::byRef($sid, (string) $in['ref']) : Asset::get($sid, (string) ($in['id'] ?? ''));
+                if ($row === null) {
+                    throw new HttpError('资产不存在', 404, 'ASSET_NOT_FOUND');
+                }
+                $out = self::shapeAsset($row);
+                $out['mirrors'] = array_map(static fn(array $m): array => [
+                    'id' => (string) $m['id'], 'url' => (string) $m['url'], 'weight' => (int) $m['weight'], 'status' => (string) $m['status'],
+                ], Asset::mirrors((string) $row['id']));
+                $out['public_url'] = Asset::publicUrl($row);
+                $out['target_url'] = Asset::targetUrl($row);
+                return ['asset' => $out];
+
+            case 'asset_create':
+                $data = [];
+                foreach (['ref', 'kind', 'name', 'media_id', 'external_url', 'entry_id', 'mime', 'sha256', 'version_label', 'status'] as $key) {
+                    if (isset($in[$key])) {
+                        $data[$key] = $in[$key];
+                    }
+                }
+                if (isset($in['size'])) {
+                    $data['size'] = (int) $in['size'];
+                }
+                $row = Asset::create($sid, $data);
+                return ['ok' => true, 'asset' => self::shapeAsset($row)];
+
+            case 'asset_update':
+                $data = [];
+                foreach (['name', 'external_url', 'version_label', 'status'] as $key) {
+                    if (isset($in[$key])) {
+                        $data[$key] = $in[$key];
+                    }
+                }
+                $row = Asset::update($sid, (string) ($in['id'] ?? ''), $data);
+                return ['ok' => true, 'asset' => self::shapeAsset($row)];
+
+            case 'asset_delete':
+                Asset::remove($sid, (string) ($in['id'] ?? ''));
+                return ['ok' => true];
+
+            case 'asset_mirror_add':
+                $weight = isset($in['weight']) ? max(1, min(1000, (int) $in['weight'])) : 100;
+                $mirror = Asset::addMirror($sid, (string) ($in['id'] ?? ''), (string) ($in['url'] ?? ''), $weight);
+                return ['ok' => true, 'mirror' => [
+                    'id' => (string) $mirror['id'], 'url' => (string) $mirror['url'], 'weight' => (int) $mirror['weight'], 'status' => (string) $mirror['status'],
+                ]];
+
+            case 'ad_slot_list':
+                $out = [];
+                foreach (ResponsePool::slots($sid) as $row) {
+                    $out[] = self::shapeSlot($row);
+                }
+                return ['slots' => $out];
+
+            case 'ad_slot_create':
+                $row = ResponsePool::slotCreate($sid, [
+                    'ref' => (string) ($in['ref'] ?? ''),
+                    'name' => (string) ($in['name'] ?? ''),
+                    'status' => (string) ($in['status'] ?? 'active'),
+                    'note' => (string) ($in['note'] ?? ''),
+                ]);
+                return ['ok' => true, 'slot' => self::shapeSlot($row)];
+
+            case 'ad_response_list':
+                $slot = self::resolveSlot($sid, (string) ($in['slot'] ?? ''));
+                $out = [];
+                foreach (ResponsePool::listOf($sid, (string) $slot['id']) as $row) {
+                    $out[] = self::shapeResponse($row);
+                }
+                return ['slot' => self::shapeSlot($slot), 'responses' => $out];
+
+            case 'ad_response_create':
+                $slot = self::resolveSlot($sid, (string) ($in['slot'] ?? ''));
+                $data = [
+                    'slot' => (string) $slot['ref'],
+                    'type' => (string) ($in['type'] ?? 'html'),
+                    'name' => (string) ($in['name'] ?? ''),
+                    'payload_json' => $in['payload'] ?? new stdClass(),
+                    'conditions_json' => $in['conditions'] ?? ['all' => []],
+                    'is_fallback' => !empty($in['is_fallback']) ? 1 : 0,
+                    'weight' => (int) ($in['weight'] ?? 100),
+                    'priority' => (int) ($in['priority'] ?? 100),
+                    'group_key' => (string) ($in['group_key'] ?? ''),
+                    'status' => (string) ($in['status'] ?? 'draft'),
+                    'parent_id' => (string) ($in['parent_id'] ?? ''),
+                ];
+                $row = ResponsePool::create($sid, $data);
+                return ['ok' => true, 'response' => self::shapeResponse($row)];
+
+            case 'ad_response_update':
+                $data = [];
+                if (isset($in['name'])) { $data['name'] = (string) $in['name']; }
+                if (isset($in['payload'])) { $data['payload_json'] = $in['payload']; }
+                if (isset($in['conditions'])) { $data['conditions_json'] = $in['conditions']; }
+                if (isset($in['is_fallback'])) { $data['is_fallback'] = $in['is_fallback'] ? 1 : 0; }
+                if (isset($in['weight'])) { $data['weight'] = (int) $in['weight']; }
+                if (isset($in['priority'])) { $data['priority'] = (int) $in['priority']; }
+                if (isset($in['group_key'])) { $data['group_key'] = (string) $in['group_key']; }
+                if (isset($in['status'])) { $data['status'] = (string) $in['status']; }
+                if (isset($in['parent_id'])) { $data['parent_id'] = (string) $in['parent_id']; }
+                $row = ResponsePool::update($sid, (string) ($in['id'] ?? ''), $data);
+                return ['ok' => true, 'response' => self::shapeResponse($row)];
+
             case 'element_template_list':
                 $filters = [];
                 foreach (['kind', 'type', 'status', 'q'] as $key) {
@@ -1730,9 +2165,272 @@ MD;
                 ElementRevisions::record($sid, 'entry_blocks', $eid, (int) $newRev, $normalized, [], 'mcp');
                 Audit::log('entry_blocks.mcp_save', $sid, 'entry', $eid, ['rev' => (int) $newRev]);
                 return ['ok' => true, 'entry_id' => $eid, 'rev' => (int) $newRev, 'blocks' => count($blocks)];
+
+            case 'element_module_snapshot':
+                $type = self::assertMcpTargetType($in);
+                $tid = (string) ($in['target_id'] ?? '');
+                $nodeId = trim((string) ($in['node_id'] ?? ''));
+                if ($nodeId === '' || !preg_match('/^[A-Za-z0-9_\-]{4,40}$/', $nodeId)) {
+                    throw new HttpError('node_id 不合法（须 sec_/col_/blk_/el_ 前缀 4..40 字）', 422, 'VALIDATION');
+                }
+                $label = is_string($in['label'] ?? null) ? trim($in['label']) : '';
+                return match ($type) {
+                    'template' => self::shapeSnapshot(ElementTemplates::snapshotModule($sid, $tid, $nodeId, $label)),
+                    'page_design' => self::shapeSnapshot(PageDesign::snapshotModule($sid, $tid, $nodeId, $label)),
+                    'entry_blocks' => self::entrySnapshotModule($sid, $tid, $nodeId, $label),
+                };
+
+            case 'element_snapshots_list':
+                $type = self::assertMcpTargetType($in);
+                $tid = (string) ($in['target_id'] ?? '');
+                $ref = trim((string) ($in['target_ref'] ?? ''));
+                $ref = ElementRevisions::cleanTargetRef($ref);
+                $rows = match ($type) {
+                    'template' => ElementTemplates::listModuleRevisions($sid, $tid, $ref),
+                    'page_design' => PageDesign::listModuleRevisions($sid, $tid, $ref),
+                    'entry_blocks' => ElementRevisions::listFor($sid, 'entry_blocks', $tid, $ref),
+                };
+                $out = [];
+                foreach ($rows as $r) {
+                    $out[] = [
+                        'id' => (string) ($r['id'] ?? ''),
+                        'target_ref' => (string) ($r['target_ref'] ?? ''),
+                        'rev' => (int) ($r['rev'] ?? 0),
+                        'label' => (string) ($r['label'] ?? ''),
+                        'created_at' => (string) ($r['created_at'] ?? ''),
+                    ];
+                }
+                return ['target_type' => $type, 'target_id' => $tid, 'target_ref' => $ref, 'revisions' => $out];
+
+            case 'element_snapshot_restore':
+                $type = self::assertMcpTargetType($in);
+                $tid = (string) ($in['target_id'] ?? '');
+                $rid = (string) ($in['revision_id'] ?? '');
+                if ($rid === '') {
+                    throw new HttpError('revision_id 必填', 422, 'VALIDATION');
+                }
+                $ref = trim((string) ($in['target_ref'] ?? ''));
+                if ($ref !== '') {
+                    $ref = ElementRevisions::cleanTargetRef($ref);
+                }
+                if ($ref !== '') {
+                    // 模块级恢复
+                    return match ($type) {
+                        'template' => ['ok' => true, 'template' => self::shapeElementTemplate(ElementTemplates::restoreModule($sid, $tid, $rid, $ref))],
+                        'page_design' => ['ok' => true, 'design' => self::shapePageDesign(PageDesign::restoreModule($sid, $tid, $rid, $ref), true)],
+                        'entry_blocks' => self::entryRestoreModule($sid, $tid, $rid, $ref),
+                    };
+                }
+                // 全量恢复
+                return match ($type) {
+                    'template' => ['ok' => true, 'template' => self::shapeElementTemplate(ElementTemplates::restoreRevision($sid, $tid, $rid))],
+                    'page_design' => ['ok' => true, 'design' => self::shapePageDesign(PageDesign::restoreRevision($sid, $tid, $rid), true)],
+                    'entry_blocks' => self::entryRestoreFull($sid, $tid, $rid),
+                };
         }
 
         throw new HttpError('工具未实现：' . $name, 501, 'TOOL_NOT_IMPLEMENTED');
+    }
+
+    private static function assertMcpTargetType(array $in): string
+    {
+        $type = trim((string) ($in['target_type'] ?? ''));
+        if (!in_array($type, ElementRevisions::TARGETS, true)) {
+            throw new HttpError('target_type 必须是 ' . implode(' / ', ElementRevisions::TARGETS), 422, 'VALIDATION');
+        }
+        return $type;
+    }
+
+    private static function shapeSnapshot(array $res): array
+    {
+        $rev = $res['revision'] ?? null;
+        return [
+            'ok' => (bool) ($res['ok'] ?? false),
+            'revision_id' => is_array($rev) ? (string) ($rev['id'] ?? '') : '',
+            'node_id' => is_array($rev) ? (string) ($rev['node_id'] ?? '') : '',
+            'rev' => is_array($rev) ? (int) ($rev['rev'] ?? 0) : 0,
+            'label' => is_array($rev) ? (string) ($rev['label'] ?? '') : '',
+        ];
+    }
+
+    /** 条目正文模块级快照：写 target_ref=nodeId 的 entry_blocks 修订；不动 entries.rev */
+    private static function entrySnapshotModule(string $sid, string $eid, string $nodeId, string $label): array
+    {
+        $entry = Entries::get($sid, $eid);
+        $blocks = Blocks::documentOf($entry);
+        $payload = ElementDocument::nodePayloadById($blocks, $nodeId);
+        if ($payload === null) {
+            throw new HttpError('节点不存在：' . $nodeId, 404, 'NODE_NOT_FOUND');
+        }
+        ElementRevisions::record($sid, 'entry_blocks', $eid, (int) $entry['rev'], $payload, [], $label !== '' ? $label : 'module_snapshot', $nodeId);
+        $rows = ElementRevisions::listFor($sid, 'entry_blocks', $eid, $nodeId);
+        $latest = $rows !== [] ? $rows[0] : null;
+        Audit::log('entry_blocks.mcp_snapshot_module', $sid, 'entry', $eid, ['node_id' => $nodeId]);
+        return self::shapeSnapshot(['ok' => true, 'revision' => $latest !== null ? [
+            'id' => (string) $latest['id'],
+            'node_id' => (string) ($latest['target_ref'] ?? ''),
+            'rev' => (int) $latest['rev'],
+            'label' => (string) ($latest['label'] ?? ''),
+        ] : null]);
+    }
+
+    /** 条目正文模块级恢复：把快照节点替换回当前 blocks 并 CAS 写回 + 全量修订 */
+    private static function entryRestoreModule(string $sid, string $eid, string $rid, string $nodeId): array
+    {
+        $revision = ElementRevisions::find($sid, 'entry_blocks', $eid, $rid, $nodeId);
+        if ($revision === null) {
+            throw new HttpError('修订不存在', 404, 'NOT_FOUND');
+        }
+        $entry = Entries::get($sid, $eid);
+        $blocks = Blocks::documentOf($entry);
+        $payload = is_array($revision['doc'] ?? null) ? $revision['doc'] : [];
+        $node = is_array($payload['node'] ?? null) ? $payload['node'] : null;
+        if ($node === null) {
+            throw new HttpError('修订无节点载荷', 422, 'NO_PAYLOAD');
+        }
+        if (!ElementDocument::replaceNodeById($blocks, $nodeId, $node)) {
+            throw new HttpError('节点已不在文档中，无法恢复：' . $nodeId, 409, 'NODE_MISSING');
+        }
+        $blocks = Blocks::normalizeDocument($blocks);
+        $newRev = Blocks::saveDocument($sid, $entry, $blocks);
+        if ($newRev === false) {
+            throw new HttpError('版本冲突，请刷新后重试', 409, 'REV_CONFLICT');
+        }
+        ElementRevisions::record($sid, 'entry_blocks', $eid, (int) $newRev, ElementDocument::fromEntryBlocks($blocks), [], 'restore_module');
+        Audit::log('entry_blocks.mcp_restore_module', $sid, 'entry', $eid, ['revision_id' => $rid, 'node_id' => $nodeId]);
+        return ['ok' => true, 'entry_id' => $eid, 'rev' => (int) $newRev, 'node_id' => $nodeId];
+    }
+
+    /** 条目正文全量恢复：走 Blocks::saveDocument + ElementRevisions */
+    private static function entryRestoreFull(string $sid, string $eid, string $rid): array
+    {
+        $revision = ElementRevisions::find($sid, 'entry_blocks', $eid, $rid);
+        if ($revision === null) {
+            throw new HttpError('修订不存在', 404, 'NOT_FOUND');
+        }
+        $entry = Entries::get($sid, $eid);
+        $blocks = ElementDocument::toEntryBlocks(is_array($revision['doc'] ?? null) ? $revision['doc'] : []);
+        $newRev = Blocks::saveDocument($sid, $entry, $blocks);
+        if ($newRev === false) {
+            throw new HttpError('版本冲突，请刷新后重试', 409, 'REV_CONFLICT');
+        }
+        ElementRevisions::record($sid, 'entry_blocks', $eid, (int) $newRev, ElementDocument::fromEntryBlocks($blocks), [], 'restore');
+        Audit::log('entry_blocks.mcp_restore', $sid, 'entry', $eid, ['revision_id' => $rid]);
+        return ['ok' => true, 'entry_id' => $eid, 'rev' => (int) $newRev];
+    }
+
+    private static function shapeMedia(array $m): array
+    {
+        return [
+            'id' => (string) ($m['id'] ?? ''),
+            'filename' => (string) ($m['filename'] ?? ''),
+            'mime' => (string) ($m['mime'] ?? ''),
+            'size' => (int) ($m['size'] ?? 0),
+            'width' => isset($m['width']) && $m['width'] !== null ? (int) $m['width'] : null,
+            'height' => isset($m['height']) && $m['height'] !== null ? (int) $m['height'] : null,
+            'status' => (string) ($m['status'] ?? 'ready'),
+            'locale' => $m['locale'] ?? null,
+            'url' => '/media/' . rawurlencode((string) ($m['id'] ?? '')),
+            'download_url' => '/media/' . rawurlencode((string) ($m['id'] ?? '')) . '/file',
+            'created_at' => (string) ($m['created_at'] ?? ''),
+        ];
+    }
+
+    private static function storeMediaContent(string $sid, string $filename, string $content, ?string $mime, ?string $locale): array
+    {
+        $m = Media::storeContent($sid, $filename, $content, $mime);
+        if ($locale !== null && $locale !== '') {
+            Db::update('media', ['locale' => $locale], 'id = :id', ['id' => (string) $m['id']]);
+            $m = Media::get($sid, (string) $m['id']);
+        }
+        return ['media' => $m, 'reused' => false];
+    }
+
+    private static function maskSecret(string $secret): string
+    {
+        $secret = trim($secret);
+        if ($secret === '') {
+            return '';
+        }
+        $len = strlen($secret);
+        if ($len <= 8) {
+            return str_repeat('*', $len);
+        }
+        return substr($secret, 0, 3) . str_repeat('*', min(12, max(0, $len - 6))) . substr($secret, -3);
+    }
+
+    private static function shapeAsset(array $row): array
+    {
+        return [
+            'id' => (string) ($row['id'] ?? ''),
+            'ref' => (string) ($row['ref'] ?? ''),
+            'kind' => (string) ($row['kind'] ?? 'file'),
+            'name' => (string) ($row['name'] ?? ''),
+            'media_id' => $row['media_id'] ?? null,
+            'external_url' => $row['external_url'] ?? null,
+            'mime' => (string) ($row['mime'] ?? ''),
+            'size' => (int) ($row['size'] ?? 0),
+            'sha256' => $row['sha256'] ?? null,
+            'version_label' => $row['version_label'] ?? null,
+            'status' => (string) ($row['status'] ?? 'active'),
+            'entry_id' => $row['entry_id'] ?? null,
+            'locale' => $row['locale'] ?? null,
+            'created_at' => (string) ($row['created_at'] ?? ''),
+            'updated_at' => (string) ($row['updated_at'] ?? ''),
+        ];
+    }
+
+    private static function shapeSlot(array $row): array
+    {
+        return [
+            'id' => (string) ($row['id'] ?? ''),
+            'ref' => (string) ($row['ref'] ?? ''),
+            'name' => (string) ($row['name'] ?? ''),
+            'status' => (string) ($row['status'] ?? 'active'),
+            'note' => $row['note'] ?? null,
+            'url' => '/r/' . rawurlencode((string) ($row['ref'] ?? '')),
+            'created_at' => (string) ($row['created_at'] ?? ''),
+        ];
+    }
+
+    private static function shapeResponse(array $row): array
+    {
+        $payload = json_decode((string) ($row['payload_json'] ?? '{}'), true);
+        $conditions = json_decode((string) ($row['conditions_json'] ?? '{}'), true);
+        return [
+            'id' => (string) ($row['id'] ?? ''),
+            'slot_id' => (string) ($row['slot_id'] ?? ''),
+            'type' => (string) ($row['type'] ?? 'html'),
+            'name' => (string) ($row['name'] ?? ''),
+            'status' => (string) ($row['status'] ?? 'draft'),
+            'priority' => (int) ($row['priority'] ?? 100),
+            'weight' => (int) ($row['weight'] ?? 100),
+            'is_fallback' => (int) ($row['is_fallback'] ?? 0) === 1,
+            'group_key' => $row['group_key'] ?? null,
+            'parent_id' => $row['parent_id'] ?? null,
+            'payload' => is_array($payload) ? $payload : new stdClass(),
+            'conditions' => is_array($conditions) ? $conditions : ['all' => []],
+            'hit_count' => (int) ($row['hit_count'] ?? 0),
+            'created_at' => (string) ($row['created_at'] ?? ''),
+            'updated_at' => (string) ($row['updated_at'] ?? ''),
+        ];
+    }
+
+    private static function resolveSlot(string $sid, string $refOrId): array
+    {
+        $key = trim($refOrId);
+        if ($key === '') {
+            throw new HttpError('缺少 slot', 422, 'VALIDATION');
+        }
+        if (preg_match('#^[A-Za-z0-9._-]{1,64}$#', $key)) {
+            $row = ResponsePool::slot($sid, $key);
+        } else {
+            $row = Db::one('SELECT * FROM response_slots WHERE id = ? AND site_id = ? AND deleted_at IS NULL', [$key, $sid]);
+        }
+        if ($row === null) {
+            throw new HttpError('响应槽不存在：' . $key, 404, 'SLOT_NOT_FOUND');
+        }
+        return $row;
     }
 
     private static function shapeElementTemplate(array $tpl): array

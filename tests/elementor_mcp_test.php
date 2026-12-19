@@ -139,6 +139,7 @@ $expected = [
     'element_template_delete', 'element_template_duplicate', 'element_template_export', 'element_template_import',
     'page_design_list', 'page_design_get', 'page_design_save', 'page_design_delete',
     'entry_blocks_get', 'entry_blocks_save',
+    'element_module_snapshot', 'element_snapshots_list', 'element_snapshot_restore',
 ];
 foreach ($expected as $name) {
     ok('tools/list 含 ' . $name, isset($tools[$name]));
@@ -259,6 +260,80 @@ $ebStale = mcpTool($mcpUrl, $basic, 'entry_blocks_save', ['id' => $entryId, 'rev
 ok('entry_blocks_save 旧 rev 冲突', isset($ebStale['__error']) && str_contains((string) ($ebStale['__error'] ?? ''), '冲突'), json_encode($ebStale, JSON_UNESCAPED_UNICODE));
 $ebCross = mcpTool($mcpUrl, $basic, 'entry_blocks_get', ['id' => 'e_nonexistent']);
 ok('entry_blocks_get 不存在条目报错', isset($ebCross['__error']));
+
+echo "\n== 5.1 模块级快照/列表/恢复 ==\n";
+ok('element_module_snapshot schema 必需字段', in_array('target_type', $tools['element_module_snapshot']['inputSchema']['required'] ?? [], true)
+    && in_array('target_id', $tools['element_module_snapshot']['inputSchema']['required'] ?? [], true)
+    && in_array('node_id', $tools['element_module_snapshot']['inputSchema']['required'] ?? [], true)
+    && isset($tools['element_module_snapshot']['inputSchema']['properties']['label']));
+ok('element_snapshots_list schema target_ref 可选', isset($tools['element_snapshots_list']['inputSchema']['properties']['target_ref'])
+    && in_array('target_id', $tools['element_snapshots_list']['inputSchema']['required'] ?? [], true));
+ok('element_snapshot_restore schema 必需字段', in_array('revision_id', $tools['element_snapshot_restore']['inputSchema']['required'] ?? [], true)
+    && isset($tools['element_snapshot_restore']['inputSchema']['properties']['target_ref']));
+// 给 template 加一个具名节点
+$tplDoc = [
+    'sections' => [[
+        'id' => 'sec_snaptst1',
+        'settings' => [],
+        'columns' => [[
+            'id' => 'col_snaptst1',
+            'width' => 1,
+            'blocks' => [
+                ['id' => 'blk_snaptst1', 'type' => 'heading', 'data' => ['text' => 'SNAP BLOCK ORIG']],
+            ],
+        ]],
+    ]],
+];
+$tplSnap = mcpTool($mcpUrl, $basic, 'element_template_create', [
+    'kind' => 'library', 'type' => 'section', 'name' => 'Snapshot Tpl', 'doc' => $tplDoc,
+]);
+$snapTplId = (string) ($tplSnap['template']['id'] ?? '');
+$sn = mcpTool($mcpUrl, $basic, 'element_module_snapshot', [
+    'target_type' => 'template', 'target_id' => $snapTplId, 'node_id' => 'blk_snaptst1', 'label' => 'first',
+]);
+ok('element_module_snapshot 模板节点快照', ($sn['ok'] ?? false) === true && ($sn['node_id'] ?? '') === 'blk_snaptst1' && !empty($sn['revision_id']), json_encode($sn, JSON_UNESCAPED_UNICODE));
+// 改 doc
+$tplUpd = mcpTool($mcpUrl, $basic, 'element_template_update', [
+    'id' => $snapTplId, 'doc' => [
+        'sections' => [[
+            'id' => 'sec_snaptst1',
+            'settings' => [],
+            'columns' => [[
+                'id' => 'col_snaptst1',
+                'width' => 1,
+                'blocks' => [
+                    ['id' => 'blk_snaptst1', 'type' => 'heading', 'data' => ['text' => 'SNAP BLOCK CHANGED']],
+                ],
+            ]],
+        ]],
+    ],
+]);
+ok('模板 doc 改为 CHANGED', ($tplUpd['template']['rev'] ?? 0) === 2, json_encode($tplUpd, JSON_UNESCAPED_UNICODE));
+// 列表（只看该节点）
+$snapList = mcpTool($mcpUrl, $basic, 'element_snapshots_list', [
+    'target_type' => 'template', 'target_id' => $snapTplId, 'target_ref' => 'blk_snaptst1',
+]);
+$nodeRevs = array_filter($snapList['revisions'] ?? [], fn($r) => ($r['target_ref'] ?? '') === 'blk_snaptst1');
+ok('element_snapshots_list 按节点过滤', count($snapList['revisions'] ?? []) >= 1 && count($nodeRevs) >= 1, json_encode($snapList, JSON_UNESCAPED_UNICODE));
+// 模块恢复
+$modRevId = (string) array_values($nodeRevs)[0]['id'];
+$snapRestore = mcpTool($mcpUrl, $basic, 'element_snapshot_restore', [
+    'target_type' => 'template', 'target_id' => $snapTplId, 'revision_id' => $modRevId, 'target_ref' => 'blk_snaptst1',
+]);
+$tplGet = mcpTool($mcpUrl, $basic, 'element_template_get', ['id' => $snapTplId]);
+ok('element_snapshot_restore 模块恢复还原节点', ($snapRestore['ok'] ?? false) === true
+    && str_contains((string) json_encode($tplGet['template']['doc'] ?? [], JSON_UNESCAPED_UNICODE), 'SNAP BLOCK ORIG'), json_encode($snapRestore, JSON_UNESCAPED_UNICODE));
+// 节点快照列表（entry_blocks）：对刚 entry_blocks_save 的 doc 里的块做快照
+$blkId = '';
+$ebCur = mcpTool($mcpUrl, $basic, 'entry_blocks_get', ['id' => $entryId]);
+$ebCurDoc = $ebCur['doc'] ?? [];
+$blkId = is_array($ebCurDoc['sections'] ?? null)
+    ? (string) ($ebCurDoc['sections'][0]['columns'][0]['blocks'][0]['id'] ?? '')
+    : '';
+$ebSnap = mcpTool($mcpUrl, $basic, 'element_module_snapshot', [
+    'target_type' => 'entry_blocks', 'target_id' => $entryId, 'node_id' => $blkId,
+]);
+ok('element_module_snapshot 条目节点快照', ($ebSnap['ok'] ?? false) === true && ($ebSnap['node_id'] ?? '') === $blkId, json_encode($ebSnap, JSON_UNESCAPED_UNICODE));
 
 echo "\n== 6. 权限 scope 与未认证 ==\n";
 $noAuth = mcpRequest($mcpUrl, 'Bearer invalid-token', 'tools/call', ['name' => 'element_template_list', 'arguments' => []]);

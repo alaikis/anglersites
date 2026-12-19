@@ -269,6 +269,91 @@ final class ElementTemplates
         return $updated;
     }
 
+    /**
+     * 模块级快照：按 nodeId（sec_/col_/blk_/el_）取当前 doc 节点，写一条 target_ref=nodeId 的修订。
+     * doc 存 {node, node_id} 包装；不改动模板本身 _rev。
+     */
+    public static function snapshotModule(string $siteId, string $templateId, string $nodeId, string $label = ''): array
+    {
+        $cur = self::get($siteId, $templateId);
+        if ($cur === null) {
+            throw new HttpError('模板不存在', 404);
+        }
+        $payload = ElementDocument::nodePayloadById($cur['doc'], $nodeId);
+        if ($payload === null) {
+            throw new HttpError('节点不存在：' . $nodeId, 404, 'NODE_NOT_FOUND');
+        }
+        ElementRevisions::record(
+            $siteId,
+            'template',
+            $templateId,
+            (int) $cur['_rev'],
+            $payload,
+            [],
+            $label !== '' ? $label : 'module_snapshot',
+            $nodeId
+        );
+        $row = ElementRevisions::listFor($siteId, 'template', $templateId, $nodeId);
+        $latest = $row !== [] ? $row[0] : null;
+        Audit::log('element_template.snapshot_module', $siteId, 'element_template', $templateId, ['node_id' => $nodeId]);
+        return ['ok' => true, 'revision' => $latest !== null ? [
+            'id' => (string) $latest['id'],
+            'node_id' => (string) ($latest['target_ref'] ?? ''),
+            'rev' => (int) $latest['rev'],
+            'label' => (string) ($latest['label'] ?? ''),
+            'created_at' => (string) ($latest['created_at'] ?? ''),
+        ] : null];
+    }
+
+    /**
+     * 模块级恢复：按 revisionId（须 target_ref=nodeId）取快照，把节点替换回当前 doc，
+     * 经 CAS update 写回模板并产生一条新全量修订。
+     */
+    public static function restoreModule(string $siteId, string $templateId, string $revisionId, string $nodeId): array
+    {
+        $cur = self::get($siteId, $templateId);
+        if ($cur === null) {
+            throw new HttpError('模板不存在', 404);
+        }
+        $revision = ElementRevisions::find($siteId, 'template', $templateId, $revisionId, $nodeId);
+        if ($revision === null) {
+            throw new HttpError('修订不存在', 404);
+        }
+        $payload = is_array($revision['doc'] ?? null) ? $revision['doc'] : [];
+        $node = is_array($payload['node'] ?? null) ? $payload['node'] : null;
+        if ($node === null) {
+            throw new HttpError('修订无节点载荷', 422, 'NO_PAYLOAD');
+        }
+        $doc = $cur['doc'];
+        if (!ElementDocument::replaceNodeById($doc, $nodeId, $node)) {
+            throw new HttpError('节点已不在文档中，无法恢复：' . $nodeId, 409, 'NODE_MISSING');
+        }
+        $updated = self::update($siteId, $templateId, ['doc' => $doc], (int) $cur['_rev']);
+        Audit::log('element_template.restore_module', $siteId, 'element_template', $templateId, ['revision_id' => $revisionId, 'node_id' => $nodeId]);
+        return $updated;
+    }
+
+    /** 列出模板某节点（nodeId='' 表示全量快照 + 全部节点）的修订（最新在前）。 */
+    public static function listModuleRevisions(string $siteId, string $templateId, string $nodeId = ''): array
+    {
+        $self = self::get($siteId, $templateId);
+        if ($self === null) {
+            return [];
+        }
+        $rows = ElementRevisions::listFor($siteId, 'template', $templateId, $nodeId);
+        $out = [];
+        foreach ($rows as $r) {
+            $out[] = [
+                'id' => (string) $r['id'],
+                'target_ref' => (string) ($r['target_ref'] ?? ''),
+                'rev' => (int) $r['rev'],
+                'label' => (string) ($r['label'] ?? ''),
+                'created_at' => (string) ($r['created_at'] ?? ''),
+            ];
+        }
+        return $out;
+    }
+
     /* ---------------- 清洗/校验 ---------------- */
 
     public static function decorate(array $row): array

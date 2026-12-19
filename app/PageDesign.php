@@ -206,6 +206,93 @@ final class PageDesign
         return $updated;
     }
 
+    /**
+     * 模块级快照：按 nodeId（sec_/col_/blk_/el_）取当前 blocks 节点，写一条 target_ref=nodeId 的修订。
+     * 不改动设计本身 _rev。
+     */
+    public static function snapshotModule(string $siteId, string $designId, string $nodeId, string $label = ''): array
+    {
+        $cur = self::get($designId);
+        if ($cur === null || (string) $cur['site_id'] !== $siteId) {
+            throw new HttpError('设计不存在', 404);
+        }
+        $doc = json_decode((string) ($cur['blocks_json'] ?? '{}'), true);
+        $payload = ElementDocument::nodePayloadById(is_array($doc) ? $doc : [], $nodeId);
+        if ($payload === null) {
+            throw new HttpError('节点不存在：' . $nodeId, 404, 'NODE_NOT_FOUND');
+        }
+        ElementRevisions::record(
+            $siteId,
+            'page_design',
+            $designId,
+            (int) $cur['_rev'],
+            $payload,
+            [],
+            $label !== '' ? $label : 'module_snapshot',
+            $nodeId
+        );
+        $rows = ElementRevisions::listFor($siteId, 'page_design', $designId, $nodeId);
+        $latest = $rows !== [] ? $rows[0] : null;
+        Audit::log('page_design.snapshot_module', $siteId, 'page_design', $designId, ['node_id' => $nodeId]);
+        return ['ok' => true, 'revision' => $latest !== null ? [
+            'id' => (string) $latest['id'],
+            'node_id' => (string) ($latest['target_ref'] ?? ''),
+            'rev' => (int) $latest['rev'],
+            'label' => (string) ($latest['label'] ?? ''),
+            'created_at' => (string) ($latest['created_at'] ?? ''),
+        ] : null];
+    }
+
+    /**
+     * 模块级恢复：按 revisionId（须 target_ref=nodeId）取快照，把节点替换回当前 blocks，
+     * 经 CAS update 写回并产生一条新全量修订。
+     */
+    public static function restoreModule(string $siteId, string $designId, string $revisionId, string $nodeId): array
+    {
+        $cur = self::get($designId);
+        if ($cur === null || (string) $cur['site_id'] !== $siteId) {
+            throw new HttpError('设计不存在', 404);
+        }
+        $revision = ElementRevisions::find($siteId, 'page_design', $designId, $revisionId, $nodeId);
+        if ($revision === null) {
+            throw new HttpError('修订不存在', 404);
+        }
+        $payload = is_array($revision['doc'] ?? null) ? $revision['doc'] : [];
+        $node = is_array($payload['node'] ?? null) ? $payload['node'] : null;
+        if ($node === null) {
+            throw new HttpError('修订无节点载荷', 422, 'NO_PAYLOAD');
+        }
+        $doc = json_decode((string) ($cur['blocks_json'] ?? '{}'), true);
+        $doc = is_array($doc) ? $doc : [];
+        if (!ElementDocument::replaceNodeById($doc, $nodeId, $node)) {
+            throw new HttpError('节点已不在文档中，无法恢复：' . $nodeId, 409, 'NODE_MISSING');
+        }
+        $updated = self::update($designId, ['blocks_json' => $doc], (int) $cur['_rev']);
+        Audit::log('page_design.restore_module', $siteId, 'page_design', $designId, ['revision_id' => $revisionId, 'node_id' => $nodeId]);
+        return $updated;
+    }
+
+    /** 列出整页设计某节点（nodeId='' 表示全量快照 + 全部节点）的修订（最新在前）。 */
+    public static function listModuleRevisions(string $siteId, string $designId, string $nodeId = ''): array
+    {
+        $self = self::get($designId);
+        if ($self === null || (string) $self['site_id'] !== $siteId) {
+            return [];
+        }
+        $rows = ElementRevisions::listFor($siteId, 'page_design', $designId, $nodeId);
+        $out = [];
+        foreach ($rows as $r) {
+            $out[] = [
+                'id' => (string) $r['id'],
+                'target_ref' => (string) ($r['target_ref'] ?? ''),
+                'rev' => (int) $r['rev'],
+                'label' => (string) ($r['label'] ?? ''),
+                'created_at' => (string) ($r['created_at'] ?? ''),
+            ];
+        }
+        return $out;
+    }
+
     public static function delete(string $id): void
     {
         Db::q('UPDATE page_designs SET deleted_at = ?, updated_at = ? WHERE id = ?', [Str::now(), Str::now(), $id]);

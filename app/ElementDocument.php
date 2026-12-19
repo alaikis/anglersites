@@ -141,6 +141,154 @@ final class ElementDocument
         return is_array($cols[0]['blocks'] ?? null) ? $cols[0]['blocks'] : [];
     }
 
+    /**
+     * 在统一文档（v2 或旧 entries._blocks 扁平数组）里按 ID 找节点。
+     * 支持 sec_xxx / col_xxx / blk_xxx / el_xxx（container、loop、template_ref 等组件节点 id）。
+     * 命中返回 [节点数组, 路径数组]；路径是「从 section 根到该节点的坐标」，
+     * 例如 [sec, col, block, containerBlock, ...]；未命中返回 null。
+     *
+     * 说明：
+     *  - section / column 节点本身也带 id，可直接按 sec_/col_ 命中；
+     *  - 组件 / container / loop / template_ref 节点都挂在 blocks / empty_blocks 列表下，
+     *    递归查找覆盖嵌套（container 内嵌、loop 空态）。
+     *
+     * @return array{node:array,path:array<int, mixed>}|null
+     */
+    public static function findNodeById(mixed $doc, string $id): ?array
+    {
+        $id = trim($id);
+        if ($id === '' || !preg_match(self::ID_RE, $id)) {
+            return null;
+        }
+        // 扁平数组（entries._blocks）→ 包成单 section/单 column 再找
+        if (array_is_list($doc)) {
+            $wrapped = ['sections' => [[
+                'id' => 'sec_flatroot',
+                'settings' => [],
+                'columns' => [['id' => 'col_flatroot', 'width' => 1, 'blocks' => $doc]],
+            ]]];
+            $doc = self::normalizeDoc($wrapped, false);
+        }
+        if (!is_array($doc) || !is_array($doc['sections'] ?? null)) {
+            return null;
+        }
+        foreach ($doc['sections'] as $i => $sec) {
+            if (!is_array($sec)) {
+                continue;
+            }
+            // section 本身
+            if ((string) ($sec['id'] ?? '') === $id) {
+                return ['node' => $sec, 'path' => ['sections', $i]];
+            }
+            // 逐 column：column 本身 + 其 blocks（递归 container/loop）
+            foreach ((array) ($sec['columns'] ?? []) as $j => $col) {
+                if (!is_array($col)) {
+                    continue;
+                }
+                if ((string) ($col['id'] ?? '') === $id) {
+                    return ['node' => $col, 'path' => ['sections', $i, 'columns', $j]];
+                }
+                $found = self::findNodeInBlockList(
+                    is_array($col['blocks'] ?? null) ? $col['blocks'] : [],
+                    $id,
+                    ['sections', $i, 'columns', $j, 'blocks']
+                );
+                if ($found !== null) {
+                    return $found;
+                }
+            }
+        }
+        return null;
+    }
+
+    private static function findNodeInBlockList(array $blocks, string $id, array $basePath): ?array
+    {
+        foreach ($blocks as $i => $node) {
+            if (!is_array($node)) {
+                continue;
+            }
+            if ((string) ($node['id'] ?? '') === $id) {
+                $path = $basePath;
+                $path[] = $i;
+                return ['node' => $node, 'path' => $path];
+            }
+            // container / loop：递归 blocks
+            if (is_array($node['blocks'] ?? null)) {
+                $path = $basePath;
+                $path[] = $i;
+                $path[] = 'blocks';
+                $found = self::findNodeInBlockList($node['blocks'], $id, $path);
+                if ($found !== null) {
+                    return $found;
+                }
+            }
+            // loop：递归 empty_blocks
+            if ((string) ($node['type'] ?? '') === 'loop' && is_array($node['empty_blocks'] ?? null)) {
+                $path = $basePath;
+                $path[] = $i;
+                $path[] = 'empty_blocks';
+                $found = self::findNodeInBlockList($node['empty_blocks'], $id, $path);
+                if ($found !== null) {
+                    return $found;
+                }
+            }
+        }
+        return null;
+    }
+
+    /**
+     * 按 ID 把节点替换为新 payload（原地修改，返回是否替换成功）。
+     * 路径语义与 findNodeById 一致；新节点须保持同类型（section/column/block）。
+     * @param array{node:array,path:array<int, mixed>} $found findNodeById 的返回值
+     */
+    public static function replaceNodeById(mixed &$doc, string $id, array $newNode): bool
+    {
+        $found = self::findNodeById($doc, $id);
+        if ($found === null) {
+            return false;
+        }
+        $path = $found['path'];
+        if (count($path) < 2) {
+            return false;
+        }
+        // section / column：直接替换
+        if (count($path) === 2) {
+            $doc['sections'][$path[1]] = $newNode;
+            return true;
+        }
+        if (count($path) === 4 && $path[2] === 'columns') {
+            $doc['sections'][$path[1]][$path[2]][$path[3]] = $newNode;
+            return true;
+        }
+        // blocks / 嵌套：沿路径下钻到父列表
+        $ref = &$doc;
+        $depth = count($path);
+        for ($k = 0; $k < $depth - 1; $k++) {
+            $key = $path[$k];
+            if (!is_array($ref) || !array_key_exists($key, $ref)) {
+                return false;
+            }
+            $ref = &$ref[$key];
+        }
+        // 末位是列表下标
+        $last = $path[$depth - 1];
+        if (is_array($ref) && array_key_exists($last, $ref)) {
+            $ref[$last] = $newNode;
+            return true;
+        }
+        return false;
+    }
+
+    /**
+     * 按 ID 取出节点 payload（快照用）。未命中返回 null。
+     * 返回的 node 即快照 doc 里的节点本体；调用方一般包一层 {node, node_id} 存 doc_json。
+     */
+    public static function nodePayloadById(mixed $doc, string $id): ?array
+    {
+        $found = self::findNodeById($doc, $id);
+        return $found !== null ? ['node' => $found['node'], 'node_id' => $id] : null;
+    }
+
     /* ---------------- 节点规范化 ---------------- */
 
     private static function normalizeSection(array $sec, int &$nodeCount, bool $entry): array

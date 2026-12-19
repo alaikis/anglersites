@@ -4168,7 +4168,7 @@ final class Admin
             $tid = trim((string) (Req::query('target_id') ?? ''));
             self::assertRevisionTargetInSite($sid, $type, $tid);
             $rows = [];
-            foreach (ElementRevisions::listFor($sid, $type, $tid) as $row) {
+            foreach (ElementRevisions::listFor($sid, $type, $tid, '') as $row) {
                 $rows[] = [
                     'id' => (string) $row['id'],
                     'target_type' => (string) $row['target_type'],
@@ -4210,7 +4210,7 @@ final class Admin
                 $updated = PageDesign::restoreRevision($sid, $tid, $rid);
                 $rev = (int) $updated['_rev'];
             } else {
-                $revision = ElementRevisions::find($sid, 'entry_blocks', $tid, $rid);
+                $revision = ElementRevisions::find($sid, 'entry_blocks', $tid, $rid, '');
                 if ($revision === null) {
                     throw new HttpError('修订不存在', 404, 'NOT_FOUND');
                 }

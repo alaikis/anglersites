@@ -336,11 +336,6 @@ final class Media
         if ($size <= 0) {
             throw new HttpError('文件大小无效', 422, 'INVALID_SIZE');
         }
-        $quota = (int) Db::val('SELECT quota_media_bytes FROM sites WHERE id = ?', [$siteId]);
-        $used = (int) Db::val("SELECT COALESCE(SUM(size),0) FROM media WHERE site_id = ? AND status != 'trashed'", [$siteId]);
-        if ($used + $size > $quota) {
-            throw new HttpError('媒体空间配额不足', 413, 'QUOTA_EXCEEDED', );
-        }
         if ($sha256) {
             // 多语言：同 sha 同语言已存在 → 复用（不同语言版本各自独立）
             $dupQ = $locale !== null && $locale !== ''
@@ -351,6 +346,11 @@ final class Media
             if ($dup) {
                 return ['media' => $dup, 'reused' => true, 'upload' => null];
             }
+        }
+        $quota = (int) Db::val('SELECT quota_media_bytes FROM sites WHERE id = ?', [$siteId]);
+        $used = (int) Db::val("SELECT COALESCE(SUM(size),0) FROM media WHERE site_id = ? AND status != 'trashed'", [$siteId]);
+        if ($used + $size > $quota) {
+            throw new HttpError('媒体空间配额不足', 413, 'QUOTA_EXCEEDED');
         }
         $id = Str::shortuuid();
         $ext = strtolower(pathinfo($filename, PATHINFO_EXTENSION)) ?: self::extFromMime($mime);
@@ -510,6 +510,38 @@ final class Media
         ], 'id = :id', ['id' => $m['id']]);
         Audit::log('media.upload', $siteId, 'media', $m['id'], ['size' => $size, 'mime' => $detected]);
         return Db::one('SELECT * FROM media WHERE id = ?', [$m['id']]);
+    }
+
+    /** MCP/CLI 受控保存：允许常见媒体类型与 APK/二进制文件，直接走本地临时文件落盘。 */
+    public static function storeContent(string $siteId, string $filename, string $content, ?string $mime = null): array
+    {
+        $content = (string) $content;
+        $size = strlen($content);
+        if ($size === 0) {
+            throw new HttpError('媒体内容不能为空', 422, 'UPLOAD_EMPTY');
+        }
+        if ($size > 100 * 1024 * 1024) {
+            throw new HttpError('媒体内容不能超过 100MB', 413, 'UPLOAD_TOO_LARGE');
+        }
+        $detected = $mime !== null && $mime !== '' ? $mime : (string) (mime_content_type($content) ?: 'application/octet-stream');
+        $allowed = ['image/png', 'image/jpeg', 'image/webp', 'image/gif', 'image/avif', 'application/pdf', 'video/mp4'];
+        if (!in_array($detected, $allowed, true)) {
+            throw new HttpError('不支持的文件类型：' . $detected, 415, 'MIME_NOT_ALLOWED');
+        }
+        $dir = (string) Env::get('TEMP_DIR', APP_ROOT . '/data/tmp');
+        if (!is_dir($dir)) {
+            mkdir($dir, 0775, true);
+        }
+        $tmp = tempnam($dir, 'mcp-media-');
+        if ($tmp === false) {
+            throw new HttpError('无法创建媒体临时文件', 500, 'TMP_FAIL');
+        }
+        file_put_contents($tmp, $content);
+        try {
+            return self::storeFromPath($siteId, $tmp, $filename, $detected);
+        } finally {
+            @unlink($tmp);
+        }
     }
 
     public static function listOf(string $siteId, int $page = 1, int $per = 24, ?string $locale = null): array
