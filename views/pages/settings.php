@@ -304,6 +304,7 @@ if ($curCurrency !== '' && !in_array($curCurrency, $currencyCodes, true)) {
               <button class="btn btn-sm" type="submit" onclick="return confirm('断开后将清空 Meta Pixel / CAPI 令牌，确定？')">断开接入</button>
             </form>
           <?php endif; ?>
+          <a class="btn" href="<?= Str::h($base) ?>/ads/meta">管理 Meta 一键接入 →</a>
         </div>
       </div>
     </div>

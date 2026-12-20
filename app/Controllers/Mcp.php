@@ -441,6 +441,12 @@ template_apply（启用）
 2. `ads_config_set` 快速写入 Meta/GA4/Google Ads；密钥字段留空保持原值。
 3. 开启跟踪需要 `enabled=true`；合规场景建议 `require_consent=true`。
 
+Meta（Facebook）一键接入：
+1. `meta_oauth_start` 返回 OAuth 授权 URL（authorize_url），用站点属主身份发起；未配置 META_APP_ID/SECRET 时 reason=meta_not_configured。
+2. `meta_oauth_status` 读取连接状态 + 令牌有效期（expired/soon/days_left）+ 多 Meta 账户列表。
+3. `meta_oauth_disconnect` 断开一键接入（清空 Pixel/CAPI 令牌）。
+4. 多账户管理走 `ads_accounts_list` / `ads_account_create`（platform=meta）/ `ads_account_delete`。
+
 广告/下载快配：
 1. `media_upload` 上传 APK/图片/视频，得到 `media.id`。
 2. `asset_create` 创建资产（`media_id` + `kind=apk|image|video|file`）。
@@ -1063,6 +1069,24 @@ MD;
                     'decision' => ['type' => 'string', 'description' => 'granted / denied / withdrawn；缺省只读当前状态', 'enum' => ['granted', 'denied', 'withdrawn']],
                     'limit' => ['type' => 'integer', 'description' => '审计流水条数（缺省 20）'],
                 ]),
+            ],
+            [
+                'name' => 'meta_oauth_start',
+                'description' => '发起 Meta（Facebook）一键接入 OAuth：返回授权 URL（authorize_url），用站点属主/首个成员身份构造 state。未配置 META_APP_ID/SECRET 时返回 reason=meta_not_configured',
+                'scope' => 'site:write',
+                'inputSchema' => $obj(),
+            ],
+            [
+                'name' => 'meta_oauth_status',
+                'description' => '读取 Meta 一键接入状态：连接状态 + 令牌有效期（expired/soon/days_left）+ 多 Meta 账户列表',
+                'scope' => 'site:read',
+                'inputSchema' => $obj(),
+            ],
+            [
+                'name' => 'meta_oauth_disconnect',
+                'description' => '断开 Meta 一键接入（清空 Pixel/CAPI 令牌与连接标记）',
+                'scope' => 'site:write',
+                'inputSchema' => $obj(),
             ],
             [
                 'name' => 'ad_attribution',
@@ -2090,6 +2114,40 @@ MD;
                 }
                 $out['log'] = Consent::log($sid, $limit);
                 return $out;
+
+            case 'meta_oauth_start':
+                if (!AdsMeta::ready()) {
+                    return ['authorize_url' => null, 'reason' => 'meta_not_configured'];
+                }
+                // 取站点属主（owner）作为 state 的 user_id；缺 owner 则回退首个成员
+                $owner = Db::one(
+                    'SELECT user_id FROM site_members WHERE site_id = ? AND role = ? ORDER BY created_at ASC LIMIT 1',
+                    [$sid, 'owner']
+                );
+                $uid = $owner !== null ? (string) $owner['user_id'] : '';
+                if ($uid === '') {
+                    $first = Db::one(
+                        'SELECT user_id FROM site_members WHERE site_id = ? ORDER BY created_at ASC LIMIT 1',
+                        [$sid]
+                    );
+                    $uid = $first !== null ? (string) $first['user_id'] : '';
+                }
+                if ($uid === '') {
+                    // 兜底：用 PAT 属主或站点 owner_id
+                    $uid = (string) ($site['owner_id'] ?? '');
+                }
+                if ($uid === '') {
+                    throw new HttpError('无法确定 Meta OAuth 发起人（站点无成员）', 422, 'VALIDATION');
+                }
+                $state = AdsMeta::makeState($sid, $uid);
+                return ['authorize_url' => AdsMeta::authorizeUrl($state, AdsMeta::redirectUri()), 'user_id' => $uid];
+
+            case 'meta_oauth_status':
+                return AdsMeta::status($sid);
+
+            case 'meta_oauth_disconnect':
+                AdsMeta::disconnect($sid);
+                return ['ok' => true];
 
             case 'ad_attribution':
                 $days = isset($in['days']) ? max(1, min(400, (int) $in['days'])) : 30;

@@ -388,6 +388,62 @@ final class AdsMeta
         ];
     }
 
+    /**
+     * 一键接入状态汇总：连接状态 + 令牌有效期 + 多账户列表。
+     * @return array{connected:bool,token_state:array{expires_at:string,days_left:?int,expired:bool,soon:bool},days_left:?int,accounts:array}
+     */
+    public static function status(string $siteId, ?int $now = null): array
+    {
+        $now ??= time();
+        $tokenState = self::tokenState($siteId, $now);
+        $accounts = [];
+        foreach (Ads::accounts($siteId, 'meta') as $a) {
+            $accounts[] = [
+                'id' => (string) ($a['id'] ?? ''),
+                'label' => (string) ($a['label'] ?? ''),
+                'pixel_id' => (string) (($a['config'] ?? [])['pixel_id'] ?? ''),
+                'enabled' => (bool) ($a['enabled'] ?? true),
+            ];
+        }
+        return [
+            'connected' => self::isConnected($siteId),
+            'token_state' => $tokenState,
+            'days_left' => $tokenState['days_left'],
+            'accounts' => $accounts,
+        ];
+    }
+
+    /**
+     * 扫描站点 Meta 账户令牌有效期（供 cron 告警用）。
+     * 返回该站点所有 meta 账户中已过期或 7 天内到期的账户 id 列表；
+     * 不自动刷新令牌（需人工重新走一键接入），只做只读检测。
+     *
+     * @return array{expiring:array<int,string>,expired:array<int,string>}
+     *         expiring: days_left ∈ [0, 7]；expired: 已过期
+     */
+    public static function scanTokenExpiry(string $siteId, ?int $now = null): array
+    {
+        $now ??= time();
+        $expiring = [];
+        $expired = [];
+        // 令牌过期时间存于站点 settings（ads_meta_token_expires_at），对全部 meta 账户统一适用
+        $ts = self::tokenState($siteId, $now);
+        if ($ts['expired']) {
+            // 已过期：把所有 meta 账户列入 expired
+            foreach (Ads::accounts($siteId, 'meta') as $a) {
+                $expired[] = (string) ($a['id'] ?? 'legacy');
+            }
+            return ['expiring' => $expiring, 'expired' => $expired];
+        }
+        $daysLeft = $ts['days_left'];
+        if ($daysLeft !== null && $daysLeft <= 7) {
+            foreach (Ads::accounts($siteId, 'meta') as $a) {
+                $expiring[] = (string) ($a['id'] ?? 'legacy');
+            }
+        }
+        return ['expiring' => $expiring, 'expired' => $expired];
+    }
+
     /* ---------------- base64url ---------------- */
 
     private static function b64url(string $bin): string

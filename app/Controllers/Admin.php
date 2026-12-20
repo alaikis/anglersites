@@ -1674,6 +1674,48 @@ final class Admin
         self::go((string) $c['site']['slug'], '/settings#ads', '已断开 Meta 广告接入');
     }
 
+    /**
+     * Meta 一键接入状态/管理页（跳转页）。
+     * 展示连接状态 + 令牌有效期 + 多 Meta 账户列表（启用/停用），
+     * 并挂起/发起/断开一键接入。
+     */
+    public static function metaStatus(array $args): void
+    {
+        $c = self::ctx((string) $args['site'], 'settings');
+        $sid = (string) $c['site']['id'];
+        $status = AdsMeta::status($sid);
+        Res::html(Views::admin('ads_meta', [
+            'site' => $c['site'],
+            'status' => $status,
+        ], $c, 'Meta 一键接入'));
+    }
+
+    /**
+     * 启用/停用单个 Meta 账户（多账户管理）。
+     * 通过 POST /admin/s/{site}/ads/meta/accounts/{id}/toggle 触发，CSRF 保护。
+     */
+    public static function metaAccountToggle(array $args): void
+    {
+        Auth::assertCsrf();
+        $c = self::ctx((string) $args['site'], 'settings');
+        $sid = (string) $c['site']['id'];
+        $acctId = (string) $args['id'];
+        $acct = Ads::account($sid, $acctId, true);
+        if ($acct === null) {
+            self::go((string) $c['site']['slug'], '/ads/meta', '', '账户不存在');
+            return;
+        }
+        $nowEnabled = (bool) ($acct['enabled'] ?? true);
+        if ($nowEnabled) {
+            Ads::disableAccount($sid, $acctId);
+            self::go((string) $c['site']['slug'], '/ads/meta', '已停用账户 ' . (string) ($acct['label'] ?? $acctId));
+        } else {
+            // 重新启用：通过 upsertAccount 把 enabled 置 1（保留原配置）
+            Ads::upsertAccount($sid, 'meta', ['enabled' => 1], $acctId);
+            self::go((string) $c['site']['slug'], '/ads/meta', '已启用账户 ' . (string) ($acct['label'] ?? $acctId));
+        }
+    }
+
     public static function tokenCreate(array $args): void
     {
         Auth::assertCsrf();
