@@ -592,6 +592,63 @@ final class Admin
         Res::html(Views::admin('setup', ['state' => self::setupState($c['site'])], $c, '开通向导'));
     }
 
+    /**
+     * 仪表盘「快速接入 Meta 广告」警示面板状态：
+     * 按连接/令牌/凭据三态决定显示哪种警示与 CTA，已关闭且非强制的不再弹。
+     * @return array{show:bool,kind:nonready|expired|soon|notready|connected,reason:string,cta:string,accounts:int}
+     */
+    public static function metaWarnState(array $site): array
+    {
+        $sid = (string) $site['id'];
+        $base = '/admin/s/' . rawurlencode((string) $site['slug']);
+        if (!class_exists('AdsMeta') || !AdsMeta::ready()) {
+            // 未配 .env 凭据：强制显示（部署问题，不记忆关闭）
+            return [
+                'show' => true,
+                'kind' => 'notready',
+                'reason' => '需在 .env 配置 META_APP_ID / META_APP_SECRET 才能一键接入 Meta 广告。',
+                'cta' => $base . '/ads/meta',
+                'accounts' => 0,
+            ];
+        }
+        $st = AdsMeta::status($sid);
+        $ts = (array) ($st['token_state'] ?? []);
+        $accounts = count((array) ($st['accounts'] ?? []));
+        $dismissed = (string) (Settings::all($sid)['meta_dash_dismissed'] ?? '') === '1';
+        $kind = 'connected';
+        $reason = 'Meta 已连接 ' . $accounts . ' 个账户。';
+        $cta = $base . '/ads/meta';
+        if (empty($st['connected'])) {
+            $kind = 'notconnected';
+            $reason = '尚未一键接入 Meta 广告，接入后转化自动双通道上报。';
+            $cta = $base . '/ads/meta/oauth/start';
+        } elseif (!empty($ts['expired'])) {
+            $kind = 'expired';
+            $reason = 'Meta 令牌已过期，CAPI 服务端转发已失效，需重新接入。';
+            $cta = $base . '/ads/meta/oauth/start';
+            $dismissed = false; // 过期强制显示，忽略关闭记忆
+        } elseif (!empty($ts['soon'])) {
+            $kind = 'soon';
+            $reason = 'Meta 令牌 ' . (int) ($ts['days_left'] ?? 0) . ' 天内到期，建议尽快重新接入。';
+            $cta = $base . '/ads/meta/oauth/start';
+        }
+        // 正常连接且非过期：尊重关闭记忆
+        if ($dismissed && $kind === 'connected') {
+            return ['show' => false, 'kind' => 'connected', 'reason' => '', 'cta' => $cta, 'accounts' => $accounts];
+        }
+        return ['show' => true, 'kind' => $kind, 'reason' => $reason, 'cta' => $cta, 'accounts' => $accounts];
+    }
+
+    /** 关闭仪表盘 Meta 警示面板（站点级记忆，仅正常态可关；过期/未配置强制显示不可关） */
+    public static function dismissMetaDash(array $args): void
+    {
+        $c = self::ctx((string) $args['site'], 'dashboard');
+        Auth::assertCsrf();
+        $sid = (string) $c['site']['id'];
+        Settings::set($sid, 'meta_dash_dismissed', '1');
+        Res::json(['ok' => true]);
+    }
+
     public static function dashboard(array $args): void
     {
         $c = self::ctx((string) $args['site'], 'dashboard');
@@ -622,6 +679,7 @@ final class Admin
             'usage' => Media::usageOf($sid),
             'domains' => Domains::listOf($sid),
             'topPaths' => Analytics::topPaths($sid, 7, 5),
+            'metaWarn' => self::metaWarnState($site),
         ], $c, '仪表盘'));
     }
 

@@ -19,6 +19,22 @@ $host = Sites::primaryHost($site['id']);
 <link rel="icon" href="/assets/brand/favicon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="/assets/brand/apple-touch-icon-180.png">
 <link rel="stylesheet" href="<?= Str::asset('/assets/app.css') ?>">
+<style>
+/* 仪表盘 Meta 快速接入警示面板 */
+.meta-warn{display:flex;gap:10px;align-items:flex-start;padding:12px 14px;border-radius:8px;border:1px solid var(--c-border,#e5e7eb);font-size:13px}
+.meta-warn .meta-warn-title{font-weight:600;margin-bottom:2px}
+.meta-warn-reason{color:var(--c-muted,#6b7280);margin-bottom:8px}
+.meta-warn-actions{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.meta-warn-err{background:#fdeaea;border-color:#f6c9c9}
+.meta-warn-warn{background:#fdf4e7;border-color:#f3dcb6}
+.meta-warn-ok{background:#e9f7ef;border-color:#c6e9d3}
+.meta-warn-dismiss{background:none;border:none;color:var(--c-muted,#6b7280);font-size:12px;cursor:pointer;text-decoration:underline}
+.meta-warn-dismiss:hover{color:var(--c-text,#222)}
+.meta-warn-help{font-size:12.5px;color:var(--c-muted,#6b7280)}
+.meta-warn-help ol{margin:8px 0 0 16px;padding:0}
+.meta-warn-help summary{cursor:pointer;font-weight:600;color:var(--c-text,#222)}
+.meta-warn-help code{background:rgba(0,0,0,.05);padding:1px 4px;border-radius:3px}
+</style>
 </head>
 <?php if (!empty($immersive)): ?>
 <body class="el-immersive">

@@ -1,6 +1,8 @@
 <?php
 /** @var array $site */ /** @var array $stats */ /** @var array $recent */
 /** @var array $usage */ /** @var array $domains */ /** @var array $topPaths */ /** @var array $setup */
+$metaWarn = (array) ($metaWarn ?? []);
+$base = '/admin/s/' . $site['slug'];
 ?>
 <div class="page-head">
   <div>
@@ -8,10 +10,52 @@
     <div class="sub">站点标识 <span class="mono"><?= Str::h($site['slug']) ?></span> · 状态 <?= Str::h($site['status']) ?></div>
   </div>
   <div class="row">
-    <a class="btn" href="/admin/s/<?= Str::h($site['slug']) ?>/entries">写一篇</a>
-    <a class="btn btn-primary" href="/admin/s/<?= Str::h($site['slug']) ?>/media">上传媒体</a>
+    <a class="btn" href="<?= Str::h($base) ?>/entries">写一篇</a>
+    <a class="btn btn-primary" href="<?= Str::h($base) ?>/media">上传媒体</a>
   </div>
 </div>
+
+<?php if (!empty($metaWarn['show'])): ?>
+  <?php $kind = (string) ($metaWarn['kind'] ?? 'notconnected'); ?>
+  <?php $isErr = in_array($kind, ['expired', 'notready'], true); ?>
+  <?php $isWarn = in_array($kind, ['soon', 'notconnected'], true); ?>
+  <div class="meta-warn <?= $isErr ? 'meta-warn-err' : ($isWarn ? 'meta-warn-warn' : 'meta-warn-ok') ?>" id="meta-warn" style="margin-bottom:var(--s4)">
+    <div class="meta-warn-body">
+      <div class="meta-warn-title">
+        <?php if ($kind === 'notready'): ?>⚠️ Meta 广告尚未启用（缺少服务器凭据）
+        <?php elseif ($kind === 'expired'): ?>⚠️ Meta 令牌已过期
+        <?php elseif ($kind === 'soon'): ?>⚠️ Meta 令牌即将到期
+        <?php elseif ($kind === 'connected'): ?>✅ Meta 广告已连接
+        <?php else: ?>🚀 快速接入 Meta 广告<?php endif; ?>
+      </div>
+      <div class="meta-warn-reason"><?= Str::h((string) ($metaWarn['reason'] ?? '')) ?></div>
+      <div class="meta-warn-actions">
+        <a class="btn btn-sm <?= $isErr || $isWarn ? 'btn-primary' : '' ?>" href="<?= Str::h((string) ($metaWarn['cta'] ?? ($base . '/ads/meta'))) ?>">
+          <?= in_array($kind, ['expired', 'soon'], true) ? '重新接入 Meta' : ($kind === 'connected' ? '管理 Meta 接入' : '去接入 Meta 广告') ?> →
+        </a>
+        <?php if ($kind === 'notready'): ?>
+          <details class="meta-warn-help">
+            <summary>小白怎么拿到 App ID / Secret？</summary>
+            <ol>
+              <li>打开 <a href="https://developers.facebook.com" target="_blank" rel="noopener">developers.facebook.com</a> → 创建应用（Other/Business）。</li>
+              <li>「App 设置 → 基本信息」复制 <b>App ID</b> 和 <b>App Secret</b>。</li>
+              <li>启用产品「Facebook Login」→ 设置 → 有效 OAuth 重定向 URI 填：<code><?= Str::h(AdsMeta::redirectUri()) ?></code>。</li>
+              <li>把自己加为「应用测试员」，让高级权限 ads_management 在你自己的广告账户生效。</li>
+              <li>把 App ID / Secret 交给部署方写进服务器 <code>.env</code>（META_APP_ID / META_APP_SECRET），刷新即可。</li>
+            </ol>
+          </details>
+        <?php else: ?>
+          <?php if ($kind === 'connected' && !empty($metaWarn['accounts'])): ?>
+            <a class="muted" href="<?= Str::h($base) ?>/ads/meta" style="font-size:12.5px">查看 <?= (int) $metaWarn['accounts'] ?> 个 Meta 账户 / 停用</a>
+          <?php endif; ?>
+        <?php endif; ?>
+        <?php if (!$isErr && $kind !== 'notready'): ?>
+          <button type="button" class="meta-warn-dismiss" onclick="dismissMetaWarn(this)">不再提示</button>
+        <?php endif; ?>
+      </div>
+    </div>
+  </div>
+<?php endif; ?>
 
 <?php if (!empty($setup) && (int) $setup['done'] < (int) $setup['total']): ?>
   <?php $nextStep = null; foreach ($setup['steps'] as $st) { if (!$st['done']) { $nextStep = $st; break; } } ?>
@@ -111,4 +155,24 @@
     </tbody>
   </table>
 </div>
+<?php endif; ?>
+
+<?php if (!empty($metaWarn['show']) && !in_array((string) ($metaWarn['kind'] ?? ''), ['expired', 'notready'], true)): ?>
+<script>
+function dismissMetaWarn(btn) {
+  var body = 'meta_dash_dismiss=1' + (window.__META_DISMISS_CSRF ? '&_csrf=' + encodeURIComponent(window.__META_DISMISS_CSRF) : '');
+  fetch('<?= Str::h($base) ?>/ads/meta/dismiss', {
+    method: 'POST',
+    headers: {'Content-Type': 'application/x-www-form-urlencoded'},
+    body: body,
+    credentials: 'same-origin'
+  }).then(function (r) {
+    if (r.ok) {
+      var box = document.getElementById('meta-warn');
+      if (box) box.remove();
+    }
+  }).catch(function () {});
+}
+window.__META_DISMISS_CSRF = <?= json_encode(Auth::csrf()) ?>;
+</script>
 <?php endif; ?>
