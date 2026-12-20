@@ -260,7 +260,6 @@ if ($curCurrency !== '' && !in_array($curCurrency, $currencyCodes, true)) {
 <!-- 广告 -->
 <section class="settings-panel" data-panel="ads" hidden>
   <div class="card" id="ads" style="margin-bottom:var(--s4)">
-    <div class="card-head"><h2>广告投放</h2><span class="muted" style="font-size:12.5px">Google Ads + Meta(Facebook) 跟踪与转化回传</span></div>
     <?php
     $adsMetaReady = AdsMeta::ready();
     $adsMetaConnected = AdsMeta::isConnected((string) $site['id']);
@@ -268,39 +267,54 @@ if ($curCurrency !== '' && !in_array($curCurrency, $currencyCodes, true)) {
     $adsMetaPixelName = trim((string) ($settings['ads_meta_pixel_name'] ?? ''));
     $adsMetaCallback = AdsMeta::redirectUri();
     $adsMetaTok = AdsMeta::tokenState((string) $site['id']);
+    $adsTrackingOn = !empty($settings['ads_tracking_enabled']);
+    $adsConsentOn = !empty($settings['ads_require_consent']);
+    $metaStatusText = $adsMetaConnected ? ($adsMetaTok['expired'] ? '令牌已过期' : ($adsMetaTok['soon'] ? '令牌临期' : '已连接')) : ($adsMetaReady ? '已配置，未连接' : '未配置 Meta 应用');
     ?>
+    <div class="card-head"><h2>广告投放</h2><span class="muted" style="font-size:12.5px">先看清状态，再点下一步；复杂配置默认折叠</span></div>
+
     <div class="card-pad" style="border-bottom:1px solid var(--c-border)">
-      <div class="row" style="justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap">
-        <div style="min-width:0">
-          <strong>一键接入 Meta（Facebook）广告</strong>
-          <div class="hint muted" style="font-size:12px;margin-top:4px">
-            <?php if ($adsMetaConnected): ?>
-              已连接<?= $adsMetaPixelName !== '' ? '：' . Str::h($adsMetaPixelName) : '' ?>（Pixel <code><?= Str::h($adsMetaPixel) ?></code>）· CAPI 服务端转发已开启
-            <?php else: ?>
-              Facebook 授权后自动发现 Pixel，写入 Pixel ID + CAPI 令牌，并开启广告跟踪与 CAPI 服务端转发
-            <?php endif; ?>
-          </div>
-          <?php if ($adsMetaConnected && ($adsMetaTok['expired'] || $adsMetaTok['soon'])): ?>
-            <div class="hint" style="font-size:12px;margin-top:4px;color:var(--c-warn)">
-              ⚠ CAPI 令牌<?= $adsMetaTok['expired'] ? '已过期' : '将在 ' . (int) $adsMetaTok['days_left'] . ' 天后过期' ?>（<?= Str::h(substr($adsMetaTok['expires_at'], 0, 10)) ?>），请重新一键接入，或在下方改填系统用户长期令牌
-            </div>
-          <?php endif; ?>
-          <div class="hint muted" style="font-size:12px;margin-top:4px">
-            OAuth 回调地址（需在 Meta 应用「Facebook 登录」里登记）：<code><?= Str::h($adsMetaCallback) ?></code>
-          </div>
-          <div class="hint muted" style="font-size:12px;margin-top:4px">
-            一键接入写入的是用户长期令牌（约 60 天）；生产深度整合建议改用 Business Manager 系统用户长期令牌（直接填到下方 CAPI 令牌字段即可，不过期）。
-          </div>
+      <div class="grid-3" style="gap:12px">
+        <div style="border:1px solid var(--c-border);border-radius:8px;padding:12px">
+          <div class="muted" style="font-size:12px">Meta 状态</div>
+          <div style="font-weight:700;margin-top:4px"><?= Str::h($metaStatusText) ?></div>
+          <div class="hint" style="margin-top:4px"><?= $adsMetaConnected ? 'Pixel：' . Str::h($adsMetaPixel !== '' ? $adsMetaPixel : '已发现') : ($adsMetaReady ? '配置已就绪，可一键接入' : '需要填写 Meta 应用配置') ?></div>
         </div>
-        <div class="row" style="gap:8px;flex-wrap:wrap">
-          <a class="btn btn-primary" href="<?= Str::h($base) ?>/ads/meta">管理 Meta 一键接入 →</a>
-          <?php if (!$adsMetaReady): ?>
-            <a class="btn" href="<?= Str::h($base) ?>/ads/meta/wizard">填写 Meta 应用配置 →</a>
-          <?php endif; ?>
+        <div style="border:1px solid var(--c-border);border-radius:8px;padding:12px">
+          <div class="muted" style="font-size:12px">广告跟踪</div>
+          <div style="font-weight:700;margin-top:4px"><?= $adsTrackingOn ? '已开启' : '已关闭' ?></div>
+          <div class="hint" style="margin-top:4px">关闭后前台不会加载任何广告像素/脚本</div>
+        </div>
+        <div style="border:1px solid var(--c-border);border-radius:8px;padding:12px">
+          <div class="muted" style="font-size:12px">访客同意</div>
+          <div style="font-weight:700;margin-top:4px"><?= $adsConsentOn ? '需要同意' : '不需同意' ?></div>
+          <div class="hint" style="margin-top:4px">合规建议默认开启，再按需调整</div>
         </div>
       </div>
     </div>
-    <form method="post" action="<?= Str::h($base) ?>/settings" class="card-pad">
+
+    <div class="card-pad" style="border-bottom:1px solid var(--c-border)">
+      <div style="font-weight:700;margin-bottom:8px">下一步操作</div>
+      <div class="row" style="gap:8px;flex-wrap:wrap">
+        <?php if (!$adsMetaReady): ?>
+          <a class="btn btn-primary" href="<?= Str::h($base) ?>/ads/meta/wizard">配置 Meta 应用 →</a>
+        <?php elseif (!$adsMetaConnected): ?>
+          <a class="btn btn-primary" href="<?= Str::h($base) ?>/ads/meta/oauth/start">一键接入 Meta 广告 →</a>
+        <?php else: ?>
+          <a class="btn btn-primary" href="<?= Str::h($base) ?>/ads/meta">管理 Meta 广告 →</a>
+          <?php if ($adsMetaTok['expired'] || $adsMetaTok['soon']): ?>
+            <a class="btn" href="<?= Str::h($base) ?>/ads/meta/oauth/start">重新接入 Meta →</a>
+          <?php endif; ?>
+        <?php endif; ?>
+        <a class="btn" href="<?= Str::h($base) ?>/ads/meta">管理多账户 / 多 Pixel →</a>
+        <button type="button" class="btn" onclick="document.getElementById('ads-advanced').open = true;document.getElementById('ads-advanced').scrollIntoView({behavior:'smooth',block:'start'})">高级设置</button>
+      </div>
+    </div>
+
+    <details id="ads-advanced" style="padding:14px" ontoggle="">
+      <summary style="cursor:pointer;font-weight:700">高级设置（默认折叠）</summary>
+      <div class="hint muted" style="font-size:12.5px;margin:8px 0 12px">这里放的是低频参数：Meta / GA4 / Google Ads 的站点级字段、平台级 Meta 应用配置、热点采集。除非你明确知道要改，否则通常保持默认。</div>
+      <form method="post" action="<?= Str::h($base) ?>/settings" class="card-pad" style="background:transparent">
       <input type="hidden" name="_csrf" value="<?= Str::h(Auth::csrf()) ?>">
       <input type="hidden" name="ads_form" value="1">
       <div class="field">
@@ -366,61 +380,63 @@ if ($curCurrency !== '' && !in_array($curCurrency, $currencyCodes, true)) {
       </div>
       <div class="hint muted" style="margin-bottom:var(--s3)">转化金额的默认货币取「本地化」里的站点货币。</div>
       <button class="btn btn-primary" type="submit">保存广告设置</button>
-    </form>
-
-    <?php
-    // 平台级 Meta 应用配置（settings site_id='0'）：.env 未配时的兜底凭据
-    $plat = (array) ($platform ?? []);
-    $platEnv = (array) ($platformEnv ?? []);
-    $canEditPlatform = (bool) ($canEditPlatform ?? false);
-    $platSecretSet = !empty($plat['meta_app_secret_set']);
-    $platSecretMasked = (string) ($plat['meta_app_secret_masked'] ?? '');
-    $platRedirect = (string) ($plat['meta_redirect_uri'] ?? '');
-    $platAppId = (string) ($plat['meta_app_id'] ?? '');
-    ?>
-    <div class="card" id="meta-platform" style="margin-bottom:var(--s4);margin-top:var(--s4)">
-      <div class="card-head">
-        <h2>平台级 Meta 应用配置</h2>
-        <span class="muted" style="font-size:12.5px">平台级配置 · 所有站点共用 · 作为 .env 未配置时的兜底凭据</span>
-      </div>
-      <form method="post" action="<?= Str::h($base) ?>/settings/meta/platform" class="card-pad">
-        <input type="hidden" name="_csrf" value="<?= Str::h(Auth::csrf()) ?>">
-        <div class="hint muted" style="font-size:12.5px;margin-bottom:var(--s3);line-height:1.7">
-          优先级：<b>.env 已配置则 .env 赢</b>；否则用这里填的平台级值；再否则为空（一键接入不可用）。
-          当前实例 .env：Meta App ID <?= !empty($platEnv['app_id']) ? '已配置' : '未配置' ?> ·
-          App Secret <?= !empty($platEnv['app_secret']) ? '已配置' : '未配置' ?> ·
-          Redirect URI <?= !empty($platEnv['redirect_uri']) ? '已配置' : '未配置' ?>。
-        </div>
-        <?php if (!$canEditPlatform): ?>
-          <div class="hint" style="font-size:12.5px;margin-bottom:var(--s3);color:var(--c-warn)">
-            你当前是<?= Str::h((string) ($platformRole ?? '')) ?>角色，平台级配置仅站点所有者/管理员可修改。下方为只读展示。
-          </div>
-        <?php endif; ?>
-        <div class="grid-2">
-          <div class="field">
-            <label for="plat-app-id">Meta App ID</label>
-            <input type="text" id="plat-app-id" name="meta_app_id" value="<?= Str::h($platAppId) ?>"
-                   placeholder="1234567890" autocomplete="off" <?= $canEditPlatform ? '' : 'disabled' ?>>
-            <div class="hint">Meta 开发者应用的 App ID（数字串）。</div>
-          </div>
-          <div class="field">
-            <label for="plat-app-secret">Meta App Secret</label>
-            <input type="password" id="plat-app-secret" name="meta_app_secret" value=""
-                   placeholder="<?= $platSecretSet ? '已保存（' . Str::h($platSecretMasked) . '，留空保持不变）' : '未设置' ?>"
-                   autocomplete="new-password" <?= $canEditPlatform ? '' : 'disabled' ?>>
-            <div class="hint"><?= $platSecretSet ? '已打码显示；留空保存则保持原值，填入新值则覆盖。' : '填入 App Secret 后保存。' ?></div>
-          </div>
-        </div>
-        <div class="field">
-          <label for="plat-redirect">Meta OAuth 回调地址（可选）</label>
-          <input type="text" id="plat-redirect" name="meta_redirect_uri" value="<?= Str::h($platRedirect) ?>"
-                 placeholder="<?= Str::h(AdsMeta::redirectUri()) ?>" autocomplete="off" <?= $canEditPlatform ? '' : 'disabled' ?>>
-          <div class="hint">多域名/反代场景写死回调地址；留空则按访问域名自动算（当前默认 <?= Str::h(AdsMeta::redirectUri()) ?>）。</div>
-        </div>
-        <?php if ($canEditPlatform): ?>
-          <button class="btn btn-primary" type="submit">保存平台级 Meta 配置</button>
-        <?php endif; ?>
       </form>
+
+      <?php
+      // 平台级 Meta 应用配置（settings site_id='0'）：.env 未配时的兜底凭据
+      $plat = (array) ($platform ?? []);
+      $platEnv = (array) ($platformEnv ?? []);
+      $canEditPlatform = (bool) ($canEditPlatform ?? false);
+      $platSecretSet = !empty($plat['meta_app_secret_set']);
+      $platSecretMasked = (string) ($plat['meta_app_secret_masked'] ?? '');
+      $platRedirect = (string) ($plat['meta_redirect_uri'] ?? '');
+      $platAppId = (string) ($plat['meta_app_id'] ?? '');
+      ?>
+      <div class="card" id="meta-platform" style="margin:16px 0 0">
+        <div class="card-head">
+          <h2>平台级 Meta 应用配置</h2>
+          <span class="muted" style="font-size:12.5px">平台级配置 · 所有站点共用 · 作为 .env 未配置时的兜底凭据</span>
+        </div>
+        <form method="post" action="<?= Str::h($base) ?>/settings/meta/platform" class="card-pad">
+          <input type="hidden" name="_csrf" value="<?= Str::h(Auth::csrf()) ?>">
+          <div class="hint muted" style="font-size:12.5px;margin-bottom:var(--s3);line-height:1.7">
+            优先级：<b>.env 已配置则 .env 赢</b>；否则用这里填的平台级值；再否则为空（一键接入不可用）。
+            当前实例 .env：Meta App ID <?= !empty($platEnv['app_id']) ? '已配置' : '未配置' ?> ·
+            App Secret <?= !empty($platEnv['app_secret']) ? '已配置' : '未配置' ?> ·
+            Redirect URI <?= !empty($platEnv['redirect_uri']) ? '已配置' : '未配置' ?>。
+          </div>
+          <?php if (!$canEditPlatform): ?>
+            <div class="hint" style="font-size:12.5px;margin-bottom:var(--s3);color:var(--c-warn)">
+              你当前是<?= Str::h((string) ($platformRole ?? '')) ?>角色，平台级配置仅站点所有者/管理员可修改。下方为只读展示。
+            </div>
+          <?php endif; ?>
+          <div class="grid-2">
+            <div class="field">
+              <label for="plat-app-id">Meta App ID</label>
+              <input type="text" id="plat-app-id" name="meta_app_id" value="<?= Str::h($platAppId) ?>"
+                     placeholder="1234567890" autocomplete="off" <?= $canEditPlatform ? '' : 'disabled' ?>>
+              <div class="hint">Meta 开发者应用的 App ID（数字串）。</div>
+            </div>
+            <div class="field">
+              <label for="plat-app-secret">Meta App Secret</label>
+              <input type="password" id="plat-app-secret" name="meta_app_secret" value=""
+                     placeholder="<?= $platSecretSet ? '已保存（' . Str::h($platSecretMasked) . '，留空保持不变）' : '未设置' ?>"
+                     autocomplete="new-password" <?= $canEditPlatform ? '' : 'disabled' ?>>
+              <div class="hint"><?= $platSecretSet ? '已打码显示；留空保存则保持原值，填入新值则覆盖。' : '填入 App Secret 后保存。' ?></div>
+            </div>
+          </div>
+          <div class="field">
+            <label for="plat-redirect">Meta OAuth 回调地址（可选）</label>
+            <input type="text" id="plat-redirect" name="meta_redirect_uri" value="<?= Str::h($platRedirect) ?>"
+                   placeholder="<?= Str::h(AdsMeta::redirectUri()) ?>" autocomplete="off" <?= $canEditPlatform ? '' : 'disabled' ?>>
+            <div class="hint">多域名/反代场景写死回调地址；留空则按访问域名自动算（当前默认 <?= Str::h(AdsMeta::redirectUri()) ?>）。</div>
+          </div>
+          <?php if ($canEditPlatform): ?>
+            <button class="btn btn-primary" type="submit">保存平台级 Meta 配置</button>
+          <?php endif; ?>
+        </form>
+      </div>
+      </details>
     </div>
   </div>
 </section>
