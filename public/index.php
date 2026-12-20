@@ -95,6 +95,20 @@ set_exception_handler(static function (Throwable $e): void {
         Res::err($e->errorCode, $e->getMessage(), $e->status);
     }
     Log::error($e->getMessage(), ['file' => $e->getFile() . ':' . $e->getLine()]);
+    $rid = \App\Str::shortuuid();
+    \App\Log::warn('unhandled-500', ['request_id' => $rid, 'msg' => $e->getMessage(), 'at' => $e->getFile() . ':' . $e->getLine()]);
+    if (str_starts_with(Req::path(), '/admin/') || str_contains(Req::header('accept'), 'text/html')) {
+        http_response_code(500);
+        header('X-Request-Id: ' . $rid);
+        echo '<!doctype html><meta charset="utf-8"><title>500</title>'
+           . '<body style="font:14px/1.7 system-ui;background:#f6f7f9;color:#111;padding:24px">'
+           . '<h1 style="font-size:20px">服务内部错误（500）</h1>'
+           . '<p>请求 ID：<code>' . $rid . '</code></p>'
+           . '<p>' . htmlspecialchars($e->getMessage(), ENT_QUOTES) . '</p>'
+           . '<p>请查看服务端日志：<code>data/logs/app-*.jsonl</code> 或 <code>data/logs/update.log</code>。</p>'
+           . '<p><a href="javascript:history.back()">返回上一页</a></p></body>';
+        return;
+    }
     Res::err('INTERNAL', '服务内部错误，请稍后重试（request_id 可查日志）', 500);
 });
 
