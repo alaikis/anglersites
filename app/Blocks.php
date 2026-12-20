@@ -839,7 +839,7 @@ final class Blocks
      * 若按 y+h=0 计算容器 min-height 会近乎塌缩，内容溢出容器底部与后续内容重叠。
      * 故取一个典型内容块的下限（约 120px，覆盖标题/短段落）作为 headroom。
      */
-    public const FREE_BLOCK_MIN_H = 120;
+    public const FREE_BLOCK_MIN_H = 240;
 
     /**
      * 自由布局坐标→CSS 片段：x/w 走 1200 基线百分比，y/h 走 px。

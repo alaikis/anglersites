@@ -365,6 +365,12 @@ if ($curCurrency !== '' && !in_array($curCurrency, $currencyCodes, true)) {
           <input type="text" id="ads-aw-label" name="ads_google_ads_label" value="<?= Str::h((string) ($settings['ads_google_ads_label'] ?? '')) ?>" placeholder="abcDEF...">
         </div>
       </div>
+      <div class="field">
+        <label style="display:flex;align-items:center;gap:8px">
+          <input type="checkbox" name="heat_tracking_enabled" value="1" <?= !empty($settings['heat_tracking_enabled']) ? 'checked' : '' ?> style="width:auto">
+          启用页面热点采集（前台点击/滚动/停留，无 PII；关闭后前台不加载 heat.js）
+        </label>
+      </div>
       <div class="hint muted" style="margin-bottom:var(--s3)">转化金额的默认货币取「本地化」里的站点货币。</div>
       <button class="btn btn-primary" type="submit">保存广告设置</button>
     </form>

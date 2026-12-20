@@ -248,5 +248,25 @@ $__initial = mb_strlen($__siteName) > 0 ? mb_strtoupper(mb_substr($__siteName, 0
 </footer>
 <?php endif; ?>
 <?php require __DIR__ . '/_consent.php'; ?>
+<?php
+// ???????????heat_tracking_enabled=1??? PII????????/?? id/??/?????
+$__heatOn = trim((string) (($__cp ?? Settings::all((string) $site['id']))['heat_tracking_enabled'] ?? '1')) !== '0';
+if ($__heatOn):
+?>
+<script>
+(function () {
+  var cfg = {
+    path: <?= json_encode((string) ($path ?? '/'), JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>,
+    entrySlug: <?= json_encode((string) ($entry['slug'] ?? ''), JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>,
+    designId: '<?= Str::h((string) ($entry['id'] ?? '')) ?><?= (string) ($view ?? '') !== '' ? '-' . Str::h((string) $view) : '' ?>',
+    device: ''
+  };
+  window.__HEAT = cfg;
+  var s = document.createElement('script');
+  s.async = true; s.src = '<?= Str::h(Str::asset('/assets/heat.js')) ?>';
+  document.head.appendChild(s);
+})();
+</script>
+<?php endif; ?>
 </body>
 </html>

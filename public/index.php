@@ -18,6 +18,7 @@ require $root . '/app/Auth.php';
 require $root . '/app/Repo.php';
 require $root . '/app/Ads.php';
 require $root . '/app/AdsMeta.php';
+require $root . '/app/Consent.php';
 require $root . '/app/Notifications.php';
 require $root . '/app/Contact.php';
 require $root . '/app/Compliance.php';
@@ -552,6 +553,10 @@ if (!$isReserved) {
         // 前台埋点
         if ($path === '/_e') {
             PublicSite::collect($site);
+        }
+        // 交互信标（点击/滚动/停留）：写 interaction_events + page_heat 聚合，无 PII，30 天保留
+        if ($path === '/_c' && Req::method() === 'POST') {
+            PublicSite::collectInteraction($site);
         }
         // 广告转化第一方收集：/ads/collect（门控：站点 ads_tracking_enabled 开启才收）
         if ($path === '/ads/collect' && Req::method() === 'POST') {

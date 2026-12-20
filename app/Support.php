@@ -126,6 +126,12 @@ final class Db
     /** 表列缓存：insert/update 用它决定是否自动补时间戳 */
     private static array $columns = [];
 
+    /** 迁移/建表后调用：清列缓存（否则同进程内旧缓存会让 insert 漏掉新列） */
+    public static function resetColumns(): void
+    {
+        self::$columns = [];
+    }
+
     public static function columns(string $table): array
     {
         if (!isset(self::$columns[$table])) {
@@ -699,10 +705,300 @@ final class Analytics
         return Db::all(
             'SELECT ts, path, status, country, region, device, browser, os,
                     referrer_host, utm_source, is_bot, session_hash,
+                    utm_medium, utm_campaign, click_id, source_platform, traffic_type,
                     bot_kind, bot_platform, bot_score, crawl_kind, official_crawler
                FROM analytics_events WHERE site_id = ? AND day >= ? ORDER BY ts DESC LIMIT ?',
             [$siteId, $from, $limit]
         );
+    }
+
+    /**
+     * 广告来源归因（访问事件口径）：按 utm_campaign × source_platform 聚合，
+     * 带 utm_medium 细分与最近一次时间；无归因维度的事件归入「未归因」桶。
+     *
+     * @return array{by_campaign:array<int,array<string,mixed>>,by_platform:array<int,array<string,mixed>>,recent:array<int,array<string,mixed>>}
+     */
+    public static function adAttribution(string $siteId, int $days = 30, int $limit = 20): array
+    {
+        $from = self::fromDay(max(1, min(400, $days)));
+        $limit = max(1, min(200, $limit));
+        $byCampaign = Db::all(
+            "SELECT COALESCE(NULLIF(utm_campaign, ''), '') AS campaign,
+                    COALESCE(NULLIF(source_platform, ''), '') AS platform,
+                    COUNT(*) AS n,
+                    COALESCE(SUM(CASE WHEN traffic_type = 'paid' THEN 1 ELSE 0 END), 0) AS paid,
+                    MAX(ts) AS last_at
+               FROM analytics_events
+               WHERE site_id = ? AND day >= ? AND is_bot = 0
+               GROUP BY campaign, platform ORDER BY n DESC LIMIT ?",
+            [$siteId, $from, $limit]
+        );
+        $byPlatform = Db::all(
+            "SELECT source_platform, utm_medium, COUNT(*) AS n, MAX(ts) AS last_at
+               FROM analytics_events
+               WHERE site_id = ? AND day >= ? AND is_bot = 0 AND source_platform != ''
+               GROUP BY source_platform, utm_medium ORDER BY n DESC LIMIT ?",
+            [$siteId, $from, $limit]
+        );
+        $recent = Db::all(
+            "SELECT ts, path, utm_source, utm_medium, utm_campaign, click_id, source_platform, traffic_type, referrer_host, device, country
+               FROM analytics_events
+               WHERE site_id = ? AND day >= ? AND is_bot = 0
+                 AND (click_id != '' OR source_platform != '' OR utm_campaign != '' OR utm_medium != '' OR COALESCE(utm_source, '') != '')
+               ORDER BY ts DESC LIMIT ?",
+            [$siteId, $from, min(50, $limit)]
+        );
+        return [
+            'days' => $days,
+            'from' => $from,
+            'by_campaign' => $byCampaign,
+            'by_platform' => $byPlatform,
+            'recent' => $recent,
+        ];
+    }
+
+    /**
+     * 站外下载/跳转效果：按 response_events 的 target_url（仅站外目标）聚合，
+     * 带设备/国家/引荐分布与按天趋势。
+     *
+     * @return array{days:int,total:int,by_target:array<int,array<string,mixed>>,daily:array<int,array<string,mixed>>}
+     */
+    public static function offsiteClickStats(string $siteId, int $days = 30, int $limit = 20): array
+    {
+        $days = max(1, min(400, $days));
+        $from = self::fromDay($days);
+        $limit = max(1, min(200, $limit));
+        $byTarget = Db::all(
+            "SELECT target_url,
+                    COUNT(*) AS clicks,
+                    COUNT(DISTINCT ip_hash) AS uv,
+                    COALESCE(SUM(CASE WHEN bot_kind = 'human' THEN 1 ELSE 0 END), 0) AS human,
+                    MAX(created_at) AS last_at
+               FROM response_events
+               WHERE site_id = ? AND day >= ? AND target_url IS NOT NULL AND target_url != ''
+                 AND (target_url LIKE 'http://%' OR target_url LIKE 'https://%')
+               GROUP BY target_url ORDER BY clicks DESC LIMIT ?",
+            [$siteId, $from, $limit]
+        );
+        $daily = Db::all(
+            "SELECT day, COUNT(*) AS clicks
+               FROM response_events
+               WHERE site_id = ? AND day >= ? AND target_url IS NOT NULL AND target_url != ''
+                 AND (target_url LIKE 'http://%' OR target_url LIKE 'https://%')
+               GROUP BY day ORDER BY day ASC",
+            [$siteId, $from]
+        );
+        $detail = Db::all(
+            "SELECT target_url, device, country, COUNT(*) AS n
+               FROM response_events
+               WHERE site_id = ? AND day >= ? AND target_url IS NOT NULL AND target_url != ''
+                 AND (target_url LIKE 'http://%' OR target_url LIKE 'https://%')
+               GROUP BY target_url, device, country ORDER BY n DESC LIMIT " . ($limit * 10),
+            [$siteId, $from]
+        );
+        // 把 设备/国家 分布挂到 by_target 上（同 target_url 合并）
+        $dist = [];
+        foreach ($detail as $d) {
+            $dist[(string) $d['target_url']][] = $d;
+        }
+        foreach ($byTarget as &$row) {
+            $row['devices'] = $dist[(string) $row['target_url']] ?? [];
+        }
+        unset($row);
+        $total = 0;
+        foreach ($byTarget as $row) {
+            $total += (int) $row['clicks'];
+        }
+        return ['days' => $days, 'from' => $from, 'total' => $total, 'by_target' => $byTarget, 'daily' => $daily];
+    }
+
+    /**
+     * 页面热点（page_heat 聚合 + 明细回补）：按 (path, el_id) 汇总点击/滚动/停留，
+     * 计算 heat_value = 该页内本元素 clicks / 该页最大 clicks（0..1 归一，页级口径）。
+     *
+     * @return array{days:int,pages:array<string,array<string,mixed>>}
+     */
+    public static function pageHeat(string $siteId, ?string $path = null, int $days = 30): array
+    {
+        $days = max(1, min(400, $days));
+        $from = self::fromDay($days);
+        $where = 'site_id = ? AND day >= ?';
+        $args = [$siteId, $from];
+        if ($path !== null && $path !== '') {
+            $where .= ' AND path = ?';
+            $args[] = $path;
+        }
+        $rows = Db::all(
+            'SELECT path, el_id,
+                    SUM(clicks) AS clicks, SUM(scrolls) AS scrolls,
+                    MAX(dwell_avg_ms) AS dwell_avg_ms, SUM(pv) AS pv
+               FROM page_heat WHERE ' . $where . '
+               GROUP BY path, el_id ORDER BY path, clicks DESC',
+            $args
+        );
+        // 该页 PV：优先 analytics_daily 同窗口合计
+        $pvByPath = [];
+        $pvRows = Db::all(
+            'SELECT path, SUM(pv) AS pv FROM analytics_daily WHERE site_id = ? AND day >= ? GROUP BY path',
+            [$siteId, $from]
+        );
+        foreach ($pvRows as $r) {
+            $pvByPath[(string) $r['path']] = (int) $r['pv'];
+        }
+        // 明细兜底：page_heat 没数但 interaction_events 有的，补进聚合
+        $evRows = Db::all(
+            "SELECT path, el_id, MAX(el_type) AS el_type,
+                    SUM(CASE WHEN ev_type = 'click' THEN 1 ELSE 0 END) AS clicks,
+                    SUM(CASE WHEN ev_type = 'scroll' THEN 1 ELSE 0 END) AS scrolls,
+                    AVG(CASE WHEN ev_type = 'dwell' THEN dwell_ms END) AS dwell_avg_ms
+               FROM interaction_events WHERE " . $where . "
+               GROUP BY path, el_id",
+            $args
+        );
+        $merged = [];
+        $elType = [];
+        foreach ($evRows as $r) {
+            $key = (string) $r['path'] . '||' . (string) $r['el_id'];
+            $elType[$key] = (string) ($r['el_type'] ?? '');
+        }
+        foreach ($rows as $r) {
+            $key = (string) $r['path'] . '||' . (string) $r['el_id'];
+            $merged[$key] = $r;
+        }
+        // 明细只补「page_heat 没有但 interaction_events 有」的行；两表都有的以 page_heat 聚合为准，避免双计
+        foreach ($evRows as $r) {
+            $key = (string) $r['path'] . '||' . (string) $r['el_id'];
+            if (!isset($merged[$key])) {
+                $merged[$key] = $r;
+            }
+        }
+        // 每页求最大 clicks，归一 heat_value
+        $pages = [];
+        foreach ($merged as $key => $row) {
+            $p = (string) $row['path'];
+            $el = (string) $row['el_id'];
+            $clicks = (int) ($row['clicks'] ?? 0);
+            $scrolls = (int) ($row['scrolls'] ?? 0);
+            if ($clicks <= 0 && $scrolls <= 0) {
+                continue;
+            }
+            $pages[$p]['max_clicks'] = max((int) ($pages[$p]['max_clicks'] ?? 0), $clicks);
+            $item = [
+                'el_id' => $el,
+                'el_type' => $elType[$key] ?? (string) ($row['el_type'] ?? ''),
+                'clicks' => $clicks,
+                'scrolls' => $scrolls,
+                'dwell_avg_ms' => (int) ($row['dwell_avg_ms'] ?? 0),
+                'pv' => (int) ($pvByPath[$p] ?? 0),
+            ];
+            $pages[$p]['elements'][] = $item;
+        }
+        foreach ($pages as &$pg) {
+            $max = (int) ($pg['max_clicks'] ?? 0);
+            foreach ($pg['elements'] as &$el) {
+                $el['heat_value'] = $max > 0 ? round($el['clicks'] / $max, 3) : 0.0;
+                $el['click_density'] = $el['pv'] > 0 ? round($el['clicks'] / $el['pv'], 3) : 0.0;
+            }
+            unset($el);
+            usort($pg['elements'], static fn(array $a, array $b): int => (int) $b['clicks'] <=> (int) $a['clicks']);
+            $top = [];
+            $n = 0;
+            foreach ($pg['elements'] as $el) {
+                if ($n >= 20) {
+                    break;
+                }
+                $top[] = $el;
+                $n++;
+            }
+            $pg['elements'] = $top;
+            $pg['top_path_clicks'] = $pg['elements'] !== [] ? (int) $pg['elements'][0]['clicks'] : 0;
+        }
+        unset($pg);
+        return ['days' => $days, 'from' => $from, 'pages' => $pages];
+    }
+
+    /** 交互信标：写 interaction_events + upsert page_heat，30 天保留（与 analytics_events 一致） */
+    public static function recordInteraction(array $in, string $siteId): void
+    {
+        $evType = (string) ($in['ev_type'] ?? '');
+        if (!in_array($evType, ['click', 'scroll', 'dwell'], true)) {
+            return;
+        }
+        $path = '/' . trim((string) ($in['path'] ?? '/'), '/');
+        $path = $path === '' ? '/' : mb_substr($path, 0, 255);
+        $elId = mb_substr((string) ($in['el_id'] ?? ''), 0, 128);
+        $elType = mb_substr((string) ($in['el_type'] ?? ''), 0, 32);
+        $device = mb_substr((string) ($in['device'] ?? ''), 0, 20);
+        $referer = mb_substr((string) ($in['referer'] ?? ''), 0, 500);
+        $xNorm = isset($in['x']) ? (float) $in['x'] : null;
+        $yNorm = isset($in['y']) ? (float) $in['y'] : null;
+        $scrollDepth = isset($in['scroll_depth']) ? (float) $in['scroll_depth'] : null;
+        $dwellMs = isset($in['dwell_ms']) ? (int) $in['dwell_ms'] : null;
+        $xNorm = $xNorm === null ? null : max(0.0, min(1.0, $xNorm));
+        $yNorm = $yNorm === null ? null : max(0.0, min(1.0, $yNorm));
+        $scrollDepth = $scrollDepth === null ? null : max(0.0, min(1.0, $scrollDepth));
+        $dwellMs = $dwellMs === null ? null : max(0, min(3_600_000, $dwellMs));
+
+        try {
+            Db::insert('interaction_events', [
+                'id' => Str::shortuuid(),
+                'site_id' => $siteId,
+                'day' => Str::day(),
+                'ts' => Str::now(),
+                'session_hash' => Req::sessionHash(),
+                'path' => $path,
+                'entry_slug' => mb_substr((string) ($in['entry_slug'] ?? ''), 0, 128),
+                'design_id' => mb_substr((string) ($in['design_id'] ?? ''), 0, 64),
+                'el_id' => $elId,
+                'el_type' => $elType !== '' ? $elType : null,
+                'ev_type' => $evType,
+                'x_norm' => $xNorm,
+                'y_norm' => $yNorm,
+                'scroll_depth' => $scrollDepth,
+                'dwell_ms' => $dwellMs,
+                'device' => $device !== '' ? $device : null,
+                'referer' => $referer !== '' ? $referer : null,
+            ]);
+        } catch (Throwable $e) {
+            Log::error('interaction_event_failed', ['msg' => $e->getMessage()]);
+        }
+
+        // page_heat upsert：clicks / scrolls 计数，dwell 取窗口均值，pv 由 analytics_daily 供参考
+        // 聚合按 (path, el_id)，页级事件（scroll/dwell 无元素）用 el_id='' 单行承接
+        try {
+            $pv = (int) (Db::val(
+                'SELECT COALESCE(SUM(pv),0) FROM analytics_daily WHERE site_id = ? AND day = ? AND path = ?',
+                [$siteId, Str::day(), $path]
+            ) ?? 0);
+            $heatEl = $evType === 'click' ? $elId : '';
+            $insClicks = $evType === 'click' ? 1 : 0;
+            $insScrolls = $evType === 'scroll' ? 1 : 0;
+            $insDwell = $evType === 'dwell' ? (int) ($dwellMs ?? 0) : 0;
+            Db::q(
+                'INSERT INTO page_heat(site_id, day, path, el_id, clicks, scrolls, dwell_avg_ms, pv)
+                 VALUES(?,?,?,?,?,?,?,0)
+                 ON CONFLICT(site_id, day, path, el_id) DO UPDATE SET
+                    clicks = clicks + CASE WHEN ? = \'click\' THEN 1 ELSE 0 END,
+                    scrolls = scrolls + CASE WHEN ? = \'scroll\' THEN 1 ELSE 0 END,
+                    dwell_avg_ms = CASE WHEN ? = \'dwell\' AND ? > 0
+                        THEN CASE WHEN page_heat.dwell_avg_ms = 0 THEN ? ELSE (page_heat.dwell_avg_ms + ?) / 2 END
+                        ELSE page_heat.dwell_avg_ms END,
+                    pv = CASE WHEN ? > 0 THEN ? ELSE page_heat.pv END',
+                [$siteId, Str::day(), $path, $heatEl, $insClicks, $insScrolls, $insDwell,
+                 $evType, $evType, $evType, (int) ($dwellMs ?? 0), (int) ($dwellMs ?? 0), (int) ($dwellMs ?? 0),
+                 $pv, $pv]
+            );
+        } catch (Throwable $e) {
+            Log::error('page_heat_upsert_failed', ['msg' => $e->getMessage()]);
+        }
+
+        // 30 天保留：老明细直接删（page_heat 聚合保留 400 天，由 cron/发布链路清理，这里只清明细）
+        try {
+            $cutoff = gmdate('Y-m-d', time() - 29 * 86400);
+            Db::q('DELETE FROM interaction_events WHERE site_id = ? AND day < ?', [$siteId, $cutoff]);
+        } catch (Throwable $e) {
+            // 清理失败不影响本次写入
+        }
     }
 
     /**
@@ -809,6 +1105,55 @@ final class Analytics
         return gmdate('Y-m-d', time() - ($days - 1) * 86400);
     }
 
+    /**
+     * 归因维度的请求上下文：一次请求一次（Context 自带缓存），
+     * CLI / 无 Context 依赖的调用方拿不到时返回全空，落库列留空不报错。
+     *
+     * @return array<string,string>
+     */
+    private static function contextOf(string $siteId): array
+    {
+        $empty = [
+            'utm_source' => '', 'utm_medium' => '', 'utm_campaign' => '',
+            'source_platform' => '', 'traffic_type' => '', 'click_ids' => [],
+        ];
+        if (!class_exists('Context', false)) {
+            return $empty;
+        }
+        try {
+            $site = ['timezone' => class_exists('Settings', false) ? (string) (Settings::all($siteId)['timezone'] ?? '') : ''];
+            $c = Context::collect($site);
+            return [
+                'utm_source' => (string) ($c['utm_source'] ?? ''),
+                'utm_medium' => (string) ($c['utm_medium'] ?? ''),
+                'utm_campaign' => (string) ($c['utm_campaign'] ?? ''),
+                'source_platform' => (string) ($c['source_platform'] ?? ''),
+                'traffic_type' => (string) ($c['traffic_type'] ?? ''),
+                'click_ids' => is_array($c['click_ids'] ?? null) ? $c['click_ids'] : [],
+            ];
+        } catch (Throwable $e) {
+            return $empty;
+        }
+    }
+
+    /**
+     * click-id 值落库：gclid=xxx; fbclid=yyy（URL 编码，≤500 字符，可查询）。
+     * 空值返回 null（列留空，统计时按「未归因」处理）。
+     */
+    private static function clickIdValues(array $ctx): ?string
+    {
+        $ids = $ctx['click_ids'];
+        if (!is_array($ids) || $ids === []) {
+            return null;
+        }
+        $parts = [];
+        foreach ($ids as $k => $v) {
+            $parts[] = $k . '=' . rawurlencode((string) $v);
+        }
+        $s = implode(';', $parts);
+        return strlen($s) <= 500 ? $s : substr($s, 0, 500);
+    }
+
     public static function collect(array $in, string $siteId): void
     {
         $ua = (string) ($_SERVER['HTTP_USER_AGENT'] ?? '');
@@ -820,6 +1165,8 @@ final class Analytics
         $isBot = self::isPvBot($botKind, $ua);
         $crawl = self::crawlKindOf($botKind);
 
+        // 广告归因维度：Context 一次请求只算一次；取不到（如 CLI/老调用）时退回请求自带字段
+        $ctx = self::contextOf($siteId);
         $row = [
             'id' => Str::shortuuid(),
             'ts' => Str::now(),
@@ -829,7 +1176,12 @@ final class Analytics
             'path' => substr((string) ($in['path'] ?? '/'), 0, 500),
             'status' => (int) ($in['status'] ?? 200),
             'referrer_host' => self::hostOf((string) ($in['referrer'] ?? '')),
-            'utm_source' => isset($in['utm_source']) ? substr((string) $in['utm_source'], 0, 100) : null,
+            'utm_source' => $ctx['utm_source'] !== '' ? $ctx['utm_source'] : (isset($in['utm_source']) ? substr((string) $in['utm_source'], 0, 100) : null),
+            'utm_medium' => $ctx['utm_medium'] !== '' ? $ctx['utm_medium'] : null,
+            'utm_campaign' => $ctx['utm_campaign'] !== '' ? $ctx['utm_campaign'] : null,
+            'click_id' => self::clickIdValues($ctx),
+            'source_platform' => $ctx['source_platform'] !== '' ? $ctx['source_platform'] : null,
+            'traffic_type' => $ctx['traffic_type'] !== '' ? $ctx['traffic_type'] : null,
             'country' => substr((string) (Req::header('cf-ipcountry') ?? ''), 0, 8) ?: null,
             'region' => null,
             'device' => self::device($ua),
@@ -849,7 +1201,7 @@ final class Analytics
             Db::insert('analytics_events', $row);
         } catch (Throwable $e) {
             // 老库还没跑 021 迁移时降级：宁可丢观测列，也不能把事件本身丢了
-            foreach (['bot_kind', 'bot_platform', 'bot_score', 'crawl_kind', 'official_crawler'] as $k) {
+            foreach (['bot_kind', 'bot_platform', 'bot_score', 'crawl_kind', 'official_crawler', 'utm_medium', 'utm_campaign', 'click_id', 'source_platform', 'traffic_type'] as $k) {
                 unset($row[$k]);
             }
             Db::insert('analytics_events', $row);

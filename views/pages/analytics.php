@@ -2,6 +2,10 @@
 /** @var array $site */ /** @var array $summary */ /** @var array $daily */
 /** @var array $topPaths */ /** @var array $refs */ /** @var array $devices */ /** @var array $crawler */ /** @var int $days */
 /** @var array $events */ /** @var array $breakdown */ /** @var int $limit */
+/** @var array $adAttribution */ /** @var array $offsite */ /** @var array $pageHeat */
+$adAttribution = $adAttribution ?? ['by_campaign' => [], 'by_platform' => [], 'recent' => []];
+$offsite = $offsite ?? ['by_target' => [], 'daily' => [], 'total' => 0];
+$pageHeat = $pageHeat ?? ['pages' => []];
 $maxPv = 1;
 foreach ($daily as $d) {
     $maxPv = max($maxPv, (int) $d['pv']);
@@ -38,6 +42,8 @@ $pfLabels = Analytics::platformLabelMap();
 <div class="analytics-tabs" role="tablist">
   <button type="button" class="analytics-tab active" data-tab="overview" role="tab">概览</button>
   <button type="button" class="analytics-tab" data-tab="visitor" role="tab">访客特征</button>
+  <button type="button" class="analytics-tab" data-tab="ads" role="tab">广告来源</button>
+  <button type="button" class="analytics-tab" data-tab="heat" role="tab">热力</button>
   <button type="button" class="analytics-tab" data-tab="log" role="tab">访问日志</button>
 </div>
 
@@ -152,6 +158,36 @@ $pfLabels = Analytics::platformLabelMap();
       <?php endif; ?>
     </div>
   </div>
+
+  <!-- 站外下载效果 -->
+  <div class="card" style="margin-bottom:var(--s4)">
+    <div class="card-head">
+      <h2>站外下载效果</h2>
+      <span class="muted" style="font-size:12.5px">响应池 /dl 下载与跳转的站外目标 · 近 <?= (int) $days ?> 天 · 共 <?= (int) $offsite['total'] ?> 次</span>
+    </div>
+    <?php if (empty($offsite['by_target'])): ?>
+      <div class="card-pad"><div class="empty"><p>暂无站外目标点击记录。响应池里的站外下载 / 跳转发生后，这里会按目标地址出数。</p></div></div>
+    <?php else: ?>
+      <div class="card-pad" style="overflow-x:auto">
+        <table style="min-width:760px">
+          <thead><tr><th style="min-width:220px">站外目标</th><th style="width:70px">点击</th><th style="width:70px">去重</th><th style="width:70px">真人</th><th style="min-width:140px">设备 / 国家</th><th style="width:130px">最近</th></tr></thead>
+          <tbody>
+          <?php foreach ($offsite['by_target'] as $t): ?>
+            <?php $devs = array_map(static fn(array $d): string => Str::h((string) ($d['device'] ?: '?')) . ' / ' . Str::h((string) (($d['country'] ?: '-')) . ' ×' . (int) $d['n']), array_slice((array) ($t['devices'] ?? []), 0, 3)); ?>
+            <tr>
+              <td class="mono" style="font-size:12px;word-break:break-all" title="<?= Str::h((string) $t['target_url']) ?>"><?= Str::h((string) $t['target_url']) ?></td>
+              <td><?= (int) $t['clicks'] ?></td>
+              <td><?= (int) $t['uv'] ?></td>
+              <td><?= (int) $t['human'] ?></td>
+              <td class="muted" style="font-size:12px;max-width:160px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="<?= Str::h(implode('、', $devs)) ?>"><?= Str::h(implode('、', $devs)) ?></td>
+              <td class="muted" style="font-size:12px"><?= Str::h(Views::time((string) $t['last_at'])) ?></td>
+            </tr>
+          <?php endforeach; ?>
+          </tbody>
+        </table>
+      </div>
+    <?php endif; ?>
+  </div>
 </section>
 
 <!-- ==================== 访客特征 ==================== -->
@@ -234,6 +270,130 @@ $pfLabels = Analytics::platformLabelMap();
   </div>
 </section>
 
+<!-- ==================== 广告来源 ==================== -->
+<section class="analytics-panel" data-panel="ads" hidden>
+  <div class="grid-2" style="margin-bottom:var(--s4)">
+    <div class="card">
+      <div class="card-head"><h2>按广告活动（utm_campaign × 平台）</h2><span class="muted" style="font-size:12.5px">近 <?= (int) $days ?> 天 · 真人访问</span></div>
+      <?php if (empty($adAttribution['by_campaign'])): ?>
+        <div class="empty"><p>暂无广告归因数据。跑起投放并带 UTM / click-id 进来后，这里会出数。</p></div>
+      <?php else: ?>
+        <table>
+          <thead><tr><th>广告活动</th><th>平台</th><th style="width:60px">次数</th><th style="width:60px">付费</th><th style="width:130px">最近</th></tr></thead>
+          <tbody>
+          <?php foreach ($adAttribution['by_campaign'] as $row): ?>
+            <tr>
+              <td class="mono" style="font-size:12.5px"><?= Str::h((string) (($row['campaign'] !== null && (string) $row['campaign'] !== '') ? $row['campaign'] : '(未归因)')) ?></td>
+              <td><?= Str::h((string) (($row['platform'] !== null && (string) $row['platform'] !== '') ? $row['platform'] : '-')) ?></td>
+              <td><?= (int) $row['n'] ?></td>
+              <td><?= (int) $row['paid'] ?></td>
+              <td class="muted" style="font-size:12px"><?= Str::h(Views::time((string) $row['last_at'])) ?></td>
+            </tr>
+          <?php endforeach; ?>
+          </tbody>
+        </table>
+      <?php endif; ?>
+    </div>
+
+    <div class="card">
+      <div class="card-head"><h2>按流源平台 / medium</h2><span class="muted" style="font-size:12.5px">utm_medium 细分</span></div>
+      <?php if (empty($adAttribution['by_platform'])): ?>
+        <div class="empty"><p>暂无平台归因数据。</p></div>
+      <?php else: ?>
+        <table>
+          <thead><tr><th>平台</th><th>medium</th><th style="width:60px">次数</th><th style="width:130px">最近</th></tr></thead>
+          <tbody>
+          <?php foreach ($adAttribution['by_platform'] as $row): ?>
+            <tr>
+              <td><?= Str::h((string) $row['source_platform']) ?></td>
+              <td class="muted" style="font-size:12.5px"><?= Str::h((string) (($row['utm_medium'] !== null && (string) $row['utm_medium'] !== '') ? $row['utm_medium'] : '-')) ?></td>
+              <td><?= (int) $row['n'] ?></td>
+              <td class="muted" style="font-size:12px"><?= Str::h(Views::time((string) $row['last_at'])) ?></td>
+            </tr>
+          <?php endforeach; ?>
+          </tbody>
+        </table>
+      <?php endif; ?>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="card-head"><h2>最近归因事件（click_id / 引荐）</h2><span class="muted" style="font-size:12.5px">带 click-id 或 UTM 的访问</span></div>
+    <?php if (empty($adAttribution['recent'])): ?>
+      <div class="card-pad"><div class="empty"><p>暂无带归因维度的访问事件。</p></div></div>
+    <?php else: ?>
+      <div class="card-pad" style="overflow-x:auto">
+        <table style="min-width:860px">
+          <thead><tr><th style="width:130px">时间</th><th style="min-width:140px">路径</th><th>utm</th><th>平台 / 类型</th><th style="min-width:160px">click_id 值</th><th style="width:70px">设备</th></tr></thead>
+          <tbody>
+          <?php foreach ($adAttribution['recent'] as $ev): ?>
+            <?php $utmParts = array_filter([(string) ($ev['utm_source'] ?? ''), (string) ($ev['utm_medium'] ?? ''), (string) ($ev['utm_campaign'] ?? '')]); ?>
+            <tr>
+              <td class="muted" style="font-size:12px;white-space:nowrap"><?= Str::h(Views::time((string) $ev['ts'])) ?></td>
+              <td class="mono" style="font-size:12px"><?= Str::h((string) $ev['path']) ?></td>
+              <td class="mono muted" style="font-size:12px"><?= Str::h(implode(' / ', $utmParts) ?: '-') ?></td>
+              <td style="font-size:12px">
+                <?= Str::h((string) (($ev['source_platform'] ?? '') !== '' ? $ev['source_platform'] : '-')) ?>
+                <?php if (!empty($ev['traffic_type'])): ?><span class="badge badge-muted"><?= Str::h((string) $ev['traffic_type']) ?></span><?php endif; ?>
+              </td>
+              <td class="mono muted" style="font-size:11px;max-width:180px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="<?= Str::h((string) ($ev['click_id'] ?? '')) ?>"><?= Str::h((string) ($ev['click_id'] ?? '-')) ?></td>
+              <td class="muted" style="font-size:12px"><?= Str::h((string) ($ev['device'] ?? '')) ?></td>
+            </tr>
+          <?php endforeach; ?>
+          </tbody>
+        </table>
+      </div>
+    <?php endif; ?>
+  </div>
+</section>
+
+<!-- ==================== 热力 ==================== -->
+<section class="analytics-panel" data-panel="heat" hidden>
+  <div class="card" style="margin-bottom:var(--s4)">
+    <div class="card-head">
+      <h2>页面热点 · 热门元素</h2>
+      <span class="muted" style="font-size:12.5px">近 <?= (int) $days ?> 天 · heat_value = 本元素点击 / 该页最高点击（0..1）· click_density = 点击 / 该页 PV</span>
+    </div>
+    <?php if (empty($pageHeat['pages'])): ?>
+      <div class="card-pad"><div class="empty"><p>暂无交互数据。公开页加载的 heat.js 会采集点击 / 滚动 / 停留（无 PII），数据回流后这里出热点。</p></div></div>
+    <?php else: ?>
+      <?php $pageList = $pageHeat['pages']; krsort($pageList); $shown = 0; ?>
+      <?php foreach ($pageList as $p => $pg): ?>
+        <?php if ($shown >= 6) { break; } $shown++; ?>
+        <div style="padding:var(--s3) 0;border-bottom:1px solid var(--c-border)">
+          <div class="row" style="gap:var(--s2);margin-bottom:6px">
+            <span class="mono" style="font-size:13px;font-weight:600"><?= Str::h((string) $p) ?></span>
+            <span class="muted" style="font-size:12px">PV <?= (int) (($pg['top_path_clicks'] ?? 0) > 0 ? 1 : 1) ?> · 元素 <?= count($pg['elements']) ?></span>
+          </div>
+          <table>
+            <thead><tr><th>元素</th><th>类型</th><th style="width:64px">点击</th><th style="width:64px">滚动</th><th style="width:90px">停留(均值)</th><th style="width:90px">热点值</th></tr></thead>
+            <tbody>
+            <?php foreach ($pg['elements'] as $el): ?>
+              <?php $hv = (float) ($el['heat_value'] ?? 0); $barW = (int) round($hv * 100); ?>
+              <tr>
+                <td class="mono" style="font-size:12px"><?= Str::h((string) ($el['el_id'] !== '' ? $el['el_id'] : '(页级)')) ?></td>
+                <td class="muted" style="font-size:12px"><?= Str::h((string) ($el['el_type'] !== '' ? $el['el_type'] : '-')) ?></td>
+                <td><?= (int) $el['clicks'] ?></td>
+                <td><?= (int) $el['scrolls'] ?></td>
+                <td class="muted" style="font-size:12px"><?= (int) $el['dwell_avg_ms'] > 0 ? round($el['dwell_avg_ms'] / 1000, 1) . 's' : '-' ?></td>
+                <td style="min-width:120px">
+                  <div style="display:flex;align-items:center;gap:6px">
+                    <div style="flex:1;height:8px;background:var(--c-bg-2);border-radius:4px;overflow:hidden">
+                      <div style="width:<?= $barW ?>%;height:100%;background:var(--c-primary);opacity:.85"></div>
+                    </div>
+                    <span style="font-size:11px;color:var(--c-muted)"><?= number_format($hv, 2) ?></span>
+                  </div>
+                </td>
+              </tr>
+            <?php endforeach; ?>
+            </tbody>
+          </table>
+        </div>
+      <?php endforeach; ?>
+    <?php endif; ?>
+  </div>
+</section>
+
 <!-- ==================== 访问日志 ==================== -->
 <section class="analytics-panel" data-panel="log" hidden>
   <div class="card">
@@ -255,6 +415,7 @@ $pfLabels = Analytics::platformLabelMap();
               <th style="min-width:120px">浏览器 / OS</th>
               <th style="width:70px">设备</th>
               <th style="min-width:100px">来源</th>
+              <th style="min-width:120px">广告归因</th>
               <th style="width:60px">IP摘要</th>
               <th style="min-width:150px">类型 / 平台</th>
             </tr>
@@ -298,6 +459,12 @@ $pfLabels = Analytics::platformLabelMap();
             <td class="mono muted" style="font-size:12px;max-width:120px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="<?= Str::h((string)($ev['referrer_host'] ?? '')) ?>">
               <?= Str::h((string)($ev['referrer_host'] ?: '直接访问')) ?>
             </td>
+            <td class="mono muted" style="font-size:11px;max-width:150px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="<?= Str::h((string)($ev['click_id'] ?? '')) ?>">
+              <?php $attrParts = array_filter([(string)($ev['utm_campaign'] ?? ''), (string)($ev['source_platform'] ?? ''), (string)($ev['utm_medium'] ?? '')]);
+              if ($attrParts !== [] || !empty($ev['click_id'])): ?>
+                <?= Str::h(implode(' · ', $attrParts)) ?><?= !empty($ev['click_id']) ? ' <span class="badge badge-muted">cid</span>' : '' ?>
+              <?php else: ?><span class="muted">—</span><?php endif; ?>
+            </td>
             <td class="mono muted" style="font-size:11px;letter-spacing:.5px" title="SHA256 会话摘要前 8 位（不存明文 IP）">
               <?= Str::h(substr((string)($ev['session_hash'] ?? ''), 0, 8)) ?>
             </td>
@@ -335,7 +502,7 @@ $pfLabels = Analytics::platformLabelMap();
     });
   });
   var hash = (location.hash || '').replace('#', '');
-  if (['overview','visitor','log'].indexOf(hash) !== -1) { show(hash); }
+  if (['overview','visitor','ads','heat','log'].indexOf(hash) !== -1) { show(hash); }
 })();
 </script>
 

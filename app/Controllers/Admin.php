@@ -1199,6 +1199,9 @@ final class Admin
             'crawler' => Analytics::crawlerStats($sid, $days),
             'events' => Analytics::recentEvents($sid, $limit, $days),
             'breakdown' => Analytics::eventBreakdown($sid, $days),
+            'adAttribution' => Analytics::adAttribution($sid, $days, 20),
+            'offsite' => Analytics::offsiteClickStats($sid, $days, 20),
+            'pageHeat' => Analytics::pageHeat($sid, null, $days),
             'days' => $days,
             'limit' => $limit,
         ], $c, '访问统计'));
@@ -1484,6 +1487,7 @@ final class Admin
                 'ads_ga4_api_secret' => 'string',
                 'ads_google_ads_id' => 'string',
                 'ads_google_ads_label' => 'string',
+                'heat_tracking_enabled' => 'flag',
             ];
             $secretKeys = ['ads_meta_capi_token', 'ads_ga4_api_secret'];
             $prev = Settings::all($sidCached);
@@ -2746,6 +2750,10 @@ final class Admin
         } elseif ((string) ($collection['slug'] ?? '') === 'pages') {
             $publicUrl = '/p/' . rawurlencode((string) $entry['slug']);
         }
+        // 画布预览 iframe 走受控 /preview/{site_slug}{publicUrl}：带登录态 + 明确站点上下文，
+        // 避免直接打公网 /post/{slug} 在非同主域/租户/域名未绑定时命中错站或 404 导致「预览错乱」。
+        // ?entry_preview={id} 让预览读到正在编辑的草稿（所见即所得），而非只读已发布内容。
+        $previewPath = '/preview/' . rawurlencode((string) $c['site']['slug']) . $publicUrl . '?entry_preview=' . rawurlencode((string) $entry['id']);
         $entryTitle = (string) ($entry['data']['title'] ?? $entry['slug']);
         Res::html(Views::admin('elementor_editor', [
             'mode' => 'entry_blocks',
@@ -2757,13 +2765,13 @@ final class Admin
             'saveUrl' => $base . '/entries/' . rawurlencode((string) $entry['id']) . '/blocks',
             'renderUrl' => $base . '/elementor/render',
             'configUrl' => $base . '/elementor/config',
-            'previewUrl' => $publicUrl,
+            'previewUrl' => $previewPath,
             'revisionsUrl' => $base . '/elementor/revisions',
             'backUrl' => $base . '/entries',
             'title' => '编辑内容 · ' . $entryTitle,
             'csrf' => Auth::csrf(),
             'canPublish' => true,
-            'previewUrls' => ['desktop' => $publicUrl, 'tablet' => $publicUrl, 'mobile' => $publicUrl, 'entry' => $publicUrl],
+            'previewUrls' => ['desktop' => $previewPath, 'tablet' => $previewPath, 'mobile' => $previewPath, 'entry' => $previewPath],
             'context' => ['entry_id' => (string) $entry['id']],
             'site' => $c['site'],
             'templateMeta' => null,

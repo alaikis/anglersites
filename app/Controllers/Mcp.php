@@ -167,6 +167,20 @@ mcp:
 - 想在租户下多站点操作：给每个站点各建一个令牌（或用 Basic + `?site=`），换站点即换令牌。
 - 租户停用（status=disabled）只影响前台 `/tenant/{slug}/...` 路径（404）；只要站点行未删除，MCP 调用照常可用，不会返回 `SITE_NOT_FOUND`。
 
+## 3.3 多站点管理（跨站点）
+
+MCP 默认是「单请求单站点」：内容类工具（条目/模板/媒体/广告…）都作用在鉴权解析出的那一个站点。
+要统一管理一个账号下的多个站点，用下面三个跨站点工具（作用在**账号名下**，非单站令牌绑定范围）：
+
+1. `sites_list`（site:read）：列出当前账号名下全部站点（slug / 主域名 / 状态 / 租户）。
+2. `site_create`（site:write）：在账号名下新建站点（自动建默认集合 + owner 成员）。
+3. `site_domain_add`（site:write）：给某站点（传 slug 或 id）绑定域名。
+
+说明：
+- 这三个工具按**认证账号**解析站点成员关系，PAT 属主与 Basic 登录账号均可用。
+- 新建的站点仍需用「该站点自己的令牌」或 `Basic + ?site=<新slug>` 去做内容管理（跨站点创建后，单站 PAT 不自动覆盖新站）。
+- 域名绑定后前台按 Host 解析到对应站点；`is_primary` 控制主域。
+
 ## 4. 正文写法
 
 后台有两种编辑器，对应两种字段类型：
@@ -483,6 +497,30 @@ MD;
                 'description' => '内置常规主题 token 预设（tech/business/minimal/magazine）+ 默认 tokens，用于 template_create/update 的 tokens',
                 'scope' => 'site:read',
                 'inputSchema' => $obj(),
+            ],
+            /* ---- 多站点管理（作用在当前账号名下，跨站点；PAT 属主与 Basic 均可）---- */
+            [
+                'name' => 'sites_list',
+                'description' => '列出当前账号名下的全部站点（含主域名/状态/租户），用于多站点管理的第一步；返回 slug 可传给 site_domain_add / site_create 等',
+                'scope' => 'site:read',
+                'inputSchema' => $obj(),
+            ],
+            [
+                'name' => 'site_create',
+                'description' => '在当前账号名下新建一个站点（多站点能力），自动建默认集合并授予 owner 成员；返回新站点 slug/id',
+                'scope' => 'site:write',
+                'inputSchema' => $obj([
+                    'name' => $str('站点名称（用于生成 slug，中文可）'),
+                ], ['name']),
+            ],
+            [
+                'name' => 'site_domain_add',
+                'description' => '给某站点绑定一个域名/主机名（多站点域名管理）；site 传站点 slug 或 id',
+                'scope' => 'site:write',
+                'inputSchema' => $obj([
+                    'site' => $str('站点 slug 或 id'),
+                    'hostname' => $str('要绑定的域名，如 www.example.com'),
+                ], ['site', 'hostname']),
             ],
             [
                 'name' => 'site_info',
@@ -945,6 +983,112 @@ MD;
                     'ga4_api_secret' => $str('GA4 API secret（留空保持）'),
                     'google_ads_id' => $str('Google Ads 客户 ID'),
                     'google_ads_label' => $str('Google Ads conversion label'),
+                    'accounts' => ['type' => 'array', 'description' => '可选：多账户写入（同一平台 N 个账户），每项 {platform,label,pixel_id,capi_token,capi_enabled,test_event_code,ga4_id,api_secret,customer_id,conversion_label,enabled,priority}；同像素/GA4/AW 去重更新'],
+                ]),
+            ],
+            [
+                'name' => 'ads_accounts_list',
+                'description' => '列出站点广告账户（多账户表 + 旧 settings 回退）；可按平台过滤',
+                'scope' => 'site:read',
+                'inputSchema' => $obj([
+                    'platform' => ['type' => 'string', 'description' => 'meta / ga4 / google_ads（缺省全部）'],
+                ]),
+            ],
+            [
+                'name' => 'ads_account_create',
+                'description' => '新增/更新广告账户（同平台同像素/GA4/AW 去重，重复调用走更新）；密钥字段留空保留原值',
+                'scope' => 'site:write',
+                'inputSchema' => $obj([
+                    'platform' => ['type' => 'string', 'description' => 'meta / ga4 / google_ads', 'enum' => ['meta', 'ga4', 'google_ads']],
+                    'id' => $str('账户 ID（更新已有账户时传）'),
+                    'label' => $str('账户/像素名称'),
+                    'pixel_id' => $str('Meta Pixel ID（meta 平台必填）'),
+                    'capi_token' => $str('Meta CAPI access token（留空保持）'),
+                    'capi_enabled' => $bool('启用 Meta CAPI 转发'),
+                    'test_event_code' => $str('Meta 测试事件码'),
+                    'ga4_id' => $str('GA4 measurement ID（ga4 平台必填）'),
+                    'api_secret' => $str('GA4 API secret（留空保持）'),
+                    'customer_id' => $str('Google Ads 客户 ID（google_ads 平台必填）'),
+                    'conversion_label' => $str('Google Ads conversion label'),
+                    'enabled' => $bool('是否启用（缺省启用）'),
+                    'priority' => ['type' => 'integer', 'description' => 'fan-out 优先级（小优先，缺省 100）'],
+                ], ['platform']),
+            ],
+            [
+                'name' => 'ads_account_update',
+                'description' => '按 ID 更新广告账户（字段留空保持原值；平台专属字段按 platform 取）',
+                'scope' => 'site:write',
+                'inputSchema' => $obj([
+                    'id' => $str('账户 ID'),
+                    'platform' => ['type' => 'string', 'description' => 'meta / ga4 / google_ads（可省，取现有）', 'enum' => ['meta', 'ga4', 'google_ads']],
+                    'label' => $str('新名称'),
+                    'pixel_id' => $str('Meta Pixel ID'),
+                    'capi_token' => $str('Meta CAPI access token（留空保持）'),
+                    'capi_enabled' => $bool('启用 Meta CAPI 转发'),
+                    'test_event_code' => $str('Meta 测试事件码'),
+                    'ga4_id' => $str('GA4 measurement ID'),
+                    'api_secret' => $str('GA4 API secret（留空保持）'),
+                    'customer_id' => $str('Google Ads 客户 ID'),
+                    'conversion_label' => $str('Google Ads conversion label'),
+                    'enabled' => $bool('是否启用'),
+                    'priority' => ['type' => 'integer', 'description' => 'fan-out 优先级'],
+                ], ['id']),
+            ],
+            [
+                'name' => 'ads_account_delete',
+                'description' => '停用广告账户（enabled=0，保留行）；物理删除用 force=true',
+                'scope' => 'site:write',
+                'inputSchema' => $obj([
+                    'id' => $str('账户 ID；缺省=停用该站点全部账户'),
+                    'force' => $bool('true=物理删除行；缺省 false=仅停用'),
+                ]),
+            ],
+            [
+                'name' => 'ads_events_list',
+                'description' => '广告转化事件流水（增强列：log_tag/referer/快照关联）；可按 log_tag/platform/status/快照筛选',
+                'scope' => 'site:read',
+                'inputSchema' => $obj([
+                    'limit' => ['type' => 'integer', 'description' => '条数（缺省 100）'],
+                    'log_tag' => $str('按 log 标签筛选'),
+                    'platform' => ['type' => 'string', 'description' => 'meta / ga4 / google_ads', 'enum' => ['meta', 'ga4', 'google_ads']],
+                    'status' => ['type' => 'string', 'description' => 'pending / sent / failed', 'enum' => ['pending', 'sent', 'failed']],
+                    'snapshot' => $bool('只看带快照关联的事件'),
+                ]),
+            ],
+            [
+                'name' => 'ads_consent',
+                'description' => '同意状态机：读取当前状态（none/granted/denied/withdrawn/expired）或记录一次变更（decision=granted/denied/withdrawn）+ 审计流水',
+                'scope' => 'site:write',
+                'inputSchema' => $obj([
+                    'decision' => ['type' => 'string', 'description' => 'granted / denied / withdrawn；缺省只读当前状态', 'enum' => ['granted', 'denied', 'withdrawn']],
+                    'limit' => ['type' => 'integer', 'description' => '审计流水条数（缺省 20）'],
+                ]),
+            ],
+            [
+                'name' => 'ad_attribution',
+                'description' => '广告来源归因：按 utm_campaign × source_platform 聚合的访问统计（含 utm_medium 细分、click_id 值与最近归因事件明细）',
+                'scope' => 'site:read',
+                'inputSchema' => $obj([
+                    'days' => ['type' => 'integer', 'description' => '统计窗口天数（缺省 30，最大 400）'],
+                    'limit' => ['type' => 'integer', 'description' => '每组/明细条数上限（缺省 20）'],
+                ]),
+            ],
+            [
+                'name' => 'offsite_click_stats',
+                'description' => '站外下载/跳转效果：按 response_events.target_url（http/https 站外目标）聚合的点击数、去重访客、设备/国家分布与按天趋势',
+                'scope' => 'site:read',
+                'inputSchema' => $obj([
+                    'days' => ['type' => 'integer', 'description' => '统计窗口天数（缺省 30，最大 400）'],
+                    'limit' => ['type' => 'integer', 'description' => '站外目标条数上限（缺省 20）'],
+                ]),
+            ],
+            [
+                'name' => 'page_heat_get',
+                'description' => '页面热点：按 (path, el_id) 的点击/滚动/停留聚合，heat_value = 本元素 clicks / 该页最大 clicks（0..1），click_density = clicks / 该页 PV',
+                'scope' => 'site:read',
+                'inputSchema' => $obj([
+                    'path' => $str('只看某路径（缺省全站）'),
+                    'days' => ['type' => 'integer', 'description' => '统计窗口天数（缺省 30，最大 400）'],
                 ]),
             ],
             [
@@ -1261,6 +1405,50 @@ MD;
         switch ($name) {
             case 'theme_presets':
                 return ['defaults' => Templates::defaults(), 'presets' => Templates::tokenPresets()];
+
+            case 'sites_list':
+                $user = self::mcpCurrentUser($sid);
+                $rows = Db::all(
+                    'SELECT s.*, (SELECT hostname FROM domains d WHERE d.site_id = s.id AND d.is_primary = 1) AS primary_host
+                     FROM sites s JOIN site_members m ON m.site_id = s.id
+                     WHERE m.user_id = ? AND s.deleted_at IS NULL ORDER BY s.created_at ASC',
+                    [(string) $user['id']]
+                );
+                return ['sites' => array_map(static fn(array $s): array => [
+                    'id' => (string) $s['id'],
+                    'slug' => (string) $s['slug'],
+                    'name' => (string) $s['name'],
+                    'status' => (string) ($s['status'] ?? 'active'),
+                    'locale' => (string) ($s['locale'] ?? ''),
+                    'primary_host' => $s['primary_host'] !== null ? (string) $s['primary_host'] : null,
+                    'tenant_id' => $s['tenant_id'] ?? null,
+                ], $rows)];
+
+            case 'site_create':
+                $user = self::mcpCurrentUser($sid);
+                $name = trim((string) ($in['name'] ?? ''));
+                if ($name === '') {
+                    throw new HttpError('缺少站点名称 name', 422, 'VALIDATION');
+                }
+                $new = Sites::create((string) $user['id'], $name);
+                return ['ok' => true, 'site' => [
+                    'id' => (string) $new['id'],
+                    'slug' => (string) $new['slug'],
+                    'name' => (string) $new['name'],
+                ]];
+
+            case 'site_domain_add':
+                $user = self::mcpCurrentUser($sid);
+                $key = trim((string) ($in['site'] ?? ''));
+                $host = trim((string) ($in['hostname'] ?? ''));
+                $target = self::resolveSiteKeyForUser((string) $user['id'], $key);
+                $row = Domains::add((string) $target['id'], $host);
+                return ['ok' => true, 'domain' => [
+                    'id' => (string) $row['id'],
+                    'hostname' => (string) $row['hostname'],
+                    'role' => (string) ($row['role'] ?? ''),
+                    'cf_status' => (string) ($row['cf_status'] ?? ''),
+                ]];
 
             case 'site_info':
                 $cols = [];
@@ -1784,9 +1972,159 @@ MD;
                     Settings::set($sid, AdsMeta::CONNECTED_KEY, '0');
                 }
                 Audit::log('site.ads.mcp_update', $sid, 'settings', null, ['fields' => array_keys(array_intersect_key($in, array_flip(array_keys($adsKeys))))]);
+                // 多账户写入：逐账户 upsert（同像素/GA4/AW 去重 → 更新），密钥字段留空保持原值
+                if (isset($in['accounts']) && is_array($in['accounts'])) {
+                    $written = [];
+                    foreach ($in['accounts'] as $acct) {
+                        if (!is_array($acct)) {
+                            continue;
+                        }
+                        $data = [];
+                        foreach (['label', 'pixel_id', 'capi_token', 'capi_enabled', 'test_event_code', 'ga4_id', 'api_secret', 'customer_id', 'conversion_label', 'enabled', 'priority'] as $fk) {
+                            if (array_key_exists($fk, $acct)) {
+                                $data[$fk] = $acct[$fk];
+                            }
+                        }
+                        $row = Ads::upsertAccount($sid, (string) ($acct['platform'] ?? ''), $data, isset($acct['id']) ? (string) $acct['id'] : null);
+                        $written[] = ['id' => (string) $row['id'], 'platform' => (string) $row['platform'], 'label' => (string) $row['label']];
+                    }
+                    Audit::log('site.ad_accounts.mcp_update', $sid, 'site_ad_accounts', null, ['count' => count($written)]);
+                }
                 $next = Ads::config($sid);
                 $next['meta_connected'] = (string) (Settings::all($sid)[AdsMeta::CONNECTED_KEY] ?? '') === '1';
                 return ['ok' => true, 'ads' => $next];
+
+            case 'ads_accounts_list':
+                $platform = isset($in['platform']) && trim((string) $in['platform']) !== '' ? (string) $in['platform'] : null;
+                $out = [];
+                foreach (Ads::accounts($sid, $platform) as $a) {
+                    $out[] = [
+                        'id' => (string) $a['id'],
+                        'platform' => (string) $a['platform'],
+                        'label' => (string) ($a['label'] ?? ''),
+                        'enabled' => (bool) ($a['enabled'] ?? true),
+                        'priority' => (int) ($a['priority'] ?? 100),
+                        'account_key' => (string) ($a['account_key'] ?? ''),
+                        'config' => $a['config'] ?? [],
+                    ];
+                }
+                return ['accounts' => $out];
+
+            case 'ads_account_create':
+                $platform = (string) ($in['platform'] ?? '');
+                if (!in_array($platform, ['meta', 'ga4', 'google_ads'], true)) {
+                    throw new HttpError('未知广告平台：' . $platform, 422, 'VALIDATION');
+                }
+                $data = [];
+                foreach (['label', 'pixel_id', 'capi_token', 'capi_enabled', 'test_event_code', 'ga4_id', 'api_secret', 'customer_id', 'conversion_label', 'enabled', 'priority'] as $fk) {
+                    if (isset($in[$fk])) {
+                        $data[$fk] = $in[$fk];
+                    }
+                }
+                $row = Ads::upsertAccount($sid, $platform, $data, isset($in['id']) ? (string) $in['id'] : null);
+                return ['ok' => true, 'account' => [
+                    'id' => (string) $row['id'], 'platform' => (string) $row['platform'],
+                    'label' => (string) ($row['label'] ?? ''), 'account_key' => (string) ($row['account_key'] ?? ''),
+                    'config' => $row['config'] ?? [],
+                ]];
+
+            case 'ads_account_update':
+                $acctId = (string) ($in['id'] ?? '');
+                $existing = Ads::account($sid, $acctId);
+                if ($existing === null) {
+                    throw new HttpError('账户不存在', 404, 'AD_ACCOUNT_NOT_FOUND');
+                }
+                $platform = (string) ($in['platform'] ?? $existing['platform'] ?? '');
+                $data = $existing['config'] ?? [];
+                foreach ($data as $k => $v) {
+                    $field = $k;
+                    if ($k === 'api_secret') {
+                        $field = 'api_secret';
+                    }
+                    if (array_key_exists($field, $in)) {
+                        $data[$k] = $in[$field];
+                    }
+                }
+                foreach (['label', 'enabled', 'priority'] as $fk) {
+                    if (isset($in[$fk])) {
+                        $data[$fk] = $in[$fk];
+                    }
+                }
+                $row = Ads::upsertAccount($sid, $platform, $data, $acctId);
+                return ['ok' => true, 'account' => [
+                    'id' => (string) $row['id'], 'platform' => (string) $row['platform'],
+                    'label' => (string) ($row['label'] ?? ''), 'config' => $row['config'] ?? [],
+                ]];
+
+            case 'ads_account_delete':
+                $force = !empty($in['force']);
+                $acctId = isset($in['id']) ? (string) $in['id'] : null;
+                if ($force) {
+                    Ads::deleteAccount($sid, (string) $acctId);
+                } else {
+                    Ads::disableAccount($sid, $acctId);
+                }
+                return ['ok' => true, 'removed' => $force ? true : false, 'id' => (string) $acctId];
+
+            case 'ads_events_list':
+                $filters = [];
+                foreach (['log_tag', 'platform', 'status'] as $fk) {
+                    if (isset($in[$fk]) && trim((string) $in[$fk]) !== '') {
+                        $filters[$fk] = (string) $in[$fk];
+                    }
+                }
+                if (!empty($in['snapshot'])) {
+                    $filters['snapshot'] = true;
+                }
+                $limit = isset($in['limit']) ? max(1, min(500, (int) $in['limit'])) : 100;
+                $rows = Ads::listEvents($sid, $limit, $filters);
+                return ['events' => $rows];
+
+            case 'ads_consent':
+                $decision = isset($in['decision']) && in_array((string) $in['decision'], ['granted', 'denied', 'withdrawn'], true) ? (string) $in['decision'] : null;
+                $limit = isset($in['limit']) ? max(1, min(200, (int) $in['limit'])) : 20;
+                $out = ['state' => Consent::state($sid), 'can_track' => Consent::canTrack($sid)];
+                if ($decision !== null) {
+                    $out['transition'] = Consent::record($sid, $decision, 'mcp');
+                    $out['state'] = Consent::state($sid);
+                }
+                $out['log'] = Consent::log($sid, $limit);
+                return $out;
+
+            case 'ad_attribution':
+                $days = isset($in['days']) ? max(1, min(400, (int) $in['days'])) : 30;
+                $limit = isset($in['limit']) ? max(1, min(200, (int) $in['limit'])) : 20;
+                $a = Analytics::adAttribution($sid, $days, $limit);
+                return [
+                    'days' => $days,
+                    'by_campaign' => $a['by_campaign'],
+                    'by_platform' => $a['by_platform'],
+                    'recent' => $a['recent'],
+                    'note' => '广告来源归因：utm_campaign × source_platform 聚合（含 utm_medium 细分与 click_id 值），数据来自访问事件。',
+                ];
+
+            case 'offsite_click_stats':
+                $days = isset($in['days']) ? max(1, min(400, (int) $in['days'])) : 30;
+                $limit = isset($in['limit']) ? max(1, min(200, (int) $in['limit'])) : 20;
+                $o = Analytics::offsiteClickStats($sid, $days, $limit);
+                return [
+                    'days' => $days,
+                    'total' => $o['total'],
+                    'by_target' => $o['by_target'],
+                    'daily' => $o['daily'],
+                    'note' => '站外下载/跳转效果：按 target_url（http/https 目标）聚合的点击数/去重/设备国家分布与按天趋势。',
+                ];
+
+            case 'page_heat_get':
+                $days = isset($in['days']) ? max(1, min(400, (int) $in['days'])) : 30;
+                $path = isset($in['path']) ? trim((string) $in['path']) : null;
+                $h = Analytics::pageHeat($sid, $path, $days);
+                return [
+                    'days' => $days,
+                    'path' => $path,
+                    'pages' => $h['pages'],
+                    'note' => '页面热点：按 (path, el_id) 的点击/滚动/停留聚合；heat_value = 本元素 clicks / 该页最大 clicks（0..1），click_density = clicks / 该页 PV。',
+                ];
 
             case 'asset_list':
                 $kind = isset($in['kind']) && trim((string) $in['kind']) !== '' ? trim((string) $in['kind']) : null;
@@ -2572,6 +2910,52 @@ MD;
         }
         [$e, $p] = explode(':', $decoded, 2);
         return [$e, $p];
+    }
+
+    /**
+     * 多站点管理面：取当前认证账号（用户行），sites_list / site_create / site_domain_add 跨站操作都作用在这个账号名下。
+     * PAT → 令牌属主；Basic → 登录用户。
+     */
+    private static function mcpCurrentUser(string $sid): array
+    {
+        $tok = Auth::bearer();
+        if ($tok !== null) {
+            $uid = (string) ($tok['user_id'] ?? '');
+            if ($uid !== '') {
+                $u = Db::one('SELECT * FROM users WHERE id = ?', [$uid]);
+                if ($u !== null) {
+                    return $u;
+                }
+            }
+        }
+        $basic = self::basicCredentials();
+        if ($basic !== null) {
+            [$email, $password] = $basic;
+            $u = Db::one('SELECT * FROM users WHERE lower(email) = ?', [strtolower(trim($email))]);
+            if ($u === null || !password_verify($password, (string) ($u['password_hash'] ?? ''))) {
+                throw new HttpError('账号或密码不正确', 401, 'BAD_CREDENTIALS');
+            }
+            return $u;
+        }
+        throw new HttpError('缺少凭据', 401, 'UNAUTHENTICATED');
+    }
+
+    /** 按 slug 或 id 解析某账号名下的站点（多站点管理：跨站但限账号成员）。 */
+    private static function resolveSiteKeyForUser(string $userId, string $key): array
+    {
+        $key = trim($key);
+        if ($key === '') {
+            throw new HttpError('缺少站点标识 site', 422, 'VALIDATION');
+        }
+        $site = Db::one(
+            'SELECT s.* FROM sites s JOIN site_members m ON m.site_id = s.id
+             WHERE (s.slug = ? OR s.id = ?) AND m.user_id = ? AND s.deleted_at IS NULL',
+            [$key, $key, $userId]
+        );
+        if ($site === null) {
+            throw new HttpError('站点不存在或不属于当前账号', 404, 'SITE_NOT_FOUND');
+        }
+        return $site;
     }
 
     private static function fail(mixed $id, int $code, string $message, array $data = []): void

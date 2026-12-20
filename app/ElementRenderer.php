@@ -641,7 +641,11 @@ final class ElementRenderer
         if ($this->editor || !empty($this->opts['include_tokens_css'])) {
             $tokensCss = DesignTokens::css($this->tokens);
             if ($tokensCss !== '') {
-                $parts[] = $tokensCss;
+                // 编辑器画布：token CSS 限定到画布表面，避免未限定的 :root 与
+                // 视图层注入的 scoped 主题 CSS（el-canvas-theme-css）互相覆盖、导致版面错乱。
+                $parts[] = $this->editor && class_exists('CssScope')
+                    ? CssScope::scope($tokensCss, '.el-canvas-surface')
+                    : $tokensCss;
             }
         }
         foreach (['tablet' => 1024, 'mobile' => 640] as $device => $maxWidth) {
@@ -649,7 +653,9 @@ final class ElementRenderer
             if ($rules === []) {
                 continue;
             }
-            $parts[] = '@media (max-width:' . $maxWidth . 'px){' . implode('', $rules) . '}';
+            $selPrefix = $this->editor && class_exists('CssScope') ? '.el-canvas-surface ' : '';
+            $scoped = array_map(static fn(string $rule): string => $selPrefix . $rule, $rules);
+            $parts[] = '@media (max-width:' . $maxWidth . 'px){' . implode('', $scoped) . '}';
         }
         return implode("\n", $parts);
     }

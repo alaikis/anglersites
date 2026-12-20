@@ -11,6 +11,8 @@ require_once __DIR__ . '/../ElementRenderer.php';
 final class PublicSite
 {
     /** @param array $site 由 SiteContext::byHost 解析出的站点 */
+    private static bool $previewBuild = false;
+
     public static function render(array $site, string $path, bool $preview = false, ?string $lang = null): void
     {
         // SEO 站点维度：sitemap.xml / robots.txt（免登录，按 Host 定位站点）
@@ -27,6 +29,7 @@ final class PublicSite
         if ($preview) {
             // 管理员测试面板：带签名时按模拟访客覆盖上下文（未带签名则等同本人真实上下文）
             Preview::attach($site);
+            self::$previewBuild = true;
         }
         if (!$preview) {
             // 站点级合规门禁：分级 × 部署模式 × 地理规则，先于任何内容渲染
@@ -92,6 +95,7 @@ final class PublicSite
             return;
         }
         $out = self::build($site, $path, null, $lang);
+        self::$previewBuild = false;
         $out['html'] = Shortcodes::render($out['html'], $site);
         if ($preview && Preview::isActive()) {
             $out['html'] = Preview::injectAll($out['html'], $site, $path);
@@ -318,6 +322,39 @@ final class PublicSite
             }
         }
 
+        // 条目级草稿预览：编辑器的 iframe 预览会带 ?entry_preview={id}，
+        // 让 /preview/{site}/{path} 读到正在编辑的草稿（而非 404），所见即所得。
+        // 仅预览模式生效（render() 走 /preview/ 路由时置位）；条目不存在时静默回落到正常解析。
+        $evId = trim((string) (Req::query('entry_preview') ?? ''));
+        if (self::$previewBuild && $evId !== '') {
+            $draft = null;
+            try {
+                $draft = Entries::get($siteId, $evId);
+            } catch (Throwable) {
+                $draft = null;
+            }
+            if ($draft !== null && (string) ($draft['site_id'] ?? '') === $siteId) {
+                // 草稿态优先：draft 有改动用 draft，否则用已发布 data，保证编辑器「所见即所得」
+                $draftData = is_array($draft['draft'] ?? null) ? $draft['draft'] : [];
+                $pubData = is_array($draft['data'] ?? null) ? $draft['data'] : [];
+                if (json_encode($draftData) !== json_encode($pubData) && $draftData !== []) {
+                    $draft['data'] = $draftData;
+                }
+                $dc = $activeCollection !== null ? $activeCollection : null;
+                if ($dc === null) {
+                    foreach ($collectionMap as $cc) {
+                        if ((string) $cc['id'] === (string) ($draft['collection_id'] ?? '')) {
+                            $dc = $cc;
+                            break;
+                        }
+                    }
+                }
+                $view = 'page';
+                $activeCollection = $dc;
+                $entry = $draft;
+            }
+        }
+
         // 条目级合规门禁：条目评级（继承站点）+ 条目级地理规则。预览（$template !== null）不拦。
         if ($template === null && $entry) {
             $d = Gate::forEntry($site, $entry);
@@ -521,6 +558,24 @@ final class PublicSite
         $in = Req::body();
         Analytics::collect($in, (string) $site['id']);
         Res::json([]);
+    }
+
+    /**
+     * 交互信标：POST /_c（点击 / 滚动 / 停留）
+     *
+     * 无 PII：只有归一化坐标、元素 id/类型、路径、会话哈希；30 天保留。
+     * 门控：站点 heat_tracking_enabled 默认开；显式置 0 关闭。
+     */
+    public static function collectInteraction(array $site): void
+    {
+        $siteId = (string) $site['id'];
+        if ((string) (Settings::all($siteId)['heat_tracking_enabled'] ?? '1') === '0') {
+            Res::json(['ok' => false, 'error' => 'heat_tracking_disabled']);
+            return;
+        }
+        $in = Req::body();
+        Analytics::recordInteraction($in, $siteId);
+        Res::json(['ok' => true]);
     }
 
     /**

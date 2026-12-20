@@ -278,6 +278,10 @@ final class AdsMeta
 
     /* ---------------- 写入站点配置 ---------------- */
 
+    /**
+     * 一键接入写入：旧单值 settings 键保留（向后兼容），同时在 site_ad_accounts
+     * 增补一个 meta 账户（同 pixel_id 去重 → 更新，不覆盖其他账户）。
+     */
     public static function applyConnection(string $siteId, array $pixel, string $token, int $expiresIn = 0, ?int $now = null): void
     {
         $now ??= time();
@@ -290,6 +294,15 @@ final class AdsMeta
         Settings::set($siteId, self::CONNECTED_AT_KEY, gmdate('c', $now));
         if ($expiresIn > 0) {
             Settings::set($siteId, self::TOKEN_EXPIRES_KEY, gmdate('c', $now + $expiresIn));
+        }
+        // 多账户：连接第二个 Pixel 是「加一个账户」，不是覆盖已有账户
+        if (class_exists('Ads') && (string) ($pixel['id'] ?? '') !== '') {
+            Ads::upsertAccount($siteId, 'meta', [
+                'pixel_id' => (string) $pixel['id'],
+                'capi_token' => $token,
+                'capi_enabled' => 1,
+                'label' => (string) ($pixel['name'] ?? ''),
+            ]);
         }
         self::clearPending($siteId);
         Audit::log('ads.meta.oauth.connected', $siteId, 'settings', null, ['pixel_id' => (string) ($pixel['id'] ?? '')]);

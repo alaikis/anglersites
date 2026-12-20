@@ -31,12 +31,21 @@ ok('skills 含「内容 AI 生成 SOP」', str_contains($mcp, '内容 AI 生成 
 ok('skills 强制单选/多选 + 录入决策', str_contains($mcp, '单选') && str_contains($mcp, '多选') && str_contains($mcp, '录入'));
 ok('MCP 媒体工具存在', str_contains($mcp, "'name' => 'media_list'") && str_contains($mcp, "'name' => 'media_upload'") && str_contains($mcp, "'name' => 'media_trash'"));
 ok('MCP 广告配置工具存在', str_contains($mcp, "'name' => 'ads_config_get'") && str_contains($mcp, "'name' => 'ads_config_set'"));
+ok('MCP 多账户工具存在', str_contains($mcp, "'name' => 'ads_accounts_list'") && str_contains($mcp, "'name' => 'ads_account_create'") && str_contains($mcp, "'name' => 'ads_events_list'") && str_contains($mcp, "'name' => 'ads_consent'"));
+ok('MCP 多账户 dispatch 存在', str_contains($mcp, "case 'ads_accounts_list'") && str_contains($mcp, "case 'ads_account_create'") && str_contains($mcp, "case 'ads_account_update'") && str_contains($mcp, "case 'ads_events_list'") && str_contains($mcp, "case 'ads_consent'"));
 ok('MCP 资产/响应槽工具存在', str_contains($mcp, "'name' => 'asset_create'") && str_contains($mcp, "'name' => 'ad_slot_create'") && str_contains($mcp, "'name' => 'ad_response_create'"));
 ok('MCP 媒体/广告分发存在', str_contains($mcp, "case 'media_upload'") && str_contains($mcp, "case 'ads_config_set'") && str_contains($mcp, "case 'ad_response_create'"));
 $storage = (string) file_get_contents($root . '/app/Storage.php');
 ok('媒体 MCP 支持受控内容保存', str_contains($storage, 'function storeContent'));
 ok('媒体受控保存复用现有媒体白名单', str_contains($storage, "'image/png'") && str_contains($storage, "'video/mp4'"));
 ok('skills 含「媒体与广告快配 SOP」', str_contains($mcp, '媒体与广告快配 SOP'));
+
+/* 多站点管理 MCP 面 */
+ok('MCP 多站点 sites_list 工具', str_contains($mcp, "'name' => 'sites_list'") && str_contains($mcp, "case 'sites_list'"));
+ok('MCP 多站点 site_create 工具', str_contains($mcp, "'name' => 'site_create'") && str_contains($mcp, "case 'site_create'"));
+ok('MCP 多站点 site_domain_add 工具', str_contains($mcp, "'name' => 'site_domain_add'") && str_contains($mcp, "case 'site_domain_add'"));
+ok('MCP 多站点按账号解析当前用户', str_contains($mcp, 'function mcpCurrentUser') && str_contains($mcp, 'function resolveSiteKeyForUser'));
+ok('MCP skills 含「多站点管理」章节', str_contains($mcp, '多站点管理（跨站点）'));
 
 fwrite(STDOUT, "\n========================\nPASS {$pass} / FAIL {$fail}\n");
 if ($fail > 0) { foreach ($failures as $f) { fwrite(STDOUT, "  ✗ {$f}\n"); } exit(1); }

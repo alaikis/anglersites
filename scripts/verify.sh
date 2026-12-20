@@ -104,6 +104,8 @@ echo "-- 专项：mcp_slots_test（MCP entry_slots_extract/entry_slots_apply）-
 php tests/mcp_slots_test.php "${BASE}" || FAIL=1
 echo "-- 专项：canvas_direct_edit_test（画布双击改字/点击换媒体）--"
 php tests/canvas_direct_edit_test.php "${BASE}" || FAIL=1
+echo "-- 专项：preview_layout_test（预览错乱根治：自由布局高度/CSS作用域/受控草稿预览）--"
+php tests/preview_layout_test.php || FAIL=1
 echo "-- 基线：e2e --"
 php tests/e2e.php "${BASE}" || FAIL=1
 

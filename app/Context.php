@@ -88,6 +88,8 @@ final class Context
             'source_platform' => $sourcePlatform,
             'source_detail' => $sourceDetail,
             'click_id' => implode(',', array_keys($clickIds)),
+            // 广告归因：click-id 的值（gclid/fbclid/…），截断存值供落库反查"哪条广告"
+            'click_ids' => $clickIds,
             'time' => self::localTime($tz),
             'day_of_week' => (int) date('N'),
             'bucket' => self::bucket(),

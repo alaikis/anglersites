@@ -333,12 +333,40 @@
         surface.innerHTML = d.html;
         state.diagnostics = Array.isArray(d.diagnostics) ? d.diagnostics : [];
         decorateCanvas();
+        autoSizeFreeLayout();
         highlightSelection();
         renderStructurePanel();
         updateNodeToolbar();
       }
     }).catch(function () {
       if (seq === renderSeq) toast('画布渲染失败', 'error');
+    });
+  }
+
+  function autoSizeFreeLayout() {
+    // 自由布局块 h=0（auto 高度）时，服务端只能给固定下限，长内容会溢出容器、
+    // 与后续块重叠。这里在画布刷新后实测每个 free 容器里 absolute 块的真实底部，
+    // 回写容器 min-height，让画布与前台一致地完整包住内容。
+    var surface = document.getElementById('el-canvas-surface');
+    if (!surface) return;
+    $all('.blk-doc--free, .el-container, .el-template-ref, .el-loop', surface).forEach(function (doc) {
+      if (!doc.querySelector('.blk-wrap, .el-template-ref, .el-loop')) return;
+      var maxBottom = 0;
+      $all('.blk-wrap[style*="position:absolute"], .el-template-ref[style*="position:absolute"], .el-loop[style*="position:absolute"], .el-container[style*="position:absolute"]', doc).forEach(function (blk) {
+        var top = parseInt((blk.style.top || '0').replace('px', ''), 10);
+        var h = parseInt((blk.style.height || '0').replace('px', ''), 10);
+        if (!h) {
+          var r = blk.getBoundingClientRect();
+          var dr = doc.getBoundingClientRect();
+          if (dr.width > 0) h = Math.round(r.height * (1200 / dr.width));
+        }
+        var bottom = (isNaN(top) ? 0 : top) + h + 24;
+        if (bottom > maxBottom) maxBottom = bottom;
+      });
+      if (maxBottom > 0) {
+        var cur = parseInt(doc.style.minHeight || '0', 10);
+        if (maxBottom > cur) doc.style.minHeight = maxBottom + 'px';
+      }
     });
   }
 

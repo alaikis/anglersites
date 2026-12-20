@@ -826,7 +826,7 @@ final class ResponsePool
         self::respond($site, $slot, $resp, $source, $ctx, $path);
     }
 
-    /** /dl/{ref}：签名校验 + 302 到真实落地地址 */
+    /** /dl/{ref}：签名校验 + 302 到真实落地地址；记录站外下载事件并累加资产点击计数 */
     public static function download(array $site, string $ref): never
     {
         $siteId = (string) $site['id'];
@@ -842,6 +842,16 @@ final class ResponsePool
         $ctx = Context::collect($site);
         $bucket = (string) ($ctx['bucket'] ?? '');
         $url = Asset::targetUrl($asset, $bucket);
+        // 站外下载效果：记一条 download 事件（target_url = 解析后的站外目标），并累加资产点击计数
+        $ctx['target_url'] = $url;
+        $slotRow = Db::one("SELECT * FROM response_slots WHERE site_id = ? AND ref = 'dl' LIMIT 1", [$siteId]);
+        self::recordEvent($site, $slotRow ?? ['id' => '', 'ref' => 'dl'], null, 'download', 302, '/dl/' . rawurlencode($ref), $ctx);
+        try {
+            Db::q('UPDATE media_assets SET click_count = click_count + 1 WHERE id = ? AND site_id = ?', [(string) $asset['id'], $siteId]);
+        } catch (Throwable $e) {
+            // 老库没跑 32 迁移时降级：不累加点击计数，但下载本身不受影响
+            Log::warn('asset_click_count_failed', ['msg' => $e->getMessage()]);
+        }
         Res::header('Cache-Control', 'no-store');
         Res::header('X-Asset', (string) $asset['ref']);
         Res::redirect($url, 302);
@@ -893,6 +903,11 @@ final class ResponsePool
                     self::recordEvent($site, $slot, $resp, $preview ? 'preview' : $source, 404, $path, $ctx);
                     throw new HttpError('响应未配置可用资产', 404);
                 }
+                // 站外目标：记录解析后的真实地址（镜像/媒体/外链），供站外效果统计
+                $target = Asset::targetUrl($asset, (string) ($ctx['bucket'] ?? ''));
+                if (str_starts_with($target, 'http://') || str_starts_with($target, 'https://')) {
+                    $ctx['target_url'] = $target;
+                }
                 self::recordEvent($site, $slot, $resp, $preview ? 'preview' : $source, 302, $path, $ctx);
                 Res::redirect(Asset::publicUrl($asset, (string) ($ctx['bucket'] ?? '')), 302);
                 // no break: never 返回
@@ -927,6 +942,8 @@ final class ResponsePool
                     throw new HttpError('响应目标地址非法', 422);
                 }
                 $status = $statusHint > 0 ? $statusHint : 302;
+                // 站外跳转目标：记进事件 target_url，供站外效果统计
+                $ctx['target_url'] = $url;
                 self::recordEvent($site, $slot, $resp, $preview ? 'preview' : $source, $status, $path, $ctx);
                 Res::redirect($url, $status);
 
@@ -1032,6 +1049,15 @@ final class ResponsePool
             $bot = Context::bot();
             // 风险分只落流水，供统计剔除与排查；不进条件系统，不影响任何内容选择
             $risk = Risk::evaluate($bot);
+            // 增强列：log 标签（站点可配 ads_log_tag）+ referer；快照关联由 $ctx 传入（page=element_revisions.id / asset=media_assets.id）
+            $snapshot = is_array($ctx['snapshot'] ?? null) ? $ctx['snapshot'] : [];
+            $logTag = trim((string) ($ctx['log_tag'] ?? (string) (Settings::all((string) $site['id'])['ads_log_tag'] ?? ''))) !== ''
+                ? trim((string) ($ctx['log_tag'] ?? ''))
+                : (trim((string) (Settings::all((string) $site['id'])['ads_log_tag'] ?? '')) !== '' ? trim((string) Settings::all((string) $site['id'])['ads_log_tag']) : '');
+            $referer = trim((string) (Req::header('referer') ?? ''));
+            // 广告归因 + 站外目标：utm/click_id 取请求 Context（一次请求只算一次）
+            $ctxClickIds = is_array($ctx['click_ids'] ?? null) ? $ctx['click_ids'] : [];
+            $clickIdVals = $ctxClickIds === [] ? null : self::clickIdValuesOf($ctxClickIds);
             $row = [
                 'id' => Str::shortuuid(),
                 'site_id' => (string) $site['id'],
@@ -1056,12 +1082,23 @@ final class ResponsePool
                 'risk_band' => (string) $risk['band'],
                 'risk_parts' => mb_substr(self::json($risk['parts']), 0, 255),
                 'fp_weak' => (string) $risk['fp_weak'],
+                'log_tag' => $logTag,
+                'referer' => $referer !== '' ? mb_substr($referer, 0, 1000) : null,
+                'is_snapshot' => $snapshot !== [] ? 1 : 0,
+                'snapshot_id' => $snapshot !== [] ? trim((string) ($snapshot['id'] ?? '')) : null,
+                'snapshot_type' => $snapshot !== [] ? trim((string) ($snapshot['type'] ?? '')) : null,
+                // 广告归因维度（32 迁移）：utm_medium/utm_campaign/click_id 值 + 流源平台
+                'utm_medium' => (string) ($ctx['utm_medium'] ?? '') !== '' ? mb_substr((string) $ctx['utm_medium'], 0, 100) : null,
+                'utm_campaign' => (string) ($ctx['utm_campaign'] ?? '') !== '' ? mb_substr((string) $ctx['utm_campaign'], 0, 100) : null,
+                'click_id' => $clickIdVals,
+                'source_platform' => (string) ($ctx['source_platform'] ?? '') !== '' ? mb_substr((string) $ctx['source_platform'], 0, 40) : null,
+                'target_url' => $ctx['target_url'] ?? null,
             ];
             try {
                 Db::insert('response_events', $row);
             } catch (Throwable $e) {
-                // 老库还没跑 008 迁移时降级：宁可丢观测列，也不能把事件本身丢了
-                foreach (['bot_kind', 'bot_score', 'bot_reason', 'bot_platform', 'risk_score', 'risk_band', 'risk_parts', 'fp_weak'] as $k) {
+                // 老库还没跑 008/31 迁移时降级：宁可丢观测/增强列，也不能把事件本身丢了
+                foreach (['bot_kind', 'bot_score', 'bot_reason', 'bot_platform', 'risk_score', 'risk_band', 'risk_parts', 'fp_weak', 'log_tag', 'referer', 'is_snapshot', 'snapshot_id', 'snapshot_type', 'utm_medium', 'utm_campaign', 'click_id', 'source_platform', 'target_url'] as $k) {
                     unset($row[$k]);
                 }
                 Db::insert('response_events', $row);
@@ -1080,6 +1117,20 @@ final class ResponsePool
             return '';
         }
         return substr(hash_hmac('sha256', $ip, (string) (Env::get('APP_SECRET') ?: 'anglersites')), 0, 32);
+    }
+
+    /** click-id 值落库：gclid=xxx; fbclid=yyy（URL 编码，≤500 字符，可查询） */
+    private static function clickIdValuesOf(array $clickIds): ?string
+    {
+        if ($clickIds === []) {
+            return null;
+        }
+        $parts = [];
+        foreach ($clickIds as $k => $v) {
+            $parts[] = $k . '=' . rawurlencode((string) $v);
+        }
+        $s = implode(';', $parts);
+        return strlen($s) <= 500 ? $s : substr($s, 0, 500);
     }
 
     /**
