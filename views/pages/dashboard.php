@@ -28,26 +28,30 @@ $base = '/admin/s/' . $site['slug'];
         <?php elseif ($kind === 'connected'): ?>✅ Meta 广告已连接
         <?php else: ?>🚀 快速接入 Meta 广告<?php endif; ?>
       </div>
-      <div class="meta-warn-reason"><?= Str::h((string) ($metaWarn['reason'] ?? '')) ?></div>
-      <div class="meta-warn-actions">
-        <a class="btn btn-sm <?= $isErr || $isWarn ? 'btn-primary' : '' ?>" href="<?= Str::h((string) ($metaWarn['cta'] ?? ($base . '/ads/meta'))) ?>">
-          <?= in_array($kind, ['expired', 'soon'], true) ? '重新接入 Meta' : ($kind === 'connected' ? '管理 Meta 接入' : '去接入 Meta 广告') ?> →
-        </a>
+      <div class="meta-warn-reason">
         <?php if ($kind === 'notready'): ?>
-          <details class="meta-warn-help">
-            <summary>小白怎么拿到 App ID / Secret？</summary>
+          想让广告效果自动统计到这个站，先点右边按钮授权你的 Facebook 广告账户。
+          <details class="meta-warn-help" style="margin-top:6px">
+            <summary>点不了？先确认这两件事</summary>
             <ol>
-              <li>打开 <a href="https://developers.facebook.com" target="_blank" rel="noopener">developers.facebook.com</a> → 创建应用（Other/Business）。</li>
-              <li>「App 设置 → 基本信息」复制 <b>App ID</b> 和 <b>App Secret</b>。</li>
-              <li>启用产品「Facebook Login」→ 设置 → 有效 OAuth 重定向 URI 填：<code><?= Str::h(AdsMeta::redirectUri()) ?></code>。</li>
-              <li>把自己加为「应用测试员」，让高级权限 ads_management 在你自己的广告账户生效。</li>
-              <li>把 App ID / Secret 交给部署方写进服务器 <code>.env</code>（META_APP_ID / META_APP_SECRET），刷新即可。</li>
+              <li>你的服务器要配好 Meta 应用信息（App ID / App Secret）。</li>
+              <li>你的 Facebook 账号要能管到至少一个广告账户。</li>
+              <li>两项都好了，按钮才会亮起。详见「设置 → 广告投放」。</li>
             </ol>
           </details>
         <?php else: ?>
-          <?php if ($kind === 'connected' && !empty($metaWarn['accounts'])): ?>
-            <a class="muted" href="<?= Str::h($base) ?>/ads/meta" style="font-size:12.5px">查看 <?= (int) $metaWarn['accounts'] ?> 个 Meta 账户 / 停用</a>
-          <?php endif; ?>
+          <?= Str::h((string) ($metaWarn['reason'] ?? '')) ?>
+        <?php endif; ?>
+      </div>
+      <div class="meta-warn-actions">
+        <a class="btn btn-sm <?= $isErr || $isWarn ? 'btn-primary' : '' ?>" href="<?= Str::h((string) ($metaWarn['cta'] ?? ($base . '/ads/meta'))) ?>">
+          <?php if ($kind === 'notready'): ?>了解如何开启 →
+          <?php elseif (in_array($kind, ['expired', 'soon'], true)): ?>重新接入 Meta →
+          <?php elseif ($kind === 'connected'): ?>管理 Meta 接入 →
+          <?php else: ?>一键接入 Meta 广告 →<?php endif; ?>
+        </a>
+        <?php if ($kind === 'connected' && !empty($metaWarn['accounts'])): ?>
+          <a class="muted" href="<?= Str::h($base) ?>/ads/meta" style="font-size:12.5px">查看 <?= (int) $metaWarn['accounts'] ?> 个账户</a>
         <?php endif; ?>
         <?php if (!$isErr && $kind !== 'notready'): ?>
           <button type="button" class="meta-warn-dismiss" onclick="dismissMetaWarn(this)">不再提示</button>

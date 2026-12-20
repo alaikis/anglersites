@@ -31,6 +31,8 @@ ok('仪表盘渲染 metaWarn 面板', str_contains($dash, 'meta-warn') && str_co
 ok('仪表盘传 metaWarn 给视图', str_contains($admin, "'metaWarn' => self::metaWarnState"));
 ok('面板含关闭按钮 + 引导（notready 折叠帮助）', str_contains($dash, 'dismissMetaWarn') && str_contains($dash, 'meta-warn-help'));
 ok('面板按状态切换 CTA 文案', str_contains($dash, '重新接入 Meta') && str_contains($dash, '管理 Meta 接入'));
+ok('notready 默认文案无开发者术语（App ID/Secret 藏在折叠区）', str_contains($dash, '想让广告效果自动统计') && str_contains($dash, '点不了？先确认这两件事') && !str_contains($dash, 'developers.facebook.com'));
+ok('notready CTA 改纯业务文案（了解如何开启）', str_contains($dash, '了解如何开启'));
 ok('仪表盘脚本注入 CSRF 供关闭', str_contains($dash, '__META_DISMISS_CSRF'));
 
 /* 样式 */
