@@ -442,10 +442,11 @@ template_apply（启用）
 3. 开启跟踪需要 `enabled=true`；合规场景建议 `require_consent=true`。
 
 Meta（Facebook）一键接入：
-1. `meta_oauth_start` 返回 OAuth 授权 URL（authorize_url），用站点属主身份发起；未配置 META_APP_ID/SECRET 时 reason=meta_not_configured。
+1. `meta_oauth_start` 返回 OAuth 授权 URL（authorize_url），用站点属主身份发起；未配置 META_APP_ID/SECRET（.env 与平台级兜底均缺）时 reason=meta_not_configured。
 2. `meta_oauth_status` 读取连接状态 + 令牌有效期（expired/soon/days_left）+ 多 Meta 账户列表。
 3. `meta_oauth_disconnect` 断开一键接入（清空 Pixel/CAPI 令牌）。
-4. `meta_setup_checklist` 返回可粘贴的 `.env` 配置块（自动算好 `META_REDIRECT_URI` 回调地址）+ 需人工步骤清单；`.env` 未配时用它生成给部署方的配置片段，配好后调 `meta_oauth_start` 完成一键接入。
+4. `meta_setup_checklist` 返回可粘贴的 `.env` 配置块（自动算好 `META_REDIRECT_URI` 回调地址）+ 需人工步骤清单 + 凭据来源（credential_source：env/platform/none）；`.env` 未配时优先用 `meta_platform_set` 写平台级兜底（app_id + app_secret，无需改服务器 .env），再调 `meta_oauth_start` 完成一键接入。
+5. `meta_platform_get` / `meta_platform_set` 读/写平台级 Meta 应用凭据（settings site_id='0'，.env 未配时的兜底；secret 打码不回显明文，set 时留空保持原值）。
 4. 多账户管理走 `ads_accounts_list` / `ads_account_create`（platform=meta）/ `ads_account_delete`。
 
 广告/下载快配：
@@ -1091,9 +1092,25 @@ MD;
             ],
             [
                 'name' => 'meta_setup_checklist',
-                'description' => 'Meta 广告一键接入「配置清单」：返回 ready 状态、可粘贴的 .env 配置块（自动算好 META_REDIRECT_URI 回调地址）、需人工完成的步骤清单；.env 未配时用于生成给部署方的配置片段',
+                'description' => 'Meta 广告一键接入「配置清单」：返回 ready 状态、可粘贴的 .env 配置块（自动算好 META_REDIRECT_URI 回调地址）、需人工完成的步骤清单；.env 未配时也可用 meta_platform_set 写平台级凭据兜底（无需改服务器 .env）',
                 'scope' => 'site:read',
                 'inputSchema' => $obj(),
+            ],
+            [
+                'name' => 'meta_platform_get',
+                'description' => '读取平台级 Meta 应用配置（settings site_id=\'0\'，.env 未配时的兜底凭据）；app_secret 打码显示，不泄漏明文',
+                'scope' => 'site:read',
+                'inputSchema' => $obj(),
+            ],
+            [
+                'name' => 'meta_platform_set',
+                'description' => '写平台级 Meta 应用配置（.env 未配时兜底）。app_id / app_secret / redirect_uri 均可留空保持原值；secret 留空=保持，新值=覆盖',
+                'scope' => 'site:write',
+                'inputSchema' => $obj([
+                    'app_id' => $str('Meta 开发者应用 App ID（数字串，留空保持）'),
+                    'app_secret' => $str('Meta 应用 App Secret（留空保持，打码不回显明文）'),
+                    'redirect_uri' => $str('可选：写死 OAuth 回调地址（多域名/反代场景；留空保持，留空未设则按访问域名自动算）'),
+                ]),
             ],
             [
                 'name' => 'meta_one_click',
@@ -2142,11 +2159,21 @@ MD;
 
             case 'meta_setup_checklist':
                 // 智能体「Meta 一键接入配置清单」：.env 未配时生成给部署方的可粘贴配置块，
-                // 已配时直接给 authorize_url 让用户浏览器授权（零人工建应用之外的步骤）。
+                // 已配（或平台级兜底已配）时直接给 authorize_url 让用户浏览器授权（零人工建应用之外的步骤）。
                 $redirect = AdsMeta::redirectUri();
                 $envBlock = "META_APP_ID=\nMETA_APP_SECRET=\nMETA_REDIRECT_URI={$redirect}";
                 $ready = AdsMeta::ready();
                 $status = AdsMeta::status($sid);
+                $plat = AdsMeta::platformMasked();
+                $fromEnv = [
+                    'app_id' => trim((string) Env::get('META_APP_ID', '')) !== '',
+                    'app_secret' => trim((string) Env::get('META_APP_SECRET', '')) !== '',
+                    'redirect_uri' => trim((string) Env::get('META_REDIRECT_URI', '')) !== '',
+                ];
+                // 凭据实际来源：.env 已配 → env；否则平台级兜底（platform）；都没 → 未配置
+                $credSource = $fromEnv['app_id'] || $fromEnv['app_secret']
+                    ? 'env'
+                    : (trim((string) ($plat['meta_app_id'] ?? '')) !== '' && trim((string) ($plat['meta_app_secret'] ?? '')) !== '' ? 'platform' : 'none');
                 $next = [];
                 if ($ready && !empty($status['connected'])) {
                     $next = '已连接，无需操作；令牌将自动监控过期。';
@@ -2156,11 +2183,14 @@ MD;
                         ? '把 authorize_url 交给用户浏览器完成授权，回调会自动发现 Pixel 并写入。'
                         : '配置已就绪，可调用 meta_oauth_start 发起授权。';
                 } else {
-                    $next = '把 env_block 交给部署方写入服务器 .env 并刷新；随后调用 meta_oauth_start 完成一键接入。';
+                    $next = '凭据未配置：可用 meta_platform_set 写平台级兜底（app_id + app_secret，无需改服务器 .env），或把 env_block 交给部署方写入服务器 .env；随后调用 meta_oauth_start 完成一键接入。';
                 }
                 return [
                     'ready' => $ready,
                     'connected' => (bool) ($status['connected'] ?? false),
+                    'credential_source' => $credSource,
+                    'env_configured' => $fromEnv,
+                    'platform' => $plat,
                     'env_block' => $envBlock,
                     'redirect_uri' => $redirect,
                     'accounts' => (int) count((array) ($status['accounts'] ?? [])),
@@ -2168,10 +2198,39 @@ MD;
                         '在 https://developers.facebook.com 创建一个 Meta 开发者应用（类型 Other/Business），拿到 App ID 与 App Secret。',
                         '在该应用的 Facebook Login → 设置 → 有效 OAuth 重定向 URI 中登记上方 redirect_uri。',
                         '把自己加为应用测试员（App Testers），让 ads_management 高级权限在你自己的广告账户生效（无需 Meta 平台审批）。',
-                        '把 App ID / App Secret 填入 env_block，交给部署方写进服务器 .env。',
+                        '凭据二选一：① 服务器 .env 填 META_APP_ID / META_APP_SECRET（.env 已配则优先于平台级）；② 智能体直接调 meta_platform_set 写平台级兜底。',
                     ],
                     'next' => $next,
                 ];
+
+            case 'meta_platform_get':
+                // 平台级 Meta 应用配置（site_id='0'）：.env 未配时的兜底凭据；secret 打码
+                $plat = AdsMeta::platformMasked();
+                return [
+                    'platform' => $plat,
+                    'from_env' => [
+                        'app_id' => trim((string) Env::get('META_APP_ID', '')) !== '',
+                        'app_secret' => trim((string) Env::get('META_APP_SECRET', '')) !== '',
+                        'redirect_uri' => trim((string) Env::get('META_REDIRECT_URI', '')) !== '',
+                    ],
+                    'priority_note' => '.env 已配置则 .env 赢；否则用平台级值；再否则为空（一键接入不可用）。',
+                ];
+
+            case 'meta_platform_set':
+                // 写平台级 Meta 应用配置；secret 留空/打码占位 = 保持原值
+                $in = [
+                    'app_id' => (string) ($in['app_id'] ?? ''),
+                    'app_secret' => (string) ($in['app_secret'] ?? ''),
+                    'redirect_uri' => (string) ($in['redirect_uri'] ?? ''),
+                ];
+                $saved = AdsMeta::setPlatform($in);
+                Audit::log('platform.meta_app.mcp_set', $sid, 'settings', null, [
+                    'app_id' => trim((string) ($in['app_id'] ?? '')) !== '',
+                    'app_secret' => trim((string) ($in['app_secret'] ?? '')) !== '',
+                    'redirect_uri' => trim((string) ($in['redirect_uri'] ?? '')) !== '',
+                ]);
+                return ['ok' => true, 'platform' => $saved, 'ready' => AdsMeta::ready()];
+
 
             case 'meta_one_click':
                 // 智能体「一键接入 Meta」：给终端用户一个点开即登录后台的魔法链接，登录后顺路进 Meta 授权。
@@ -2193,6 +2252,13 @@ MD;
                     throw new HttpError('无法确定发起人（站点无成员）', 422, 'VALIDATION');
                 }
                 $ready = AdsMeta::ready();
+                $fromEnv = [
+                    'app_id' => trim((string) Env::get('META_APP_ID', '')) !== '',
+                    'app_secret' => trim((string) Env::get('META_APP_SECRET', '')) !== '',
+                ];
+                $credSource = $fromEnv['app_id'] || $fromEnv['app_secret']
+                    ? 'env'
+                    : (trim((string) (AdsMeta::platformSettings()['meta_app_id'] ?? '')) !== '' && trim((string) (AdsMeta::platformSettings()['meta_app_secret'] ?? '')) !== '' ? 'platform' : 'none');
                 $next = $ready ? '/admin/s/' . rawurlencode((string) $site['slug']) . '/ads/meta/oauth/start' : '/admin/s/' . rawurlencode((string) $site['slug']) . '/ads/meta/wizard';
                 $ml = Auth::magicLink($uid, $next, $ttl);
                 $magicUrl = '/login/magic?token=' . rawurlencode($ml['token']);
@@ -2201,10 +2267,12 @@ MD;
                 return [
                     'user_id' => $uid,
                     'ready' => $ready,
+                    'credential_source' => $credSource,
                     'magic_login_url' => $base . $magicUrl,
                     'authorize_url' => $ready ? self::oauthStartFor($sid, $site)['authorize_url'] : null,
                     'next' => $next,
                     'ttl_sec' => $ml['ttl_sec'],
+                    'note' => $ready ? '' : '未配置凭据（.env 或平台级均未配）：可先调 meta_platform_set 写平台级兜底（app_id + app_secret），再重跑 meta_one_click 获取 authorize_url。',
                 ];
 
             case 'ad_attribution':

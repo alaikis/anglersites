@@ -27,14 +27,81 @@ final class AdsMeta
     public const PIXEL_NAME_KEY = 'ads_meta_pixel_name';
     public const TOKEN_EXPIRES_KEY = 'ads_meta_token_expires_at';
 
+    /** 平台级（site_id='0'）Meta 应用凭据键：后台/MCP 可写，作为 .env 未配置时的兜底 */
+    public const PLATFORM_SITE = '0';
+    public const PLATFORM_APP_ID_KEY = 'meta_app_id';
+    public const PLATFORM_APP_SECRET_KEY = 'meta_app_secret';
+    public const PLATFORM_REDIRECT_URI_KEY = 'meta_redirect_uri';
+
+    /**
+     * 平台级 Meta 应用凭据读取（settings site_id='0'）。
+     * 优先级：.env 已配置则 .env 赢；否则平台设置；否则空。
+     * 返回值仅含「.env 未显式配置」的键对应的平台设置值（trim 后，空串表示未配）。
+     */
+    public static function platformSettings(): array
+    {
+        $g = Settings::all(self::PLATFORM_SITE);
+        return [
+            'meta_app_id' => trim((string) ($g[self::PLATFORM_APP_ID_KEY] ?? '')),
+            'meta_app_secret' => trim((string) ($g[self::PLATFORM_APP_SECRET_KEY] ?? '')),
+            'meta_redirect_uri' => trim((string) ($g[self::PLATFORM_REDIRECT_URI_KEY] ?? '')),
+        ];
+    }
+
+    /**
+     * 写平台级 Meta 应用凭据（site_id='0'）。
+     * 语义：app_id / redirect_uri 留空 = 清空该字段（平台级无「保持原值」概念）；
+     *       app_secret 留空或传回打码占位（'********'）= 保持原值（避免误清密钥），传新值 = 覆盖。
+     * @param array{app_id?:string,app_secret?:string,redirect_uri?:string} $in
+     * @return array 打码后的平台级配置（platformMasked 形状）
+     */
+    public static function setPlatform(array $in): array
+    {
+        $prev = self::platformSettings();
+        $appId = trim((string) ($in['app_id'] ?? ''));
+        $secret = trim((string) ($in['app_secret'] ?? ''));
+        if ($secret === '' || $secret === '********') {
+            $secret = $prev['meta_app_secret'];
+        }
+        $redirect = trim((string) ($in['redirect_uri'] ?? ''));
+        Settings::set(self::PLATFORM_SITE, self::PLATFORM_APP_ID_KEY, $appId);
+        Settings::set(self::PLATFORM_SITE, self::PLATFORM_APP_SECRET_KEY, $secret);
+        Settings::set(self::PLATFORM_SITE, self::PLATFORM_REDIRECT_URI_KEY, $redirect);
+        Audit::log('platform.meta_app.update', self::PLATFORM_SITE, 'settings', null, [
+            'meta_app_id' => $appId !== '', 'meta_app_secret' => $secret !== '', 'meta_redirect_uri' => $redirect !== '',
+        ]);
+        return self::platformMasked();
+    }
+
+    /** 平台级凭据对外展示（secret 打码，不泄漏明文） */
+    public static function platformMasked(): array
+    {
+        $p = self::platformSettings();
+        $p['meta_app_secret_masked'] = $p['meta_app_secret'] !== ''
+            ? (strlen($p['meta_app_secret']) <= 8
+                ? str_repeat('*', strlen($p['meta_app_secret']))
+                : substr($p['meta_app_secret'], 0, 3) . '******' . substr($p['meta_app_secret'], -3))
+            : '';
+        $p['meta_app_secret_set'] = $p['meta_app_secret'] !== '';
+        return $p;
+    }
+
     public static function appId(): string
     {
-        return trim((string) Env::get('META_APP_ID', ''));
+        $env = trim((string) Env::get('META_APP_ID', ''));
+        if ($env !== '') {
+            return $env;
+        }
+        return self::platformSettings()['meta_app_id'];
     }
 
     public static function appSecret(): string
     {
-        return trim((string) Env::get('META_APP_SECRET', ''));
+        $env = trim((string) Env::get('META_APP_SECRET', ''));
+        if ($env !== '') {
+            return $env;
+        }
+        return self::platformSettings()['meta_app_secret'];
     }
 
     public static function ready(): bool
@@ -65,6 +132,10 @@ final class AdsMeta
         $explicit = trim((string) Env::get('META_REDIRECT_URI', ''));
         if ($explicit !== '') {
             return $explicit;
+        }
+        $fromPlatform = self::platformSettings()['meta_redirect_uri'];
+        if ($fromPlatform !== '') {
+            return $fromPlatform;
         }
         $base = rtrim((string) ($baseUrl ?? self::baseUrl()), '/');
         return $base . self::callbackPath();

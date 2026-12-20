@@ -1387,6 +1387,14 @@ final class Admin
     {
         $c = self::ctx((string) $args['site'], 'settings');
         $sid = (string) $c['site']['id'];
+        $c['platform'] = AdsMeta::platformMasked();
+        $c['platformEnv'] = [
+            'app_id' => trim((string) Env::get('META_APP_ID', '')) !== '',
+            'app_secret' => trim((string) Env::get('META_APP_SECRET', '')) !== '',
+            'redirect_uri' => trim((string) Env::get('META_REDIRECT_URI', '')) !== '',
+        ];
+        $c['platformRole'] = Access::roleOf($sid, (string) $c['user']['id']);
+        $c['canEditPlatform'] = in_array($c['platformRole'], ['owner', 'admin'], true);
         Res::html(Views::admin('settings', [
             'site' => $c['site'],
             'settings' => Settings::all($sid),
@@ -1401,6 +1409,10 @@ final class Admin
                 'countries' => Dicts::countries(),
                 'currencies' => Dicts::currencies(),
             ],
+            'platform' => $c['platform'],
+            'platformEnv' => $c['platformEnv'],
+            'platformRole' => $c['platformRole'],
+            'canEditPlatform' => $c['canEditPlatform'],
         ], $c, '设置'));
     }
 
@@ -1766,6 +1778,27 @@ final class Admin
             'env_block' => $envBlock,
             'status' => AdsMeta::status($sid),
         ], $c, 'Meta 应用配置向导'));
+    }
+
+    /** 保存平台级 Meta 应用配置；只有 owner/admin 可改，secret 留空保持原值 */
+    public static function metaPlatformSettingsSave(array $args): void
+    {
+        Auth::assertCsrf();
+        $c = self::ctx((string) $args['site'], 'settings');
+        $sid = (string) $c['site']['id'];
+        $role = Access::roleOf($sid, (string) $c['user']['id']);
+        if (!in_array($role, ['owner', 'admin'], true)) {
+            self::go((string) $c['site']['slug'], '/settings#ads', '', '仅站点所有者或管理员可修改平台级 Meta 应用配置');
+            return;
+        }
+        $post = Req::body();
+        AdsMeta::setPlatform([
+            'app_id' => (string) ($post['meta_app_id'] ?? ''),
+            'app_secret' => (string) ($post['meta_app_secret'] ?? ''),
+            'redirect_uri' => (string) ($post['meta_redirect_uri'] ?? ''),
+        ]);
+        Audit::log('platform.meta_app.save', $sid, 'settings', null, ['role' => $role]);
+        self::go((string) $c['site']['slug'], '/settings#ads', '平台级 Meta 应用配置已保存');
     }
 
     /**

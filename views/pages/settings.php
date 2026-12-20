@@ -375,6 +375,61 @@ if ($curCurrency !== '' && !in_array($curCurrency, $currencyCodes, true)) {
       <div class="hint muted" style="margin-bottom:var(--s3)">转化金额的默认货币取「本地化」里的站点货币。</div>
       <button class="btn btn-primary" type="submit">保存广告设置</button>
     </form>
+
+    <?php
+    // 平台级 Meta 应用配置（settings site_id='0'）：.env 未配时的兜底凭据
+    $plat = (array) ($platform ?? []);
+    $platEnv = (array) ($platformEnv ?? []);
+    $canEditPlatform = (bool) ($canEditPlatform ?? false);
+    $platSecretSet = !empty($plat['meta_app_secret_set']);
+    $platSecretMasked = (string) ($plat['meta_app_secret_masked'] ?? '');
+    $platRedirect = (string) ($plat['meta_redirect_uri'] ?? '');
+    $platAppId = (string) ($plat['meta_app_id'] ?? '');
+    ?>
+    <div class="card" id="meta-platform" style="margin-bottom:var(--s4);margin-top:var(--s4)">
+      <div class="card-head">
+        <h2>平台级 Meta 应用配置</h2>
+        <span class="muted" style="font-size:12.5px">平台级配置 · 所有站点共用 · 作为 .env 未配置时的兜底凭据</span>
+      </div>
+      <form method="post" action="<?= Str::h($base) ?>/settings/meta/platform" class="card-pad">
+        <input type="hidden" name="_csrf" value="<?= Str::h(Auth::csrf()) ?>">
+        <div class="hint muted" style="font-size:12.5px;margin-bottom:var(--s3);line-height:1.7">
+          优先级：<b>.env 已配置则 .env 赢</b>；否则用这里填的平台级值；再否则为空（一键接入不可用）。
+          当前实例 .env：Meta App ID <?= !empty($platEnv['app_id']) ? '已配置' : '未配置' ?> ·
+          App Secret <?= !empty($platEnv['app_secret']) ? '已配置' : '未配置' ?> ·
+          Redirect URI <?= !empty($platEnv['redirect_uri']) ? '已配置' : '未配置' ?>。
+        </div>
+        <?php if (!$canEditPlatform): ?>
+          <div class="hint" style="font-size:12.5px;margin-bottom:var(--s3);color:var(--c-warn)">
+            你当前是<?= Str::h((string) ($platformRole ?? '')) ?>角色，平台级配置仅站点所有者/管理员可修改。下方为只读展示。
+          </div>
+        <?php endif; ?>
+        <div class="grid-2">
+          <div class="field">
+            <label for="plat-app-id">Meta App ID</label>
+            <input type="text" id="plat-app-id" name="meta_app_id" value="<?= Str::h($platAppId) ?>"
+                   placeholder="1234567890" autocomplete="off" <?= $canEditPlatform ? '' : 'disabled' ?>>
+            <div class="hint">Meta 开发者应用的 App ID（数字串）。</div>
+          </div>
+          <div class="field">
+            <label for="plat-app-secret">Meta App Secret</label>
+            <input type="password" id="plat-app-secret" name="meta_app_secret" value=""
+                   placeholder="<?= $platSecretSet ? '已保存（' . Str::h($platSecretMasked) . '，留空保持不变）' : '未设置' ?>"
+                   autocomplete="new-password" <?= $canEditPlatform ? '' : 'disabled' ?>>
+            <div class="hint"><?= $platSecretSet ? '已打码显示；留空保存则保持原值，填入新值则覆盖。' : '填入 App Secret 后保存。' ?></div>
+          </div>
+        </div>
+        <div class="field">
+          <label for="plat-redirect">Meta OAuth 回调地址（可选）</label>
+          <input type="text" id="plat-redirect" name="meta_redirect_uri" value="<?= Str::h($platRedirect) ?>"
+                 placeholder="<?= Str::h(AdsMeta::redirectUri()) ?>" autocomplete="off" <?= $canEditPlatform ? '' : 'disabled' ?>>
+          <div class="hint">多域名/反代场景写死回调地址；留空则按访问域名自动算（当前默认 <?= Str::h(AdsMeta::redirectUri()) ?>）。</div>
+        </div>
+        <?php if ($canEditPlatform): ?>
+          <button class="btn btn-primary" type="submit">保存平台级 Meta 配置</button>
+        <?php endif; ?>
+      </form>
+    </div>
   </div>
 </section>
 
