@@ -63,6 +63,24 @@ ok('MCP meta_oauth_disconnect dispatch case 存在', str_contains($mcp, "case 'm
 ok('meta_oauth_start 未配置时返回 meta_not_configured', str_contains($mcp, 'meta_not_configured'));
 ok('meta_oauth_status 调 AdsMeta::status', str_contains($mcp, "AdsMeta::status(\$sid)"));
 ok('meta_oauth_disconnect 调 AdsMeta::disconnect', str_contains($mcp, "AdsMeta::disconnect(\$sid)"));
+ok('MCP meta_setup_checklist 定义存在', str_contains($mcp, "'name' => 'meta_setup_checklist'"));
+ok('MCP meta_setup_checklist dispatch case 存在', str_contains($mcp, "case 'meta_setup_checklist'"));
+ok('checklist 生成可粘贴 env_block（含 META_REDIRECT_URI）', str_contains($mcp, 'META_REDIRECT_URI={$redirect}'));
+ok('checklist 返回人工步骤清单', str_contains($mcp, "'manual_steps'"));
+ok('meta_oauth_start 复用 oauthStartFor 助手', str_contains($mcp, "function oauthStartFor") && str_contains($mcp, "return self::oauthStartFor(\$sid, \$site)"));
+
+echo "\n== 部署方 Meta 应用配置向导（源码级） ==\n";
+ok('路由 GET /ads/meta/wizard 存在', str_contains($index, '/ads/meta/wizard') && str_contains($index, 'metaWizard'));
+ok('Admin::metaWizard 方法存在', str_contains($admin, 'function metaWizard'));
+ok('metaWizard 渲染 ads_meta_wizard 视图', str_contains($admin, "Views::admin('ads_meta_wizard'"));
+$wizardView = $root . '/views/pages/ads_meta_wizard.php';
+ok('向导视图存在', is_file($wizardView));
+if (is_file($wizardView)) {
+    $wz = (string) file_get_contents($wizardView);
+    ok('向导含 4 步指引（建应用/填回调/.env/接入）', str_contains($wz, '创建应用') && str_contains($wz, '有效 OAuth 重定向') && str_contains($wz, '一键接入'));
+    ok('向导提供可复制 .env 块 + 复制按钮', str_contains($wz, 'id="env-block"') && str_contains($wz, 'copyEnvBlock'));
+    ok('向导链接回 Meta 状态页', str_contains($wz, '/ads/meta'));
+}
 
 echo "\n== 视图接线（源码级） ==\n";
 $metaView = $root . '/views/pages/ads_meta.php';

@@ -41,7 +41,7 @@ $ready = AdsMeta::ready();
       <?php if ($ready): ?>
         <a class="btn btn-primary" href="<?= Str::h($base) ?>/ads/meta/oauth/start"><?= $connected ? '重新接入' : '一键接入 Meta 广告' ?></a>
       <?php else: ?>
-        <span class="badge badge-warn">需在 .env 配置 META_APP_ID / META_APP_SECRET</span>
+        <a class="btn btn-primary" href="<?= Str::h($base) ?>/ads/meta/wizard">配置 Meta 应用（部署方）</a>
       <?php endif; ?>
       <?php if ($connected): ?>
         <form method="post" action="<?= Str::h($base) ?>/ads/meta/oauth/disconnect" style="display:inline">

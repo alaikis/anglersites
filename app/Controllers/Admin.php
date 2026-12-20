@@ -602,12 +602,12 @@ final class Admin
         $sid = (string) $site['id'];
         $base = '/admin/s/' . rawurlencode((string) $site['slug']);
         if (!class_exists('AdsMeta') || !AdsMeta::ready()) {
-            // 未配 .env 凭据：强制显示（部署问题，不记忆关闭）
+            // 未配 .env 凭据：强制显示（部署问题，不记忆关闭），CTA 指向部署方配置向导
             return [
                 'show' => true,
                 'kind' => 'notready',
-                'reason' => '需在 .env 配置 META_APP_ID / META_APP_SECRET 才能一键接入 Meta 广告。',
-                'cta' => $base . '/ads/meta',
+                'reason' => '想让广告自动统计，需部署方一次性配置 Meta 应用。点「了解如何开启」看截图式步骤。',
+                'cta' => $base . '/ads/meta/wizard',
                 'accounts' => 0,
             ];
         }
@@ -1746,6 +1746,26 @@ final class Admin
             'site' => $c['site'],
             'status' => $status,
         ], $c, 'Meta 一键接入'));
+    }
+
+    /**
+     * 部署方专用「Meta 应用一次性配置向导」：把建 Meta 开发者应用的截图式步骤 +
+     * 可复制的 .env 配置块（自动算好的 META_REDIRECT_URI 回调地址）+ 唯一人工步骤展示出来。
+     * GET /admin/s/{site}/ads/meta/wizard。
+     */
+    public static function metaWizard(array $args): void
+    {
+        $c = self::ctx((string) $args['site'], 'settings');
+        $sid = (string) $c['site']['id'];
+        $redirect = AdsMeta::redirectUri();
+        $envBlock = "META_APP_ID=\nMETA_APP_SECRET=\nMETA_REDIRECT_URI={$redirect}";
+        Res::html(Views::admin('ads_meta_wizard', [
+            'site' => $c['site'],
+            'ready' => AdsMeta::ready(),
+            'redirect' => $redirect,
+            'env_block' => $envBlock,
+            'status' => AdsMeta::status($sid),
+        ], $c, 'Meta 应用配置向导'));
     }
 
     /**

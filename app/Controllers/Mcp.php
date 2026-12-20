@@ -445,6 +445,7 @@ Meta（Facebook）一键接入：
 1. `meta_oauth_start` 返回 OAuth 授权 URL（authorize_url），用站点属主身份发起；未配置 META_APP_ID/SECRET 时 reason=meta_not_configured。
 2. `meta_oauth_status` 读取连接状态 + 令牌有效期（expired/soon/days_left）+ 多 Meta 账户列表。
 3. `meta_oauth_disconnect` 断开一键接入（清空 Pixel/CAPI 令牌）。
+4. `meta_setup_checklist` 返回可粘贴的 `.env` 配置块（自动算好 `META_REDIRECT_URI` 回调地址）+ 需人工步骤清单；`.env` 未配时用它生成给部署方的配置片段，配好后调 `meta_oauth_start` 完成一键接入。
 4. 多账户管理走 `ads_accounts_list` / `ads_account_create`（platform=meta）/ `ads_account_delete`。
 
 广告/下载快配：
@@ -1086,6 +1087,12 @@ MD;
                 'name' => 'meta_oauth_disconnect',
                 'description' => '断开 Meta 一键接入（清空 Pixel/CAPI 令牌与连接标记）',
                 'scope' => 'site:write',
+                'inputSchema' => $obj(),
+            ],
+            [
+                'name' => 'meta_setup_checklist',
+                'description' => 'Meta 广告一键接入「配置清单」：返回 ready 状态、可粘贴的 .env 配置块（自动算好 META_REDIRECT_URI 回调地址）、需人工完成的步骤清单；.env 未配时用于生成给部署方的配置片段',
+                'scope' => 'site:read',
                 'inputSchema' => $obj(),
             ],
             [
@@ -2116,31 +2123,7 @@ MD;
                 return $out;
 
             case 'meta_oauth_start':
-                if (!AdsMeta::ready()) {
-                    return ['authorize_url' => null, 'reason' => 'meta_not_configured'];
-                }
-                // 取站点属主（owner）作为 state 的 user_id；缺 owner 则回退首个成员
-                $owner = Db::one(
-                    'SELECT user_id FROM site_members WHERE site_id = ? AND role = ? ORDER BY created_at ASC LIMIT 1',
-                    [$sid, 'owner']
-                );
-                $uid = $owner !== null ? (string) $owner['user_id'] : '';
-                if ($uid === '') {
-                    $first = Db::one(
-                        'SELECT user_id FROM site_members WHERE site_id = ? ORDER BY created_at ASC LIMIT 1',
-                        [$sid]
-                    );
-                    $uid = $first !== null ? (string) $first['user_id'] : '';
-                }
-                if ($uid === '') {
-                    // 兜底：用 PAT 属主或站点 owner_id
-                    $uid = (string) ($site['owner_id'] ?? '');
-                }
-                if ($uid === '') {
-                    throw new HttpError('无法确定 Meta OAuth 发起人（站点无成员）', 422, 'VALIDATION');
-                }
-                $state = AdsMeta::makeState($sid, $uid);
-                return ['authorize_url' => AdsMeta::authorizeUrl($state, AdsMeta::redirectUri()), 'user_id' => $uid];
+                return self::oauthStartFor($sid, $site);
 
             case 'meta_oauth_status':
                 return AdsMeta::status($sid);
@@ -2148,6 +2131,39 @@ MD;
             case 'meta_oauth_disconnect':
                 AdsMeta::disconnect($sid);
                 return ['ok' => true];
+
+            case 'meta_setup_checklist':
+                // 智能体「Meta 一键接入配置清单」：.env 未配时生成给部署方的可粘贴配置块，
+                // 已配时直接给 authorize_url 让用户浏览器授权（零人工建应用之外的步骤）。
+                $redirect = AdsMeta::redirectUri();
+                $envBlock = "META_APP_ID=\nMETA_APP_SECRET=\nMETA_REDIRECT_URI={$redirect}";
+                $ready = AdsMeta::ready();
+                $status = AdsMeta::status($sid);
+                $next = [];
+                if ($ready && !empty($status['connected'])) {
+                    $next = '已连接，无需操作；令牌将自动监控过期。';
+                } elseif ($ready) {
+                    $oauth = self::oauthStartFor($sid, $site);
+                    $next = is_array($oauth) && !empty($oauth['authorize_url'])
+                        ? '把 authorize_url 交给用户浏览器完成授权，回调会自动发现 Pixel 并写入。'
+                        : '配置已就绪，可调用 meta_oauth_start 发起授权。';
+                } else {
+                    $next = '把 env_block 交给部署方写入服务器 .env 并刷新；随后调用 meta_oauth_start 完成一键接入。';
+                }
+                return [
+                    'ready' => $ready,
+                    'connected' => (bool) ($status['connected'] ?? false),
+                    'env_block' => $envBlock,
+                    'redirect_uri' => $redirect,
+                    'accounts' => (int) count((array) ($status['accounts'] ?? [])),
+                    'manual_steps' => [
+                        '在 https://developers.facebook.com 创建一个 Meta 开发者应用（类型 Other/Business），拿到 App ID 与 App Secret。',
+                        '在该应用的 Facebook Login → 设置 → 有效 OAuth 重定向 URI 中登记上方 redirect_uri。',
+                        '把自己加为应用测试员（App Testers），让 ads_management 高级权限在你自己的广告账户生效（无需 Meta 平台审批）。',
+                        '把 App ID / App Secret 填入 env_block，交给部署方写进服务器 .env。',
+                    ],
+                    'next' => $next,
+                ];
 
             case 'ad_attribution':
                 $days = isset($in['days']) ? max(1, min(400, (int) $in['days'])) : 30;
@@ -2968,6 +2984,39 @@ MD;
         }
         [$e, $p] = explode(':', $decoded, 2);
         return [$e, $p];
+    }
+
+    /**
+     * Meta 一键接入：构造 OAuth authorize_url（meta_oauth_start 与 meta_setup_checklist 共用）。
+     * 未配置 META_APP_ID/SECRET 时返回 reason=meta_not_configured（不抛错，供智能体生成 .env 配置块）。
+     * @return array{authorize_url:?string,user_id?:string,reason?:string}
+     */
+    private static function oauthStartFor(string $sid, array $site): array
+    {
+        if (!AdsMeta::ready()) {
+            return ['authorize_url' => null, 'reason' => 'meta_not_configured'];
+        }
+        // 取站点属主（owner）作为 state 的 user_id；缺 owner 则回退首个成员，再兜底站点 owner_id
+        $owner = Db::one(
+            'SELECT user_id FROM site_members WHERE site_id = ? AND role = ? ORDER BY created_at ASC LIMIT 1',
+            [$sid, 'owner']
+        );
+        $uid = $owner !== null ? (string) $owner['user_id'] : '';
+        if ($uid === '') {
+            $first = Db::one(
+                'SELECT user_id FROM site_members WHERE site_id = ? ORDER BY created_at ASC LIMIT 1',
+                [$sid]
+            );
+            $uid = $first !== null ? (string) $first['user_id'] : '';
+        }
+        if ($uid === '') {
+            $uid = (string) ($site['owner_id'] ?? '');
+        }
+        if ($uid === '') {
+            throw new HttpError('无法确定 Meta OAuth 发起人（站点无成员）', 422, 'VALIDATION');
+        }
+        $state = AdsMeta::makeState($sid, $uid);
+        return ['authorize_url' => AdsMeta::authorizeUrl($state, AdsMeta::redirectUri()), 'user_id' => $uid];
     }
 
     /**
