@@ -33,6 +33,27 @@ final class AdsMeta
     public const PLATFORM_APP_SECRET_KEY = 'meta_app_secret';
     public const PLATFORM_REDIRECT_URI_KEY = 'meta_redirect_uri';
 
+    /** 向导第 1 步“已在 Meta 建应用”的站点级确认标志 */
+    public const WIZARD_APP_READY_KEY = 'meta_wizard_app_ready';
+
+    /** 读取站点级向导第 1 步确认标志 */
+    public static function wizardAppReady(string $siteId): bool
+    {
+        return Settings::get($siteId, self::WIZARD_APP_READY_KEY) === '1';
+    }
+
+    /** 标记站点级向导第 1 步已完成（用户在 Meta 控制台建好了应用） */
+    public static function markWizardAppReady(string $siteId): void
+    {
+        Settings::set($siteId, self::WIZARD_APP_READY_KEY, '1');
+    }
+
+    /** 清除站点级向导第 1 步确认标志（断开接入或重置向导时调用） */
+    public static function clearWizardAppReady(string $siteId): void
+    {
+        Settings::del($siteId, self::WIZARD_APP_READY_KEY);
+    }
+
     /**
      * 平台级 Meta 应用凭据读取（settings site_id='0'）。
      * 优先级：.env 已配置则 .env 赢；否则平台设置；否则空。

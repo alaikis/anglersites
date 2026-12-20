@@ -8,9 +8,13 @@ $redirectNow = (string) ($redirect ?? '');
 $credSource = $ready ? ($appId !== '' ? 'platform' : 'env') : 'none';
 // 步骤完成度：1=在 Meta 建应用并拿到凭据（ready 代表 App ID/Secret 已可发起授权）
 // 2=填写应用凭据表单  3=完成一键授权
-$step1Done = $ready;
+$step1Done = $ready || !empty($status['connected']);
 $step2Done = $step1Done;
 $step3Done = $ready && !empty($status['connected']);
+// 当前应显示的步骤：只渲染一个内容区（与步骤器同步）
+$curStep = $step3Done ? 3 : ($step2Done ? 3 : ($step1Done ? 2 : 1));
+// 用户点“我已完成”后进入第 2 步表单；保存后进入第 3 步
+$curStep = isset($wizard_ack_app_ready) && $wizard_ack_app_ready ? 2 : $curStep;
 ?>
 <div class="page-head">
   <div>
@@ -39,20 +43,21 @@ $step3Done = $ready && !empty($status['connected']);
 
 <!-- 步骤器 -->
 <div class="msteps" style="margin-bottom:var(--s4)">
-  <div class="mstep <?= $step1Done ? 'mstep-done' : 'mstep-active' ?>">
+  <div class="mstep <?= $step1Done ? 'mstep-done' : ($curStep === 1 ? 'mstep-active' : '') ?>">
     <div class="mstep-n"><?= $step1Done ? '✓' : '1' ?></div><div class="mstep-t">在 Meta 建应用</div><div class="mstep-d">人工一次</div>
   </div>
   <div class="mstep-line <?= $step2Done ? 'mstep-line-done' : '' ?>"></div>
-  <div class="mstep <?= $step2Done ? 'mstep-done' : (($step1Done || $step3Done) ? 'mstep-active' : '') ?>">
+  <div class="mstep <?= $step2Done ? 'mstep-done' : ($curStep === 2 ? 'mstep-active' : '') ?>">
     <div class="mstep-n"><?= $step2Done ? '✓' : '2' ?></div><div class="mstep-t">填写应用凭据</div><div class="mstep-d">表单提交</div>
   </div>
   <div class="mstep-line <?= ($ready || $step3Done) ? 'mstep-line-done' : '' ?>"></div>
-  <div class="mstep <?= $step3Done ? 'mstep-done' : ($ready ? 'mstep-active' : '') ?>">
+  <div class="mstep <?= $step3Done ? 'mstep-done' : ($curStep === 3 ? 'mstep-active' : '') ?>">
     <div class="mstep-n"><?= $step3Done ? '✓' : '3' ?></div><div class="mstep-t">一键授权</div><div class="mstep-d"><?= $step3Done ? '已连接' : '点一下' ?></div>
   </div>
 </div>
 
-<!-- 第 1 步 -->
+<?php if ($curStep === 1): ?>
+<!-- 第 1 步：未确认/未配置 Meta 应用凭据时，只显示“建应用 + 下一步去表单” -->
 <div class="card" style="margin-bottom:var(--s4)">
   <div class="card-head"><h2>第 1 步 · 在 Meta 建一个应用（唯一人工步骤）</h2></div>
   <div class="card-pad">
@@ -70,11 +75,16 @@ $step3Done = $ready && !empty($status['connected']);
       <code class="mono"><?= Str::h($redirectNow) ?></code>
       <button type="button" class="btn btn-sm" data-copy="<?= Str::h($redirectNow) ?>">复制</button>
     </div>
-    <p class="muted" style="font-size:12.5px;margin:8px 0 0">为什么必须人工建应用：Meta 平台没有“用 API 创建应用”的接口，这是全行业规则；建好后终端用户全程只点“授权”，碰不到这些。</p>
+    <p class="muted" style="font-size:12.5px;margin:8px 0 12px">为什么必须人工建应用：Meta 平台没有“用 API 创建应用”的接口，这是全行业规则；建好后终端用户全程只点“授权”，碰不到这些。</p>
+    <form method="post" action="<?= Str::h($base) ?>/ads/meta/wizard">
+      <input type="hidden" name="_csrf" value="<?= Str::h($csrf) ?>">
+      <input type="hidden" name="wizard_ack_app_ready" value="1">
+      <button type="submit" class="btn btn-primary">我已完成，下一步填写凭据 →</button>
+    </form>
   </div>
 </div>
-
-<!-- 第 2 步：表单提交 -->
+<?php elseif ($curStep === 2): ?>
+<!-- 第 2 步：已确认建应用（或已配过凭据），只显示表单 -->
 <div class="card" style="margin-bottom:var(--s4)">
   <div class="card-head"><h2>第 2 步 · 填写应用凭据（表单保存，无需改 .env）</h2></div>
   <div class="card-pad">
@@ -94,31 +104,32 @@ $step3Done = $ready && !empty($status['connected']);
         <p class="muted" style="font-size:12px;margin:4px 0 0">留空则用上方自动算出的真实回调；多域名/反代 Host 不一致时再填。</p>
       </div>
       <div class="row" style="gap:8px;flex-wrap:wrap;align-items:center">
-        <button type="submit" class="btn btn-primary">保存凭据</button>
+        <button type="submit" class="btn btn-primary">保存凭据，进入第 3 步 →</button>
         <span class="muted" style="font-size:12.5px">保存后立即生效，无需重启/改服务器文件。</span>
       </div>
     </form>
-    <?php if ($ready): ?>
-      <div class="alert alert-ok" style="margin-top:12px">✅ 已配置（<?= $credSource === 'env' ? '来自服务器 .env' : '来自后台配置' ?>）。可直接进入第 3 步。</div>
-    <?php endif; ?>
   </div>
 </div>
-
-<!-- 第 3 步：一键授权 -->
+<?php else: ?>
+<!-- 第 3 步：凭据已就绪或已连接，只显示一键授权/管理 -->
 <div class="card" style="margin-bottom:var(--s4)">
   <div class="card-head"><h2>第 3 步 · 一键授权广告账户</h2></div>
   <div class="card-pad">
     <?php if ($ready): ?>
       <p style="font-size:13.5px;margin:0 0 10px">凭据就绪。点下方按钮会跳到 Facebook 登录并授权，系统自动发现你的 Pixel / 广告账户，开启客户端 + 服务端 CAPI 双通道。</p>
       <div class="row" style="gap:8px;flex-wrap:wrap">
-        <a class="btn btn-primary" href="<?= Str::h($base) ?>/ads/meta/oauth/start">一键接入 Meta 广告 →</a>
+        <a class="btn btn-primary" href="<?= Str::h($base) ?>/ads/meta/oauth/start"><?= $step3Done ? '重新接入 Meta 广告 →' : '一键接入 Meta 广告 →' ?></a>
         <a class="btn" href="<?= Str::h($base) ?>/ads/meta">看 Meta 状态页 →</a>
       </div>
+      <?php if ($step3Done): ?>
+        <div class="alert alert-ok" style="margin-top:12px">✅ 当前已连接。可随时重新接入或停用账户。</div>
+      <?php endif; ?>
     <?php else: ?>
       <p style="font-size:13px;color:var(--c-muted)">完成第 2 步保存凭据后，这里会亮起授权按钮。</p>
     <?php endif; ?>
   </div>
 </div>
+<?php endif; ?>
 
 <script>
 (function(){

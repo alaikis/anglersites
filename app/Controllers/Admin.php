@@ -1775,6 +1775,7 @@ final class Admin
         Res::html(Views::admin('ads_meta_wizard', [
             'site' => $c['site'],
             'ready' => AdsMeta::ready(),
+            'wizard_app_ready' => AdsMeta::wizardAppReady($sid),
             'redirect' => $redirect,
             'env_block' => $envBlock,
             'platform' => $plat,
@@ -1799,11 +1800,19 @@ final class Admin
             return;
         }
         $post = Req::body();
+        // 第 1 步“我已完成”确认：不写平台凭据，只记录站点级向导状态，让用户从第 1 步进入第 2 步
+        if (!empty($post['wizard_ack_app_ready'])) {
+            AdsMeta::markWizardAppReady($sid);
+            Audit::log('platform.meta_app.wizard_ack_app_ready', $sid, 'settings', null, ['role' => $role]);
+            self::go((string) $c['site']['slug'], '/ads/meta/wizard', '已确认第 1 步，请填写 App ID / App Secret');
+            return;
+        }
         AdsMeta::setPlatform([
             'app_id' => (string) ($post['meta_app_id'] ?? ''),
             'app_secret' => (string) ($post['meta_app_secret'] ?? ''),
             'redirect_uri' => (string) ($post['meta_redirect_uri'] ?? ''),
         ]);
+        AdsMeta::markWizardAppReady($sid);
         Audit::log('platform.meta_app.wizard_save', $sid, 'settings', null, ['role' => $role]);
         $msg = AdsMeta::ready() ? 'Meta 应用凭据已保存，可进入第 3 步一键接入' : '已保存；请确认 App ID 与 App Secret 都填写后保存';
         self::go((string) $c['site']['slug'], '/ads/meta/wizard', $msg);
