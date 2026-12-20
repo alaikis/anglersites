@@ -1,6 +1,6 @@
 <?php
 /**
- * 可视化字段编辑器（内容模型里的字段结构）
+ * 可视化字段编辑器（内容类型里的字段结构）
  * 用法：Views::render('partial/field_editor', ['rows' => $collection['fields'] ?? [], 'types' => $types])
  * 提交方式：fields[i][slug] / [label] / [type] / [required]，后端走 Collections::syncFields()
  * @var array $rows
@@ -83,7 +83,7 @@ $renderRow = static function (string $idx, array $f) use ($types, $typeLabels): 
   </div>
   <div class="row" style="gap:var(--s2);margin-top:var(--s3)">
     <button type="button" class="btn btn-sm" data-field-add>+ 添加字段</button>
-    <span class="hint" style="margin:0">字段标识建议用下划线；改标识等于新建字段，原数据仍留在条目里但不再显示。</span>
+    <span class="hint" style="margin:0">字段标识建议用下划线；改标识等于新建字段，原数据仍留在文章里但不再显示。</span>
   </div>
   <template data-field-template><?= $renderRow('__i__', []) ?></template>
 </div>

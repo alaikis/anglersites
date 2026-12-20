@@ -92,7 +92,7 @@ const AnglerSites = (() => {
   }
 
 
-  /* ---------- 字段结构编辑器（内容模型 / 条目页共用） ---------- */
+  /* ---------- 字段结构编辑器（内容类型 / 文章页共用） ---------- */
   let fieldSeq = 0;
 
   function fieldRowHtml(root) {

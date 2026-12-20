@@ -107,6 +107,16 @@ final class AdsMeta
         return $p;
     }
 
+    /** 当前实例 .env 里已显式配置了哪些 Meta 应用键（仅判断“是否已配”，不回显值） */
+    public static function envConfigured(): array
+    {
+        return [
+            'app_id' => trim((string) Env::get('META_APP_ID', '')) !== '',
+            'app_secret' => trim((string) Env::get('META_APP_SECRET', '')) !== '',
+            'redirect_uri' => trim((string) Env::get('META_REDIRECT_URI', '')) !== '',
+        ];
+    }
+
     public static function appId(): string
     {
         $env = trim((string) Env::get('META_APP_ID', ''));

@@ -5,7 +5,7 @@ $base = '/admin/s/' . $site['slug'];
 <div class="page-head">
   <div>
     <h1>多语言</h1>
-    <div class="sub">注册站点语言、设默认语言。前台按访客语言（cookie → 浏览器 → 默认）渲染对应条目版本，并输出 hreflang。</div>
+    <div class="sub">注册站点语言、设默认语言。前台按访客语言（cookie → 浏览器 → 默认）渲染对应文章版本，并输出 hreflang。</div>
   </div>
 </div>
 
@@ -33,7 +33,7 @@ $base = '/admin/s/' . $site['slug'];
                   <button class="btn btn-sm" type="submit">设为默认</button>
                 </form>
               <?php endif; ?>
-              <form method="post" action="<?= Str::h($base) ?>/languages/delete" style="margin:0" onsubmit="return confirm('移除语言 <?= Str::h($tag) ?>？该语言的条目版本不会被删除。')">
+              <form method="post" action="<?= Str::h($base) ?>/languages/delete" style="margin:0" onsubmit="return confirm('移除语言 <?= Str::h($tag) ?>？该语言的文章版本不会被删除。')">
                 <input type="hidden" name="_csrf" value="<?= Str::h(Auth::csrf()) ?>">
                 <input type="hidden" name="tag" value="<?= Str::h($tag) ?>">
                 <button class="btn btn-sm btn-danger" type="submit">移除</button>

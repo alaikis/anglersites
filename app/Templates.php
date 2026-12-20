@@ -58,7 +58,7 @@ final class Templates
     <article class="as-card"><h3>多站点 · 多域名</h3><p>一个账号管理多个站点、绑定多域名，各自独立内容与外观。</p></article>
     <article class="as-card"><h3>可视化块编辑器</h3><p>拖拽搭页面、逐块设计样式，所见即所得。</p></article>
     <article class="as-card"><h3>受众 → 版本</h3><p>按地区/设备/来源/新老访客/AB，给不同访客不同版本。</p></article>
-    <article class="as-card"><h3>内容模型</h3><p>自定义集合与字段，内容与模板解耦。</p></article>
+    <article class="as-card"><h3>内容类型</h3><p>自定义集合与字段，内容与模板解耦。</p></article>
     <article class="as-card"><h3>内置 SEO</h3><p>canonical / OG / JSON-LD / sitemap / robots 开箱即用。</p></article>
     <article class="as-card"><h3>开放 MCP</h3><p>智能体用 Token 或账号密码接入，建模板、编辑模板文件、管内容。</p></article>
   </div>

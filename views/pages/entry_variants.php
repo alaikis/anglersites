@@ -59,12 +59,12 @@ $payloadText = function (array $v): string {
     <h1 style="margin:0 0 var(--s2)">版本 · <?= Str::h($title) ?></h1>
     <div class="sub">
       /<?= Str::h((string) $entry['slug']) ?> · <?= Str::h((string) $collection['name']) ?> ·
-      这里只管这一条内容的版本，条件命中时用版本里的内容替换原文
+      这里只管这一篇内容的版本，条件命中时用版本里的内容替换原文
     </div>
   </div>
   <div class="row" style="gap:var(--s2);flex-wrap:wrap">
     <a class="btn btn-sm" href="<?= Str::h($base) ?>/entries?collection=<?= Str::h((string) $collection['slug']) ?>">返回列表</a>
-    <a class="btn btn-sm" href="<?= Str::h($base) ?>/entries/<?= Str::h($eid) ?>">编辑内容</a>
+    <a class="btn btn-sm" href="<?= Str::h($base) ?>/entries/<?= Str::h($eid) ?>">编辑文章</a>
     <a class="btn btn-sm" href="<?= Str::h($base) ?>/souls">受众条件组</a>
   </div>
 </div>
@@ -238,7 +238,7 @@ $payloadText = function (array $v): string {
         </label>
       <?php endforeach; ?>
       <?php if (!$fields): ?>
-        <div class="empty">这个集合没声明字段，版本改不了内容。先去内容模型里加字段。</div>
+        <div class="empty">这个内容类型没声明字段，版本改不了内容。先去内容类型里加字段。</div>
       <?php endif; ?>
     </div>
 

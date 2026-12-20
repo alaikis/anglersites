@@ -4,11 +4,11 @@ $base = '/admin/s/' . Str::h((string) $site['slug']);
 ?>
 <div class="page-head">
   <div>
-    <h1>新建内容模型</h1>
-    <div class="sub">集合决定字段结构；保存后进入该模型详情页，可继续调整字段。</div>
+    <h1>新建内容类型</h1>
+    <div class="sub">内容类型决定字段结构；保存后进入该类型详情页，可继续调整字段。</div>
   </div>
   <div class="row">
-    <a class="btn btn-sm" href="<?= $base ?>/collections">← 返回内容模型</a>
+    <a class="btn btn-sm" href="<?= $base ?>/collections">← 返回内容类型</a>
   </div>
 </div>
 
@@ -17,7 +17,7 @@ $base = '/admin/s/' . Str::h((string) $site['slug']);
   <div class="card-pad">
     <div class="grid-2">
       <div class="field">
-        <label for="c-slug">集合标识</label>
+        <label for="c-slug">内容类型标识</label>
         <input type="text" id="c-slug" name="slug" placeholder="products" required pattern="[a-z0-9\-]+">
         <div class="hint">小写字母、数字、连字符，创建后不建议改。</div>
       </div>
@@ -46,7 +46,7 @@ $base = '/admin/s/' . Str::h((string) $site['slug']);
     </div>
   </div>
   <div class="card-pad row" style="gap:var(--s2);border-top:1px solid var(--line)">
-    <button class="btn btn-primary" type="submit">创建模型</button>
+    <button class="btn btn-primary" type="submit">创建内容类型</button>
     <a class="btn" href="<?= $base ?>/collections">取消</a>
   </div>
 </form>

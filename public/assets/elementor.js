@@ -632,7 +632,7 @@
     html.push('<div class="el-widget-group"><div class="el-widget-group-title">结构</div><div class="el-widget-grid">'
       + widgetCardHtml('container', '容器', '行 / 列布局与对齐', 'container')
       + widgetCardHtml('template_ref', '模板引用', '复用已保存的模板', 'template_ref')
-      + widgetCardHtml('loop', '循环容器', '按集合循环渲染内容', 'loop')
+      + widgetCardHtml('loop', '循环容器', '按内容类型循环渲染内容', 'loop')
       + '</div></div>');
     list.innerHTML = html.join('');
   }
@@ -1733,7 +1733,7 @@
   function runAiGenerate() {
     var eid = entryId();
     if (!eid) {
-      toast('仅条目内容编辑支持 AI 生成', 'error');
+      toast('仅文章内容编辑支持 AI 生成', 'error');
       return;
     }
     var promptInput = document.getElementById('el-ai-prompt');
@@ -2036,9 +2036,9 @@
     if (type === 'loop') {
       var ls = node.settings || {};
       var cols = (state.config && state.config.collections) || [];
-      html += '<label class="el-field-label">集合</label>';
+      html += '<label class="el-field-label">内容类型</label>';
       if (cols.length) {
-        html += '<select class="el-input" data-el-prop="settings" data-el-key="collection"><option value="">选择集合</option>';
+        html += '<select class="el-input" data-el-prop="settings" data-el-key="collection"><option value="">选择内容类型</option>';
         var hasCol = false;
         cols.forEach(function (col) {
           if (String(col.slug) === String(ls.collection || '')) hasCol = true;

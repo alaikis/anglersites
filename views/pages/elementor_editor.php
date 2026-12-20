@@ -130,7 +130,7 @@ $elConfig = [
 $elJson = json_encode($elConfig, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT);
 $metaKind = $templateMeta !== null ? (string) ($templateMeta['kind'] ?? 'library') : 'library';
 $metaTypes = $metaKind === 'theme'
-    ? ['header' => 'Header 页头', 'footer' => 'Footer 页脚', 'single' => 'Single 条目页', 'archive' => 'Archive 归档页', 'page' => 'Page 页面', '404' => '404 页面']
+    ? ['header' => 'Header 页头', 'footer' => 'Footer 页脚', 'single' => 'Single 文章页', 'archive' => 'Archive 归档页', 'page' => 'Page 页面', '404' => '404 页面']
     : ['page' => 'Page 整页', 'section' => 'Section 区块', 'container' => 'Container 容器', 'widget' => 'Widget 组件'];
 $metaType = $templateMeta !== null ? (string) ($templateMeta['type'] ?? '') : '';
 $metaStatus = $templateMeta !== null ? (string) ($templateMeta['status'] ?? 'draft') : 'draft';

@@ -28,13 +28,13 @@ return (static function (string $active): array {
             'what' => '让 AI 帮你起草内容、拼页面块、整理素材；它交付的都是草稿，发不发由你点。',
             'next' => [
                 ['label' => '看 AI 运行记录', 'path' => '/ai/runs'],
-                ['label' => '去内容条目', 'path' => '/entries'],
+                ['label' => '去文章', 'path' => '/entries'],
             ],
         ],
         'collections' => [
-            'what' => '内容模型 = 定义「一类页面长什么样」：有哪些字段、列表怎么排、详情怎么展示。',
+            'what' => '内容类型 = 定义「一类页面长什么样」：有哪些字段、列表怎么排、详情怎么展示。',
             'next' => [
-                ['label' => '建好模型去写条目', 'path' => '/entries'],
+                ['label' => '建好类型去写文章', 'path' => '/entries'],
             ],
         ],
         'entries' => [
@@ -47,7 +47,7 @@ return (static function (string $active): array {
         'taxonomy' => [
             'what' => '给内容分类、打标签，前台就能按类目和标签聚合出一批页面。',
             'next' => [
-                ['label' => '回内容条目', 'path' => '/entries'],
+                ['label' => '回文章', 'path' => '/entries'],
             ],
         ],
         'media' => [
@@ -66,7 +66,7 @@ return (static function (string $active): array {
         'souls' => [
             'what' => '灵魂池 = 把一组访客条件存起来反复用，内容里的分身直接引用它，不用每条都重写。',
             'next' => [
-                ['label' => '去内容条目挂分身', 'path' => '/entries'],
+                ['label' => '去文章挂分身', 'path' => '/entries'],
             ],
         ],
         'routes' => [
@@ -116,7 +116,7 @@ return (static function (string $active): array {
     if (isset($map[$active])) {
         return $map[$active];
     }
-    // 子页面（条目编辑、模板编辑等）用所属主页面的一句话，避免出现空白条
+    // 子页面（文章编辑、模板编辑等）用所属主页面的一句话，避免出现空白条
     $fallback = [
         'entry' => 'entries',
         'collection' => 'collections',

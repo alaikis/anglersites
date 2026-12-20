@@ -100,7 +100,7 @@ $base = '/admin/s/' . $site['slug'];
   <div class="card">
     <div class="card-head"><h2>最近更新</h2><a class="btn btn-sm" href="/admin/s/<?= Str::h($site['slug']) ?>/entries">全部</a></div>
     <?php if (!$recent): ?>
-      <div class="empty"><h3>还没有内容</h3><p>建一个集合，然后写第一篇。</p></div>
+      <div class="empty"><h3>还没有文章</h3><p>建一个内容类型，然后写第一篇。</p></div>
     <?php else: ?>
       <table>
         <thead><tr><th>标题</th><th>状态</th><th>更新时间</th></tr></thead>
@@ -110,7 +110,7 @@ $base = '/admin/s/' . $site['slug'];
             <td>
               <a href="/admin/s/<?= Str::h($site['slug']) ?>/entries/<?= Str::h($r['id']) ?>"
                  data-drawer="/admin/s/<?= Str::h($site['slug']) ?>/entries/<?= Str::h($r['id']) ?>"
-                 data-title="编辑内容"><?= Str::h($r['data']['title'] ?? $r['draft']['title'] ?? $r['slug']) ?></a>
+                  data-title="编辑文章"><?= Str::h($r['data']['title'] ?? $r['draft']['title'] ?? $r['slug']) ?></a>
             </td>
             <td><?= Views::orderBadge($r['status']) ?></td>
             <td class="muted"><?= Views::time($r['updated_at']) ?></td>

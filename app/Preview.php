@@ -241,7 +241,7 @@ final class Preview
         $edit = self::editLink($site, $path);
         if ($edit !== '') {
             $drawer .= '<div style="margin-bottom:10px"><a href="' . Str::h($edit) . '" '
-                . 'style="color:#93c5fd">编辑此条目 →</a></div>';
+                . 'style="color:#93c5fd">编辑此文章 →</a></div>';
         }
 
         $diag = self::diagnose($site, Context::collect(['timezone' => (string) (Settings::all((string) $site['id'])['timezone'] ?? '')]), $path);

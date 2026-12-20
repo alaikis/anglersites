@@ -5,7 +5,7 @@ $base = '/admin/s/' . $site['slug'];
 $isNew = $entry === null;
 $listUrl = $base . '/entries?collection=' . rawurlencode((string) $collection['slug']);
 $entryTitle = $isNew
-    ? '新建内容'
+    ? '新建文章'
     : '编辑 · ' . (string) ($entry['data']['title'] ?? ($entry['draft']['title'] ?? $entry['slug'] ?? $entry['id']));
 $rev = $isNew ? 0 : (int) $entry['rev'];
 $bodyValue = (isset($values['body']) && is_string($values['body'])) ? ltrim($values['body']) : '';
@@ -14,7 +14,7 @@ $hideBodyHtml = !$isNew && $bodyValue !== '' && str_starts_with($bodyValue, '<')
 <div class="page-head" style="margin-bottom:var(--s3);align-items:center">
   <div class="row" style="gap:var(--s2);align-items:center">
     <a class="btn btn-sm" href="<?= Str::h($listUrl) ?>">← 返回列表</a>
-    <span class="muted" style="font-size:12.5px">集合 <?= Str::h((string) $collection['name']) ?></span>
+    <span class="muted" style="font-size:12.5px">内容类型 <?= Str::h((string) $collection['name']) ?></span>
   </div>
   <div class="row" style="gap:var(--s2)">
     <?php if (!$isNew): ?>
@@ -66,7 +66,7 @@ $hideBodyHtml = !$isNew && $bodyValue !== '' && str_starts_with($bodyValue, '<')
           <span><?= $isNew ? '<span class="badge">草稿</span>' : Views::orderBadge((string) $entry['status']) . (($is_home ?? false) ? ' <span class="badge badge-success">首页</span>' : '') ?></span>
         </div>
         <?php if (!$isNew): ?>
-          <div class="row" style="justify-content:space-between;margin-top:6px"><span class="muted">条目 ID</span><span class="mono" style="font-size:11px"><?= Str::h((string) $entry['id']) ?></span></div>
+          <div class="row" style="justify-content:space-between;margin-top:6px"><span class="muted">文章 ID</span><span class="mono" style="font-size:11px"><?= Str::h((string) $entry['id']) ?></span></div>
           <div class="row" style="justify-content:space-between;margin-top:6px"><span class="muted">修订号</span><span class="mono"><?= $rev ?></span></div>
           <div class="row" style="justify-content:space-between;margin-top:6px"><span class="muted">最近更新</span><span><?= Views::time((string) $entry['updated_at']) ?></span></div>
         <?php endif; ?>

@@ -933,7 +933,7 @@ trait AiAdminTrait
             }
         }
         if ($col === null) {
-            self::go((string) $c['site']['slug'], '/ai/topics', '', '站点还没有任何内容模型，先建一个 posts 或 pages');
+            self::go((string) $c['site']['slug'], '/ai/topics', '', '站点还没有任何内容类型，先建一个 posts 或 pages');
             return;
         }
 

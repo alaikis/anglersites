@@ -4,19 +4,19 @@ $base = '/admin/s/' . Str::h((string) $site['slug']);
 ?>
 <div class="page-head">
   <div>
-    <h1>内容模型</h1>
-    <div class="sub">集合决定字段结构；改动字段会影响前台模板取值。</div>
+    <h1>内容类型</h1>
+    <div class="sub">内容类型决定字段结构；改动字段会影响前台模板取值。</div>
   </div>
   <div class="row">
-    <a class="btn btn-primary" href="<?= $base ?>/collections/new">新建模型</a>
+    <a class="btn btn-primary" href="<?= $base ?>/collections/new">新建内容类型</a>
   </div>
 </div>
 
 <?php if (!$collections): ?>
   <?= Views::render('partial/empty', [
-      'title' => '还没有内容模型',
-      'desc' => '先建一个 posts 试试，或点右上角「新建模型」。',
-      'cta' => ['href' => $base . '/collections/new', 'label' => '新建模型'],
+      'title' => '还没有内容类型',
+      'desc' => '先建一个 posts 试试，或点右上角「新建内容类型」。',
+      'cta' => ['href' => $base . '/collections/new', 'label' => '新建内容类型'],
   ]) ?>
 <?php endif; ?>
 

@@ -9,8 +9,8 @@ $c = $collection;
     <div class="sub">字段结构改动即时生效，已发布内容不用重新发布也能读到新字段。</div>
   </div>
   <div class="row">
-    <a class="btn btn-sm" href="<?= $base ?>/collections">← 返回内容模型</a>
-    <a class="btn btn-sm" href="<?= $base ?>/entries?collection=<?= Str::h($c['slug']) ?>">查看内容</a>
+      <a class="btn btn-sm" href="<?= $base ?>/collections">← 返回内容类型</a>
+      <a class="btn btn-sm" href="<?= $base ?>/entries?collection=<?= Str::h($c['slug']) ?>">查看文章</a>
   </div>
 </div>
 
@@ -18,7 +18,7 @@ $c = $collection;
   <input type="hidden" name="_csrf" value="<?= Str::h(Auth::csrf()) ?>">
 
   <div class="card" style="margin-bottom:var(--s4)">
-    <div class="card-head"><h2>集合信息</h2></div>
+    <div class="card-head"><h2>内容类型信息</h2></div>
     <div class="card-pad">
       <div class="grid-2">
         <div class="field">
@@ -28,7 +28,7 @@ $c = $collection;
         <div class="field">
           <label for="e-url">URL 模板</label>
           <input type="text" id="e-url" name="url_pattern" value="<?= Str::h((string) ($c['url_pattern'] ?? '')) ?>" placeholder="/<?= Str::h((string) $c['slug']) ?>/{slug}">
-          <div class="hint">留空表示这条集合不做前台独立路由。集合标识与类型不可改。</div>
+          <div class="hint">留空表示这条内容类型不做前台独立路由。内容类型标识与类型不可改。</div>
         </div>
       </div>
     </div>
@@ -46,6 +46,6 @@ $c = $collection;
 
   <div class="row" style="gap:var(--s2)">
     <button class="btn btn-primary" type="submit">保存字段结构</button>
-    <span class="muted" style="font-size:12.5px">删除字段只删定义，条目里已存的数据不清理。</span>
+    <span class="muted" style="font-size:12.5px">删除字段只删定义，文章里已存的数据不清理。</span>
   </div>
 </form>

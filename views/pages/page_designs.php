@@ -30,7 +30,7 @@ $statusText = static fn(string $st): string => $st === 'published' ? '已发布'
           首页 `/` 由这份整页设计渲染（section / columns / blocks，支持条件区块）；发布后立即生效。
           当前状态：<span class="badge <?= $statusBadge((string) $home['status']) ?>"><?= $statusText((string) $home['status']) ?></span>
         <?php else: ?>
-          把首页做成独立的整页设计文档（section / columns / blocks，支持条件区块）。未创建时首页回退旧模板（首页条目 + 模板 body）。
+          把首页做成独立的整页设计文档（section / columns / blocks，支持条件区块）。未创建时首页回退旧模板（首页文章 + 模板 body）。
         <?php endif; ?>
       </div>
     </div>

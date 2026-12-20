@@ -23,9 +23,9 @@ foreach ($variants as $v) {
 ?>
 <div class="page-head">
   <div>
-    <h1 style="margin:0 0 var(--s2)">内容条目</h1>
+    <h1 style="margin:0 0 var(--s2)">文章</h1>
     <div class="sub">
-      <?= Str::h((string) ($collection['name'] ?? '内容模型')) ?> · 共 <?= $total ?> 条 ·
+      <?= Str::h((string) ($collection['name'] ?? '内容类型')) ?> · 共 <?= $total ?> 条 ·
       草稿和线上版本分开存，发布后才对外可见
     </div>
   </div>
@@ -35,7 +35,7 @@ foreach ($variants as $v) {
     <a class="btn" href="<?= Str::h($base) ?>/entries/new?collection=<?= Str::h($colSlug) ?>&amp;partial=1"
        data-drawer="<?= Str::h($base) ?>/entries/new?collection=<?= Str::h($colSlug) ?>&amp;partial=1"
        data-title="快速新建">快速新建</a>
-    <a class="btn btn-primary" href="<?= Str::h($base) ?>/entries/new?collection=<?= Str::h($colSlug) ?>">新建内容</a>
+      <a class="btn btn-primary" href="<?= Str::h($base) ?>/entries/new?collection=<?= Str::h($colSlug) ?>">新建文章</a>
   </div>
 </div>
 
@@ -55,12 +55,12 @@ foreach ($variants as $v) {
 
 <div class="card" style="margin-top:var(--s3)">
   <?php if (!$items): ?>
-    <div class="empty">这个集合还没有内容。点右上角「新建内容」开第一条。</div>
+    <div class="empty">这个内容类型还没有文章。点右上角「新建文章」开第一条。</div>
   <?php else: ?>
     <table style="width:100%">
       <thead>
         <tr>
-          <th style="text-align:left">内容</th>
+          <th style="text-align:left">文章</th>
           <th style="text-align:left">状态</th>
           <th style="text-align:left">更新</th>
           <th style="text-align:right">操作</th>

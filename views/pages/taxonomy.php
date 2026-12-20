@@ -7,7 +7,7 @@ $base = '/admin/s/' . $site['slug'];
     <h1>分类与标签</h1>
     <div class="sub">
       分类最多两级，地址形如 <span class="mono">/t/category/{slug}</span>；标签是扁平的，不做层级。
-      归类页只列已发布条目。
+      归类页只列已发布文章。
     </div>
   </div>
 </div>
@@ -19,7 +19,7 @@ $base = '/admin/s/' . $site['slug'];
       <div class="empty"><p>还没有分类。</p></div>
     <?php else: ?>
       <table>
-        <thead><tr><th>名称</th><th style="width:150px">路径</th><th style="width:70px">条目</th><th style="width:130px">操作</th></tr></thead>
+        <thead><tr><th>名称</th><th style="width:150px">路径</th><th style="width:70px">文章</th><th style="width:130px">操作</th></tr></thead>
         <tbody>
         <?php foreach ($tree as $t): ?>
           <tr>
@@ -33,7 +33,7 @@ $base = '/admin/s/' . $site['slug'];
               <div class="row" style="gap:var(--s2)">
                 <a class="btn btn-sm" target="_blank" rel="noopener" href="/t/category/<?= Str::h((string) $t['slug']) ?>">查看</a>
                 <form method="post" action="<?= Str::h($base) ?>/taxonomy/<?= Str::h((string) $t['id']) ?>/delete" style="margin:0"
-                      onsubmit="return confirm('删除这个分类？条目本身不会被删。')">
+                      onsubmit="return confirm('删除这个分类？文章本身不会被删。')">
                   <input type="hidden" name="_csrf" value="<?= Str::h(Auth::csrf()) ?>">
                   <button class="btn btn-sm" type="submit">删除</button>
                 </form>
@@ -70,7 +70,7 @@ $base = '/admin/s/' . $site['slug'];
       <div class="empty"><p>还没有标签。</p></div>
     <?php else: ?>
       <table>
-        <thead><tr><th>名称</th><th style="width:150px">路径</th><th style="width:70px">条目</th><th style="width:90px">操作</th></tr></thead>
+        <thead><tr><th>名称</th><th style="width:150px">路径</th><th style="width:70px">文章</th><th style="width:90px">操作</th></tr></thead>
         <tbody>
         <?php foreach ($tags as $t): ?>
           <tr>
@@ -100,7 +100,7 @@ $base = '/admin/s/' . $site['slug'];
         <div><button class="btn btn-sm" type="submit">新建标签</button></div>
       </form>
       <p class="muted" style="font-size:12.5px;margin:0">
-        在条目编辑页可以给条目挂分类和标签，归档页会自动按发布时间倒序列出。
+        在文章编辑页可以给文章挂分类和标签，归档页会自动按发布时间倒序列出。
       </p>
     </div>
   </div>

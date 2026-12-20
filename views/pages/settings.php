@@ -293,19 +293,10 @@ if ($curCurrency !== '' && !in_array($curCurrency, $currencyCodes, true)) {
           </div>
         </div>
         <div class="row" style="gap:8px;flex-wrap:wrap">
-          <?php if ($adsMetaReady): ?>
-            <a class="btn btn-primary" href="<?= Str::h($base) ?>/ads/meta/oauth/start"><?= $adsMetaConnected ? '重新一键接入' : '一键接入 Meta 广告' ?></a>
-          <?php else: ?>
-            <span class="badge badge-warn">未配置 Meta 应用凭据</span>
-            <a class="btn" href="<?= Str::h($base) ?>/ads/meta/wizard">去配置向导填写 App ID / Secret →</a>
+          <a class="btn btn-primary" href="<?= Str::h($base) ?>/ads/meta">管理 Meta 一键接入 →</a>
+          <?php if (!$adsMetaReady): ?>
+            <a class="btn" href="<?= Str::h($base) ?>/ads/meta/wizard">填写 Meta 应用配置 →</a>
           <?php endif; ?>
-          <?php if ($adsMetaConnected): ?>
-            <form method="post" action="<?= Str::h($base) ?>/ads/meta/oauth/disconnect" style="display:inline">
-              <input type="hidden" name="_csrf" value="<?= Str::h(Auth::csrf()) ?>">
-              <button class="btn btn-sm" type="submit" onclick="return confirm('断开后将清空 Meta Pixel / CAPI 令牌，确定？')">断开接入</button>
-            </form>
-          <?php endif; ?>
-          <a class="btn" href="<?= Str::h($base) ?>/ads/meta">管理 Meta 一键接入 →</a>
         </div>
       </div>
     </div>

@@ -556,16 +556,16 @@ final class Admin
             ],
             [
                 'key' => 'entry',
-                'title' => '建第一条内容',
+                'title' => '建第一篇文章',
                 'done' => $entries > 0,
                 'desc' => $entries > 0
-                    ? '已经有 ' . $entries . ' 条内容了。'
+                    ? '已经有 ' . $entries . ' 篇文章了。'
                     : ($collections > 0
-                        ? '内容模型已就绪，直接写第一条，前台就有一个真页面。'
-                        : '先定一类页面（内容模型），再写第一条。'),
+                        ? '内容类型已就绪，直接写第一篇，前台就有一个真页面。'
+                        : '先定一类页面（内容类型），再写第一篇。'),
                 'cta' => $collections > 0
-                    ? ['label' => '写一条内容', 'path' => '/entries/new']
-                    : ['label' => '先建内容模型', 'path' => '/collections'],
+                    ? ['label' => '写一篇内容', 'path' => '/entries/new']
+                    : ['label' => '先建内容类型', 'path' => '/collections'],
             ],
             [
                 'key' => 'domain',
@@ -692,7 +692,7 @@ final class Admin
             'site' => $c['site'],
             'collections' => Collections::listOf((string) $c['site']['id']),
             'types' => Collections::FIELD_TYPES,
-        ], $c, '内容模型'));
+        ], $c, '内容类型'));
     }
 
     /** 把表单里的 fields[i][xxx] 规整成 syncFields 需要的一维数组，空行自动忽略 */
@@ -728,7 +728,7 @@ final class Admin
         Res::html(Views::admin('collection_new', [
             'site' => $c['site'],
             'types' => Collections::FIELD_TYPES,
-        ], $c, '新建内容模型'));
+        ], $c, '新建内容类型'));
     }
 
     /** 只读：某块 ref 在当前模拟条件下的分身命中（不写统计/审计） */
@@ -772,7 +772,7 @@ final class Admin
         $urlPattern = trim((string) ($in['url_pattern'] ?? ''));
 
         if ($slug === '' || $name === '') {
-            self::go((string) $c['site']['slug'], '/collections', '', '集合标识和显示名都必须填');
+            self::go((string) $c['site']['slug'], '/collections', '', '内容类型标识和显示名都必须填');
             return;
         }
         if (!in_array($kind, ['collection', 'singleton'], true)) {
@@ -796,7 +796,7 @@ final class Admin
             return;
         }
         // 创建成功后进入该模型详情页
-        self::go((string) $c['site']['slug'], '/collections/' . rawurlencode((string) $created['id']), '集合「' . $name . '」已创建');
+        self::go((string) $c['site']['slug'], '/collections/' . rawurlencode((string) $created['id']), '内容类型「' . $name . '」已创建');
     }
 
     public static function collectionEdit(array $args): void
@@ -895,7 +895,7 @@ final class Admin
             $collection = $collections[0] ?? null;
         }
         if (!$collection) {
-            Res::html(Views::admin('collections', ['site' => $c['site'], 'collections' => []], $c, '内容模型'));
+            Res::html(Views::admin('collections', ['site' => $c['site'], 'collections' => []], $c, '内容类型'));
             return;
         }
         $page = max(1, (int) (Req::query('page') ?? 1));
@@ -1014,7 +1014,7 @@ final class Admin
         }
         Res::html(Views::admin('entry_edit', array_merge($data, [
             'is_home' => $entry !== null && Home::currentEntryId((string) $c['site']['id']) === (string) $entry['id'],
-        ]), $c, $entry === null ? '新建内容' : '编辑内容'), $status);
+        ]), $c, $entry === null ? '新建文章' : '编辑文章'), $status);
     }
 
     public static function entryNew(array $args): void
@@ -1753,10 +1753,15 @@ final class Admin
     {
         $c = self::ctx((string) $args['site'], 'settings');
         $sid = (string) $c['site']['id'];
-        $status = AdsMeta::status($sid);
+        $role = Access::roleOf($sid, (string) $c['user']['id']);
         Res::html(Views::admin('ads_meta', [
             'site' => $c['site'],
-            'status' => $status,
+            'status' => AdsMeta::status($sid),
+            'platform' => AdsMeta::platformMasked(),
+            'platformEnv' => AdsMeta::envConfigured(),
+            'canEditPlatform' => in_array(Access::roleOf($sid, (string) $c['user']['id']), ['owner', 'admin'], true),
+            'platformRole' => Access::roleOf($sid, (string) $c['user']['id']),
+            'csrf' => Auth::csrf(),
         ], $c, 'Meta 一键接入'));
     }
 
@@ -2649,7 +2654,7 @@ final class Admin
         try {
             $entryId = trim((string) ($in['entry_id'] ?? ''));
             if ($entryId === '') {
-                throw new HttpError('请先选择要给哪条内容做分身', 422);
+                throw new HttpError('请先选择要给哪篇文章做分身', 422);
             }
             $entry = Entries::get($sid, $entryId);
             $collectionId = (string) $entry['collection_id'];
@@ -2959,14 +2964,14 @@ final class Admin
             'previewUrl' => $previewPath,
             'revisionsUrl' => $base . '/elementor/revisions',
             'backUrl' => $base . '/entries',
-            'title' => '编辑内容 · ' . $entryTitle,
+            'title' => '编辑文章 · ' . $entryTitle,
             'csrf' => Auth::csrf(),
             'canPublish' => true,
             'previewUrls' => ['desktop' => $previewPath, 'tablet' => $previewPath, 'mobile' => $previewPath, 'entry' => $previewPath],
             'context' => ['entry_id' => (string) $entry['id']],
             'site' => $c['site'],
             'templateMeta' => null,
-        ], $c, '编辑内容'));
+        ], $c, '编辑文章'));
     }
 
     /**

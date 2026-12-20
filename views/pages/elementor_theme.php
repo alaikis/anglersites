@@ -3,7 +3,7 @@
 $themeTypes = [
     'header' => 'Header 页头',
     'footer' => 'Footer 页脚',
-    'single' => 'Single 条目页',
+    'single' => 'Single 文章页',
     'archive' => 'Archive 归档页',
     'page' => 'Page 页面',
     '404' => '404 页面',
@@ -86,10 +86,10 @@ foreach ($themeTypes as $type => $label):
                   $bits[] = '页面：' . implode(',', $conds['targets']);
               }
               if (!empty($conds['collections']) && is_array($conds['collections'])) {
-                  $bits[] = '集合：' . implode(',', $conds['collections']);
+                  $bits[] = '内容类型：' . implode(',', $conds['collections']);
               }
               if (!empty($conds['entries']) && is_array($conds['entries'])) {
-                  $bits[] = '条目：' . implode(',', $conds['entries']);
+                  $bits[] = '文章：' . implode(',', $conds['entries']);
               }
               if (!empty($conds['languages']) && is_array($conds['languages'])) {
                   $bits[] = '语言：' . implode(',', $conds['languages']);
@@ -137,6 +137,6 @@ foreach ($themeTypes as $type => $label):
   <div class="card muted" style="margin-top:12px;padding:20px;text-align:center">没有匹配筛选条件的主题模板。</div>
 <?php elseif ($templates === []): ?>
   <div class="card" style="margin-top:12px;padding:28px;text-align:center" class="muted">
-    还没有主题模板。点击「新建主题模板」创建页头/页脚/条目页等部件模板。
+    还没有主题模板。点击「新建主题模板」创建页头/页脚/文章页等部件模板。
   </div>
 <?php endif; ?>

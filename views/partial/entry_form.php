@@ -21,7 +21,7 @@ $inlineMeta = $inline_meta ?? $partial;
 
   <div class="row" style="justify-content:space-between;margin-bottom:var(--s4)">
     <div>
-      <div class="muted" style="font-size:12px">集合</div>
+      <div class="muted" style="font-size:12px">内容类型</div>
       <div style="font-weight:600"><?= Str::h($collection['name']) ?></div>
     </div>
     <?php if (!$isNew): ?>
@@ -118,7 +118,7 @@ $inlineMeta = $inline_meta ?? $partial;
       <?php else: ?>
         <input type="text" id="<?= Str::h($name) ?>" name="<?= Str::h($name) ?>" value="<?= Str::h((string) ($val ?? '')) ?>" <?= $req ? 'required' : '' ?>>
         <?php if ($f['type'] === 'media'): ?><div class="hint">填媒体库里的媒体 ID，或用媒体库页面复制。</div><?php endif; ?>
-        <?php if ($f['type'] === 'reference'): ?><div class="hint">填目标条目的 ID 或 slug。</div><?php endif; ?>
+        <?php if ($f['type'] === 'reference'): ?><div class="hint">填目标文章的 ID 或 slug。</div><?php endif; ?>
       <?php endif; ?>
     </div>
   <?php endforeach; ?>
@@ -176,7 +176,7 @@ $inlineMeta = $inline_meta ?? $partial;
 <div class="card" style="margin-top:var(--s5)">
   <div class="card-head">
     <h2>字段结构</h2>
-    <span class="muted" style="font-size:12.5px">改了立刻生效，不用回到内容模型菜单</span>
+    <span class="muted" style="font-size:12.5px">改了立刻生效，不用回到内容类型菜单</span>
   </div>
   <div class="card-pad">
     <form id="entry-fields-form" method="post" action="<?= Str::h($base) ?>/collections/<?= Str::h((string) $collection['id']) ?>">
@@ -190,7 +190,7 @@ $inlineMeta = $inline_meta ?? $partial;
 <div class="card" style="margin-top:var(--s5)">
   <div class="card-head"><h2>版本信息</h2></div>
   <div class="card-pad" style="font-size:13px">
-    <div class="row" style="justify-content:space-between"><span class="muted">条目 ID</span><span class="mono"><?= Str::h((string) $entry['id']) ?></span></div>
+    <div class="row" style="justify-content:space-between"><span class="muted">文章 ID</span><span class="mono"><?= Str::h((string) $entry['id']) ?></span></div>
     <div class="row" style="justify-content:space-between;margin-top:6px"><span class="muted">创建时间</span><span><?= Views::time((string) $entry['created_at']) ?></span></div>
     <div class="row" style="justify-content:space-between;margin-top:6px"><span class="muted">最近更新</span><span><?= Views::time((string) $entry['updated_at']) ?></span></div>
     <div class="row" style="justify-content:space-between;margin-top:6px"><span class="muted">修订号</span><span class="mono"><?= $rev ?></span></div>

@@ -12,8 +12,8 @@ $usedMb = round(((int) ($usage['used_bytes'] ?? 0)) / 1048576, 2);
 $quotaGb = round(((int) ($usage['quota_bytes'] ?? 0)) / 1073741824, 2);
 $sections = [
     ['id' => 'quick', 'label' => '1. 快速上手'],
-    ['id' => 'model', 'label' => '2. 集合与字段'],
-    ['id' => 'entries', 'label' => '3. 条目与发布'],
+    ['id' => 'model', 'label' => '2. 内容类型与字段'],
+    ['id' => 'entries', 'label' => '3. 文章与发布'],
     ['id' => 'media', 'label' => '4. 媒体上传'],
     ['id' => 'storage', 'label' => '5. 对象存储（重点）'],
     ['id' => 'domains', 'label' => '6. 域名绑定'],
@@ -108,9 +108,9 @@ $sections = [
       <ol>
         <li><strong>建站</strong>：首次登录后按引导填站点名称，系统生成唯一 slug（重名会自动追加 <code>-2</code>、<code>-3</code>）。新站默认媒体配额 5 GB。</li>
         <li><strong>选入口</strong>：后台是 <code><?= Str::h($base) ?></code>；想先看效果用前台预览 <code><?= Str::h($previewUrl) ?></code>（需要登录，只有你自己能看）。</li>
-        <li><strong>看模型</strong>：新站自带两个集合 —— <code>posts</code>（文章，前台路径 <code>/blog/{slug}</code>）和 <code>pages</code>（独立页面，前台路径 <code>/{slug}</code>）。</li>
+        <li><strong>看内容类型</strong>：新站自带两个内容类型 —— <code>posts</code>（文章，前台路径 <code>/blog/{slug}</code>）和 <code>pages</code>（独立页面，前台路径 <code>/{slug}</code>）。</li>
         <li><strong>传媒体</strong>：媒体库上传图片或 PDF，拿到稳定的 <code>/media/{id}</code> 地址（第 4 节）。</li>
-        <li><strong>写第一篇</strong>：内容条目 → 新建 → 填必填字段 → 先存草稿，确认没问题再发布（第 3 节）。</li>
+        <li><strong>写第一篇</strong>：文章 → 新建 → 填必填字段 → 先存草稿，确认没问题再发布（第 3 节）。</li>
         <li><strong>对外开放</strong>：绑定域名并做解析检测 → 配 SEO 标题描述 → 给前端/自动化建一个只读令牌（第 6、7 节）。</li>
       </ol>
 
@@ -126,10 +126,10 @@ $sections = [
       </div>
     </section>
 
-    <!-- ========== 2 集合与字段 ========== -->
+    <!-- ========== 2 内容类型与字段 ========== -->
     <section id="model">
-      <h2>2. 集合与字段模型</h2>
-      <p>集合（Collection）就是一类内容的模板，用 slug 在同站点内唯一标识。集合定义里最重要的一项是字段列表，它同时决定后台编辑器长什么样、以及接口提交时怎么校验。</p>
+      <h2>2. 内容类型与字段模型</h2>
+      <p>内容类型（Collection）就是一类内容的模板，用 slug 在同站点内唯一标识。内容类型定义里最重要的一项是字段列表，它同时决定后台编辑器长什么样、以及接口提交时怎么校验。</p>
 
       <h3>2.1 字段类型</h3>
       <table>
@@ -150,16 +150,16 @@ $sections = [
       <h3>2.2 四条必须知道的规则</h3>
       <ul>
         <li><strong>必填是真校验</strong>：字段标记必填后，空值或空字符串都会返回 <code>422 FIELD_REQUIRED</code>，草稿也一样。</li>
-        <li><strong>未声明字段会被丢弃</strong>：集合里没有的字段，提交上来不会入库。这不是静默容错，而是防止脏数据污染线上版本 —— 加字段请先在「内容模型」里声明。</li>
-        <li><strong>slug 重名自动改名</strong>：同一集合内 slug 冲突时，系统自动尝试 <code>-2</code>、<code>-3</code>，不会覆盖已有条目。</li>
-        <li><strong>集合 slug 全局唯一（站内）</strong>：重复创建会返回 <code>409 COLLECTION_EXISTS</code>。</li>
+        <li><strong>未声明字段会被丢弃</strong>：内容类型里没有的字段，提交上来不会入库。这不是静默容错，而是防止脏数据污染线上版本 —— 加字段请先在「内容类型」里声明。</li>
+        <li><strong>slug 重名自动改名</strong>：同一内容类型内 slug 冲突时，系统自动尝试 <code>-2</code>、<code>-3</code>，不会覆盖已有文章。</li>
+        <li><strong>内容类型 slug 全局唯一（站内）</strong>：重复创建会返回 <code>409 COLLECTION_EXISTS</code>。</li>
       </ul>
     </section>
 
-    <!-- ========== 3 条目与发布 ========== -->
+    <!-- ========== 3 文章与发布 ========== -->
     <section id="entries">
-      <h2>3. 条目编辑与发布</h2>
-      <p>条目有两份数据：<strong>草稿</strong>（你正在编辑的内容）和<strong>线上版本</strong>（前台正在展示的内容）。编辑只动草稿，点「发布」才会把草稿整体推成线上版本。</p>
+      <h2>3. 文章编辑与发布</h2>
+      <p>文章有两份数据：<strong>草稿</strong>（你正在编辑的内容）和<strong>线上版本</strong>（前台正在展示的内容）。编辑只动草稿，点「发布」才会把草稿整体推成线上版本。</p>
 
       <h3>3.1 状态机</h3>
       <table>
@@ -171,7 +171,7 @@ $sections = [
 
       <h3>3.2 编辑流程与注意事项</h3>
       <ol>
-        <li>进「内容条目」→ 选集合 → 新建，填完必填项后保存。保存即写入草稿，不改变线上。</li>
+        <li>进「文章」→ 选内容类型 → 新建，填完必填项后保存。保存即写入草稿，不改变线上。</li>
         <li>每次保存版本号 <code>rev</code> 加 1，并留一条修订记录，便于追溯改了什么。</li>
         <li>点「发布」：草稿被复制成线上版本，同时写入发布时间（首次发布时固定，之后沿用原值，避免旧文重新上架时时间被刷新）。</li>
         <li>点「撤回」：状态回到 <code>draft</code>，前台立即不可见，但线上那份数据仍保留，改完再发布会覆盖它。</li>
@@ -473,7 +473,7 @@ S3_SECRET_KEY=你的SecretAccessKey</code></pre>
       <p>把 <a href="/skills.md" target="_blank" rel="noopener">/skills.md</a> 这一页直接交给外部智能体，它就能自己装好并开始建页面、做模板；人读版在 <a href="/docs" target="_blank" rel="noopener">/docs</a>。模板类工具需要 <code>site:write</code> 权限。</p>
 
       <h3>7.5 首页与正文编辑器</h3>
-      <p>在「内容条目」里对已发布条目点「设为首页」，站点根路径就渲染这张页面；点「取消首页」回到文章列表。草稿不能设首页。</p>
+      <p>在「文章」里对已发布文章点「设为首页」，站点根路径就渲染这张页面；点「取消首页」回到文章列表。草稿不能设首页。</p>
       <p>正文有两种字段：<code>text</code> 是富文本，存 HTML（加粗、标题、列表、链接，脚本会被清洗）；<code>portableText</code> 是块编辑器，存块数组，块类型有 <code>paragraph</code>、<code>h1</code>、<code>h2</code>、<code>h3</code>、<code>quote</code>、<code>code</code>、<code>ul</code>、<code>ol</code>、<code>image</code>、<code>hr</code>。老内容里的纯文本会自动按段落渲染，不需要迁移。</p>
       <p>外观在「模板外观」里调：颜色、圆角、内容宽度、字号、字体、页头布局、列表样式、首页大标题、页脚文字，右侧实时预览，保存后点「启用」才对前台生效。</p>
 
@@ -624,7 +624,7 @@ S3_SECRET_KEY=你的SecretAccessKey</code></pre>
 
     <section id="blocks">
       <h2>11. 页面编辑（块编辑器）</h2>
-      <p>一条内容除了「字段」之外，还可以用搭积木的方式拼整页：进「内容 → 某条 → 页面编辑（块）」，左边点组件，中间填内容，顺序就是页面顺序。不建块的内容继续按原来的正文渲染，两者互不影响。</p>
+      <p>一篇内容除了「字段」之外，还可以用搭积木的方式拼整页：进「内容 → 某篇文章 → 页面编辑（块）」，左边点组件，中间填内容，顺序就是页面顺序。不建块的内容继续按原来的正文渲染，两者互不影响。</p>
 
       <h3>11.1 内置组件</h3>
       <table>

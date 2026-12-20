@@ -4,7 +4,7 @@
  * 被 views/admin_shell.php 引入；图标 id 对应 views/_icons.php 中的 <symbol id="i-<icon>">。
  *
  * 分组原则：
- *   内容 = 数据生产（模型 → 条目 → 分类 → 素材）
+ *   内容 = 数据生产（内容类型 → 文章 → 分类 → 素材）
  *   运营 = 运行时表现（响应、灵魂、路由、统计）
  *   外观 = 呈现层（模板、域名）
  *   系统 = 配置与开发接入在
@@ -26,9 +26,9 @@ $navGroups = [
         'label' => '内容',
         'items' => [
             ['key' => 'ai',          'label' => 'AI 助手',   'icon' => 'sparkles', 'href' => $base . '/ai'],
-            ['key' => 'collections', 'label' => '内容模型', 'icon' => 'layers', 'href' => $base . '/collections'],
-            ['key' => 'entries',     'label' => '内容条目', 'icon' => 'file',   'href' => $base . '/entries'],
-            ['key' => 'taxonomy',    'label' => '分类标签', 'icon' => 'tag',    'href' => $base . '/taxonomy'],
+            ['key' => 'collections', 'label' => '内容类型', 'icon' => 'layers', 'href' => $base . '/collections'],
+            ['key' => 'entries',     'label' => '文章',     'icon' => 'file',   'href' => $base . '/entries'],
+            ['key' => 'taxonomy',    'label' => '分类与标签', 'icon' => 'tag',  'href' => $base . '/taxonomy'],
             ['key' => 'media',       'label' => '媒体库',   'icon' => 'image',  'href' => $base . '/media'],
         ],
     ],

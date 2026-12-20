@@ -1,7 +1,7 @@
 <?php
 /** @var array $site */ /** @var array $routes */ /** @var array $slots */ /** @var array $assets */
 $base = '/admin/s/' . $site['slug'];
-$targets = ['slot' => '响应槽', 'asset' => '媒体资产', 'entry' => '内容条目', 'redirect' => '外部跳转', 'html' => 'HTML'];
+$targets = ['slot' => '响应槽', 'asset' => '媒体资产', 'entry' => '文章', 'redirect' => '外部跳转', 'html' => 'HTML'];
 ?>
 <div class="page-head">
   <div>
@@ -66,7 +66,7 @@ $targets = ['slot' => '响应槽', 'asset' => '媒体资产', 'entry' => '内容
       <input class="input" name="priority" type="number" value="100" style="width:90px">
     </div>
     <input class="input mono" name="target_ref" required
-           placeholder="目标：槽标识 / 资产标识 / 集合:条目 或条目 ID / https 地址 / HTML 片段">
+            placeholder="目标：槽标识 / 资产标识 / 内容类型:文章 或文章 ID / https 地址 / HTML 片段">
     <div class="muted" style="font-size:12px">什么访客走这条路由（一行一条，留空 = 任何人访问该短链都走）</div>
     <textarea class="input mono" name="conditions_text" rows="2"
       placeholder="country 在 US, CA&#10;device = mobile"></textarea>
