@@ -6,9 +6,11 @@ $appId = (string) ($plat['meta_app_id'] ?? '');
 $secretMasked = (string) ($plat['meta_app_secret_masked'] ?? '');
 $redirectNow = (string) ($redirect ?? '');
 $credSource = $ready ? ($appId !== '' ? 'platform' : 'env') : 'none';
-// 步骤完成度：1=建应用（人工） 2=填凭据 3=一键授权
-$step2Done = $appId !== '' && !empty($plat['meta_app_secret_set']);
-$step3Active = $ready && !empty($status['connected']);
+// 步骤完成度：1=在 Meta 建应用并拿到凭据（ready 代表 App ID/Secret 已可发起授权）
+// 2=填写应用凭据表单  3=完成一键授权
+$step1Done = $ready;
+$step2Done = $step1Done;
+$step3Done = $ready && !empty($status['connected']);
 ?>
 <div class="page-head">
   <div>
@@ -20,9 +22,14 @@ $step3Active = $ready && !empty($status['connected']);
   </div>
 </div>
 
-<?php if ($ready): ?>
+<?php $connected = !empty($status['connected']); ?>
+<?php if ($connected): ?>
   <div class="alert alert-ok" style="margin-bottom:var(--s4)">
-    ✅ Meta 应用凭据已就绪（来源：<?= $credSource === 'env' ? '服务器 .env' : '后台配置' ?>）。可直接进行第 3 步一键授权。
+    ✅ Meta 已授权连接。当前凭据来源：<?= $credSource === 'env' ? '服务器 .env' : '后台配置' ?>。可在第 3 步管理或重新接入。
+  </div>
+<?php elseif ($ready): ?>
+  <div class="alert alert-ok" style="margin-bottom:var(--s4)">
+    ✅ Meta 应用凭据已就绪（来源：<?= $credSource === 'env' ? '服务器 .env' : '后台配置' ?>）。进入第 3 步完成一键授权。
   </div>
 <?php else: ?>
   <div class="alert alert-warn" style="margin-bottom:var(--s4)">
@@ -32,16 +39,16 @@ $step3Active = $ready && !empty($status['connected']);
 
 <!-- 步骤器 -->
 <div class="msteps" style="margin-bottom:var(--s4)">
-  <div class="mstep <?= $step2Done ? 'mstep-done' : '' ?> <?= !$ready ? 'mstep-active' : '' ?>">
-    <div class="mstep-n">1</div><div class="mstep-t">在 Meta 建应用</div><div class="mstep-d">人工一次</div>
+  <div class="mstep <?= $step1Done ? 'mstep-done' : 'mstep-active' ?>">
+    <div class="mstep-n"><?= $step1Done ? '✓' : '1' ?></div><div class="mstep-t">在 Meta 建应用</div><div class="mstep-d">人工一次</div>
   </div>
   <div class="mstep-line <?= $step2Done ? 'mstep-line-done' : '' ?>"></div>
-  <div class="mstep <?= $step2Done ? 'mstep-done' : ($ready ? 'mstep-active' : '') ?>">
-    <div class="mstep-n">2</div><div class="mstep-t">填写应用凭据</div><div class="mstep-d">表单提交</div>
+  <div class="mstep <?= $step2Done ? 'mstep-done' : (($step1Done || $step3Done) ? 'mstep-active' : '') ?>">
+    <div class="mstep-n"><?= $step2Done ? '✓' : '2' ?></div><div class="mstep-t">填写应用凭据</div><div class="mstep-d">表单提交</div>
   </div>
-  <div class="mstep-line <?= $ready ? 'mstep-line-done' : '' ?>"></div>
-  <div class="mstep <?= $step3Active ? 'mstep-done' : ($ready ? 'mstep-active' : '') ?>">
-    <div class="mstep-n">3</div><div class="mstep-t">一键授权</div><div class="mstep-d">点一下</div>
+  <div class="mstep-line <?= ($ready || $step3Done) ? 'mstep-line-done' : '' ?>"></div>
+  <div class="mstep <?= $step3Done ? 'mstep-done' : ($ready ? 'mstep-active' : '') ?>">
+    <div class="mstep-n"><?= $step3Done ? '✓' : '3' ?></div><div class="mstep-t">一键授权</div><div class="mstep-d"><?= $step3Done ? '已连接' : '点一下' ?></div>
   </div>
 </div>
 
