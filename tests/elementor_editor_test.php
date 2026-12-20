@@ -311,7 +311,7 @@ $renderRes = ehRequest('POST', $base . '/admin/s/' . $siteSlug . '/elementor/ren
 ]);
 $renderJson = ehJson($renderRes);
 ok('合法 render 返回 HTML 与 diagnostics', $renderRes['status'] === 200 && ($renderJson['ok'] ?? false) === true && str_contains((string) ($renderJson['html'] ?? ''), 'RENDER HTML OK') && is_array($renderJson['diagnostics'] ?? null), 'status=' . $renderRes['status']);
-ok('render 编辑器模式带节点标记与令牌 CSS', str_contains((string) ($renderJson['html'] ?? ''), 'data-el-id=') && str_contains((string) ($renderJson['html'] ?? ''), ':root{'));
+ok('render 编辑器模式带节点标记与令牌 CSS', str_contains((string) ($renderJson['html'] ?? ''), 'data-el-id=') && str_contains((string) ($renderJson['html'] ?? ''), '.el-canvas-surface'));
 $badDoc = ['sections' => array_fill(0, 101, ['id' => 'sec_bad00001', 'columns' => [['id' => 'col_bad00001', 'width' => 1, 'blocks' => []]]])];
 $badRender = ehRequest('POST', $base . '/admin/s/' . $siteSlug . '/elementor/render', $authJson, ['mode' => 'page_design', 'doc' => $badDoc]);
 ok('render 非法/超限文档返回 422', $badRender['status'] === 422 && (ehJson($badRender)['ok'] ?? true) === false, 'status=' . $badRender['status']);
