@@ -296,7 +296,8 @@ if ($curCurrency !== '' && !in_array($curCurrency, $currencyCodes, true)) {
           <?php if ($adsMetaReady): ?>
             <a class="btn btn-primary" href="<?= Str::h($base) ?>/ads/meta/oauth/start"><?= $adsMetaConnected ? '重新一键接入' : '一键接入 Meta 广告' ?></a>
           <?php else: ?>
-            <span class="badge badge-warn">需在 .env 配置 META_APP_ID / META_APP_SECRET</span>
+            <span class="badge badge-warn">未配置 Meta 应用凭据</span>
+            <a class="btn" href="<?= Str::h($base) ?>/ads/meta/wizard">去配置向导填写 App ID / Secret →</a>
           <?php endif; ?>
           <?php if ($adsMetaConnected): ?>
             <form method="post" action="<?= Str::h($base) ?>/ads/meta/oauth/disconnect" style="display:inline">

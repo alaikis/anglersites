@@ -286,6 +286,7 @@ $r->post('/admin/s/{site}/notifications/messages/{id}/delete', [Admin::class, 'c
 // Meta（Facebook）广告一键接入（OAuth）
 $r->get('/admin/s/{site}/ads/meta', [Admin::class, 'metaStatus']);
 $r->get('/admin/s/{site}/ads/meta/wizard', [Admin::class, 'metaWizard']);
+$r->post('/admin/s/{site}/ads/meta/wizard', [Admin::class, 'metaWizardSave']);
 $r->post('/admin/s/{site}/ads/meta/dismiss', [Admin::class, 'dismissMetaDash']);
 $r->get('/admin/s/{site}/ads/meta/oauth/start', [Admin::class, 'metaOauthStart']);
 $r->get('/admin/ads/meta/oauth/callback', [Admin::class, 'metaOauthCallback']);

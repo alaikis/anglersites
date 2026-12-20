@@ -1,88 +1,142 @@
 <?php
-/** @var array $site @var array $status @var bool $ready @var string $redirect @var string $env_block */
+/** @var array $site @var array $status @var bool $ready @var string $redirect @var string $env_block @var array $platform @var string $csrf */
 $base = '/admin/s/' . $site['slug'];
+$plat = (array) ($platform ?? []);
+$appId = (string) ($plat['meta_app_id'] ?? '');
+$secretMasked = (string) ($plat['meta_app_secret_masked'] ?? '');
+$redirectNow = (string) ($redirect ?? '');
+$credSource = $ready ? ($appId !== '' ? 'platform' : 'env') : 'none';
+// 步骤完成度：1=建应用（人工） 2=填凭据 3=一键授权
+$step2Done = $appId !== '' && !empty($plat['meta_app_secret_set']);
+$step3Active = $ready && !empty($status['connected']);
 ?>
 <div class="page-head">
   <div>
-    <h1>Meta 应用配置向导（部署方用）</h1>
-    <div class="sub">小白建站后想让广告自动统计，需要在 Meta 建一次开发者应用 + 把配置交给服务器。照着做一遍，之后就不用再管。</div>
+    <h1>Meta 应用配置向导</h1>
+    <div class="sub">三步完成：① 在 Meta 建一次应用 → ② 在这里填 App ID / Secret → ③ 一键授权广告账户。之后无需再管。</div>
   </div>
   <div class="row" style="gap:8px;flex-wrap:wrap">
-    <a class="btn" href="<?= Str::h($base) ?>/ads/meta">← 返回 Meta 状态页</a>
+    <a class="btn" href="<?= Str::h($base) ?>/ads/meta">← Meta 状态页</a>
   </div>
 </div>
 
 <?php if ($ready): ?>
   <div class="alert alert-ok" style="margin-bottom:var(--s4)">
-    ✅ 服务器已配置好 Meta 应用凭据。若还没授权广告账户，点下面的「一键接入」即可，配置步骤可跳过。
+    ✅ Meta 应用凭据已就绪（来源：<?= $credSource === 'env' ? '服务器 .env' : '后台配置' ?>）。可直接进行第 3 步一键授权。
   </div>
 <?php else: ?>
   <div class="alert alert-warn" style="margin-bottom:var(--s4)">
-    ⚠️ 服务器尚未配置 Meta 应用凭据（.env 缺 META_APP_ID / META_APP_SECRET）。按下面 4 步做一次，配好后一键接入就亮了。
+    ⚠️ 尚未配置 Meta 应用凭据。完成第 1、2 步后即可一键授权，无需改服务器文件。
   </div>
 <?php endif; ?>
 
+<!-- 步骤器 -->
+<div class="msteps" style="margin-bottom:var(--s4)">
+  <div class="mstep <?= $step2Done ? 'mstep-done' : '' ?> <?= !$ready ? 'mstep-active' : '' ?>">
+    <div class="mstep-n">1</div><div class="mstep-t">在 Meta 建应用</div><div class="mstep-d">人工一次</div>
+  </div>
+  <div class="mstep-line <?= $step2Done ? 'mstep-line-done' : '' ?>"></div>
+  <div class="mstep <?= $step2Done ? 'mstep-done' : ($ready ? 'mstep-active' : '') ?>">
+    <div class="mstep-n">2</div><div class="mstep-t">填写应用凭据</div><div class="mstep-d">表单提交</div>
+  </div>
+  <div class="mstep-line <?= $ready ? 'mstep-line-done' : '' ?>"></div>
+  <div class="mstep <?= $step3Active ? 'mstep-done' : ($ready ? 'mstep-active' : '') ?>">
+    <div class="mstep-n">3</div><div class="mstep-t">一键授权</div><div class="mstep-d">点一下</div>
+  </div>
+</div>
+
+<!-- 第 1 步 -->
 <div class="card" style="margin-bottom:var(--s4)">
-  <div class="card-head"><h2>第 1 步 · 在 Meta 建一个应用（唯一要人工的点）</h2></div>
+  <div class="card-head"><h2>第 1 步 · 在 Meta 建一个应用（唯一人工步骤）</h2></div>
   <div class="card-pad">
-    <ol style="line-height:1.9;font-size:13.5px">
-      <li>打开 <a href="https://developers.facebook.com" target="_blank" rel="noopener">developers.facebook.com</a> → 登录 → 点「创建应用」。</li>
-      <li>类型选 <b>其他 / Other</b>（或 业务 / Business），填个名字，下一步。</li>
-      <li>进入应用 → 左侧「设置 → 基本信息」，复制 <b>App ID</b> 和 <b>App Secret</b>（App Secret 要点「显示」）。</li>
-      <li>左侧「Facebook 登录 → 设置」，在「有效 OAuth 重定向 URI」填下面这一行并保存：
-        <div class="env-block" style="margin:8px 0">
-          <code>https://你的后台域名/admin/ads/meta/oauth/callback</code>
-        </div>
-      </li>
-      <li>「用户角色 / 应用测试员」里把自己加进去——这样高级权限 ads_management 在你自己的广告账户就能直接用，<b>不用</b>等 Meta 平台审批。</li>
+    <ol style="line-height:1.9;font-size:13.5px;margin:0 0 10px">
+      <li>打开下方「去 Meta 开发者后台」→ 登录 → 创建应用（类型选 <b>其他 / Other</b>）。</li>
+      <li>「设置 → 基本信息」复制 <b>App ID</b> 与 <b>App Secret</b>（点“显示”）。</li>
+      <li>「Facebook 登录 → 设置 → 有效 OAuth 重定向 URI」填入下面<b>真实回调地址</b>并保存。</li>
+      <li>「用户角色 / 应用测试员」把自己加进去，让 ads_management 在你自己的广告账户直接生效。</li>
     </ol>
-    <p class="muted" style="font-size:12.5px">为什么是"应用"？Meta 的一键授权需要一个应用来发起登录流程，这是 Meta 平台规则，所有做 Meta 接入的系统都要这一步。配好后，终端用户全程只点"授权"，碰不到这些。</p>
-  </div>
-</div>
-
-<div class="card" style="margin-bottom:var(--s4)">
-  <div class="card-head"><h2>第 2 步 · 把配置交给服务器（可一键复制）</h2></div>
-  <div class="card-pad">
-    <p style="font-size:13px">复制下面这块，交给部署方写进服务器的 <code>.env</code>（App ID / App Secret 填你第 1 步复制到的值）：</p>
-    <div class="env-block" style="position:relative">
-      <pre style="white-space:pre-wrap;word-break:break-all;margin:0;font-size:12.5px"><code id="env-block"><?= Str::h($env_block) ?></code></pre>
-      <button type="button" class="btn btn-sm" style="position:absolute;top:8px;right:8px" onclick="copyEnvBlock(this)">复制</button>
+    <div class="row" style="gap:8px;flex-wrap:wrap;align-items:center">
+      <a class="btn" href="https://developers.facebook.com" target="_blank" rel="noopener">去 Meta 开发者后台 →</a>
+      <span class="muted" style="font-size:12.5px">真实回调地址（照抄填入 Meta 后台）：</span>
     </div>
-    <p class="muted" style="font-size:12.5px">回调地址这行我已经按当前部署算好了，直接照抄即可。多个站点共用这一个应用即可，不用每个站各配一套。</p>
+    <div class="urow" style="margin:8px 0">
+      <code class="mono"><?= Str::h($redirectNow) ?></code>
+      <button type="button" class="btn btn-sm" data-copy="<?= Str::h($redirectNow) ?>">复制</button>
+    </div>
+    <p class="muted" style="font-size:12.5px;margin:8px 0 0">为什么必须人工建应用：Meta 平台没有“用 API 创建应用”的接口，这是全行业规则；建好后终端用户全程只点“授权”，碰不到这些。</p>
   </div>
 </div>
 
+<!-- 第 2 步：表单提交 -->
 <div class="card" style="margin-bottom:var(--s4)">
-  <div class="card-head"><h2>第 3 步 · 一键接入广告账户</h2></div>
+  <div class="card-head"><h2>第 2 步 · 填写应用凭据（表单保存，无需改 .env）</h2></div>
   <div class="card-pad">
-    <p style="font-size:13px">服务器配好 .env 后，进「Meta 状态页」点<b>一键接入 Meta 广告</b> → 用你的 Facebook 授权 → 系统自动发现你的 Pixel / 广告账户 → 自动开启客户端像素 + 服务端 CAPI 双通道转化上报。</p>
-    <a class="btn btn-primary" href="<?= Str::h($base) ?>/ads/meta">去 Meta 状态页接入 →</a>
+    <form method="post" action="<?= Str::h($base) ?>/ads/meta/wizard" style="display:grid;gap:10px">
+      <input type="hidden" name="_csrf" value="<?= Str::h($csrf) ?>">
+      <div>
+        <label>App ID</label>
+        <input type="text" name="meta_app_id" value="<?= Str::h($appId) ?>" placeholder="第 1 步复制的 App ID" style="width:100%;margin-top:4px">
+      </div>
+      <div>
+        <label>App Secret <?= $secretMasked !== '' ? '<span class="muted" style="font-weight:400">（当前已配置：' . Str::h($secretMasked) . '，留空保持）</span>' : '' ?></label>
+        <input type="password" name="meta_app_secret" value="" placeholder="<?= $secretMasked !== '' ? '留空保持原值' : '第 1 步复制的 App Secret' ?>" style="width:100%;margin-top:4px">
+      </div>
+      <div>
+        <label>回调地址（可选，默认自动）</label>
+        <input type="text" name="meta_redirect_uri" value="<?= Str::h($plat['meta_redirect_uri'] ?? '') ?>" placeholder="<?= Str::h($redirectNow) ?>" style="width:100%;margin-top:4px">
+        <p class="muted" style="font-size:12px;margin:4px 0 0">留空则用上方自动算出的真实回调；多域名/反代 Host 不一致时再填。</p>
+      </div>
+      <div class="row" style="gap:8px;flex-wrap:wrap;align-items:center">
+        <button type="submit" class="btn btn-primary">保存凭据</button>
+        <span class="muted" style="font-size:12.5px">保存后立即生效，无需重启/改服务器文件。</span>
+      </div>
+    </form>
+    <?php if ($ready): ?>
+      <div class="alert alert-ok" style="margin-top:12px">✅ 已配置（<?= $credSource === 'env' ? '来自服务器 .env' : '来自后台配置' ?>）。可直接进入第 3 步。</div>
+    <?php endif; ?>
   </div>
 </div>
 
+<!-- 第 3 步：一键授权 -->
 <div class="card" style="margin-bottom:var(--s4)">
-  <div class="card-head"><h2>之后会发生什么</h2></div>
+  <div class="card-head"><h2>第 3 步 · 一键授权广告账户</h2></div>
   <div class="card-pad">
-    <ul style="line-height:1.9;font-size:13.5px">
-      <li>授权拿到的令牌约 60 天有效，<b>系统不自动续</b>；快到期 / 过期时后台首页和「Meta 状态页」会提醒你重新接入。</li>
-      <li>多个广告账户 / Pixel 可并存，逐个"一键接入"即可叠加，转化按 event_id 去重不重复计费。</li>
-      <li>想关掉某个账户，在「Meta 状态页」停用它，或直接断开。</li>
-    </ul>
+    <?php if ($ready): ?>
+      <p style="font-size:13.5px;margin:0 0 10px">凭据就绪。点下方按钮会跳到 Facebook 登录并授权，系统自动发现你的 Pixel / 广告账户，开启客户端 + 服务端 CAPI 双通道。</p>
+      <div class="row" style="gap:8px;flex-wrap:wrap">
+        <a class="btn btn-primary" href="<?= Str::h($base) ?>/ads/meta/oauth/start">一键接入 Meta 广告 →</a>
+        <a class="btn" href="<?= Str::h($base) ?>/ads/meta">看 Meta 状态页 →</a>
+      </div>
+    <?php else: ?>
+      <p style="font-size:13px;color:var(--c-muted)">完成第 2 步保存凭据后，这里会亮起授权按钮。</p>
+    <?php endif; ?>
   </div>
 </div>
 
 <script>
-function copyEnvBlock(btn) {
-  var code = document.getElementById('env-block');
-  var txt = code ? code.textContent : '';
-  function done() { if (btn) { btn.textContent = '已复制'; setTimeout(function () { btn.textContent = '复制'; }, 1500); } }
-  if (navigator.clipboard && navigator.clipboard.writeText) {
-    navigator.clipboard.writeText(txt).then(done, function () { window.prompt('手动复制：', txt); });
-  } else { window.prompt('手动复制：', txt); }
-}
+(function(){
+  document.querySelectorAll('[data-copy]').forEach(function(b){
+    b.addEventListener('click', function(){
+      var t = b.getAttribute('data-copy');
+      function done(){ b.textContent='已复制'; setTimeout(function(){ b.textContent='复制'; },1500); }
+      if(navigator.clipboard && navigator.clipboard.writeText){ navigator.clipboard.writeText(t).then(done, function(){ window.prompt('复制：', t); }); }
+      else { window.prompt('复制：', t); }
+    });
+  });
+})();
 </script>
 
 <style>
-.env-block{background:var(--c-bg,#f5f6f8);border:1px solid var(--c-border,#e5e7eb);border-radius:8px;padding:10px 12px}
-.env-block pre{background:none;border:none;padding:0}
+.msteps{display:flex;align-items:flex-start;gap:0;background:var(--c-bg,#f7f8fa);border:1px solid var(--c-border,#e5e7eb);border-radius:10px;padding:14px}
+.mstep{display:flex;flex-direction:column;align-items:center;gap:4px;flex:1;min-width:0}
+.mstep-n{width:30px;height:30px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-weight:700;font-size:14px;background:#fff;border:2px solid var(--c-border,#e5e7eb);color:var(--c-muted);transition:all .15s}
+.mstep-t{font-size:13px;font-weight:600}
+.mstep-d{font-size:11.5px;color:var(--c-muted)}
+.mstep-active .mstep-n{border-color:var(--c-accent,#4f46e5);color:var(--c-accent,#4f46e5);box-shadow:0 0 0 4px rgba(79,70,229,.12)}
+.mstep-done .mstep-n{background:var(--c-accent,#4f46e5);border-color:var(--c-accent,#4f46e5);color:#fff}
+.mstep-line{flex:0 0 46px;height:2px;background:var(--c-border,#e5e7eb);margin:13px 4px 0}
+.mstep-line-done{background:var(--c-accent,#4f46e5)}
+.urow{display:flex;gap:8px;align-items:center;background:rgba(0,0,0,.04);border:1px solid var(--c-border,#e5e7eb);border-radius:8px;padding:8px 10px}
+.urow code{flex:1;word-break:break-all;font-size:12.5px}
+label{font-size:12.5px;color:var(--c-muted)}
 </style>

@@ -1648,7 +1648,7 @@ final class Admin
         $c = self::ctx((string) $args['site'], 'settings');
         $slug = (string) $c['site']['slug'];
         if (!AdsMeta::ready()) {
-            self::go($slug, '/settings#ads', '', '一键接入未启用：请在 .env 配置 META_APP_ID / META_APP_SECRET');
+            self::go($slug, '/ads/meta/wizard', '', '一键接入未启用：请先在「Meta 配置向导」填写 App ID / App Secret（或用 meta_platform_set 配置平台级凭据）');
             return;
         }
         $state = AdsMeta::makeState((string) $c['site']['id'], (string) $c['user']['id']);
@@ -1675,7 +1675,7 @@ final class Admin
             return;
         }
         if (!AdsMeta::ready()) {
-            self::go($slug, '/settings#ads', '', '一键接入未启用：缺少 META_APP_ID / META_APP_SECRET');
+            self::go($slug, '/ads/meta/wizard', '', '一键接入未启用：请先配置 Meta 应用 App ID / App Secret');
             return;
         }
         $code = trim((string) (Req::query('code') ?? ''));
@@ -1771,13 +1771,42 @@ final class Admin
         $sid = (string) $c['site']['id'];
         $redirect = AdsMeta::redirectUri();
         $envBlock = "META_APP_ID=\nMETA_APP_SECRET=\nMETA_REDIRECT_URI={$redirect}";
+        $plat = AdsMeta::platformMasked();
         Res::html(Views::admin('ads_meta_wizard', [
             'site' => $c['site'],
             'ready' => AdsMeta::ready(),
             'redirect' => $redirect,
             'env_block' => $envBlock,
+            'platform' => $plat,
             'status' => AdsMeta::status($sid),
+            'csrf' => Auth::csrf(),
         ], $c, 'Meta 应用配置向导'));
+    }
+
+    /**
+     * 向导页表单保存：把 Meta 应用凭据（App ID / Secret / 可选回调）写平台级配置，
+     * 替代「复制 .env 交给部署方」这一步——小白在界面直接填，保存即可。
+     * POST /admin/s/{site}/ads/meta/wizard（owner/admin + CSRF）。
+     */
+    public static function metaWizardSave(array $args): void
+    {
+        Auth::assertCsrf();
+        $c = self::ctx((string) $args['site'], 'settings');
+        $sid = (string) $c['site']['id'];
+        $role = Access::roleOf($sid, (string) $c['user']['id']);
+        if (!in_array($role, ['owner', 'admin'], true)) {
+            self::go((string) $c['site']['slug'], '/ads/meta/wizard', '', '仅站点所有者或管理员可配置 Meta 应用');
+            return;
+        }
+        $post = Req::body();
+        AdsMeta::setPlatform([
+            'app_id' => (string) ($post['meta_app_id'] ?? ''),
+            'app_secret' => (string) ($post['meta_app_secret'] ?? ''),
+            'redirect_uri' => (string) ($post['meta_redirect_uri'] ?? ''),
+        ]);
+        Audit::log('platform.meta_app.wizard_save', $sid, 'settings', null, ['role' => $role]);
+        $msg = AdsMeta::ready() ? 'Meta 应用凭据已保存，可进入第 3 步一键接入' : '已保存；请确认 App ID 与 App Secret 都填写后保存';
+        self::go((string) $c['site']['slug'], '/ads/meta/wizard', $msg);
     }
 
     /** 保存平台级 Meta 应用配置；只有 owner/admin 可改，secret 留空保持原值 */

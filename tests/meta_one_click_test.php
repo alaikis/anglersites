@@ -80,10 +80,14 @@ $wizardView = $root . '/views/pages/ads_meta_wizard.php';
 ok('向导视图存在', is_file($wizardView));
 if (is_file($wizardView)) {
     $wz = (string) file_get_contents($wizardView);
-    ok('向导含 4 步指引（建应用/填回调/.env/接入）', str_contains($wz, '创建应用') && str_contains($wz, '有效 OAuth 重定向') && str_contains($wz, '一键接入'));
-    ok('向导提供可复制 .env 块 + 复制按钮', str_contains($wz, 'id="env-block"') && str_contains($wz, 'copyEnvBlock'));
+    ok('向导为步骤器（三步 + 步骤线）', str_contains($wz, 'msteps') && str_contains($wz, 'mstep-line'));
+    ok('向导第1步给真实回调 URL（非占位文案）', str_contains($wz, '$redirectNow') && !str_contains($wz, 'https://你的后台域名'));
+    ok('向导第2步是表单提交（POST 凭据），不再是 .env 文档', str_contains($wz, 'method="post"') && str_contains($wz, 'name="meta_app_id"') && str_contains($wz, 'name="meta_app_secret"'));
+    ok('向导第3步有一键授权入口（/ads/meta/oauth/start）', str_contains($wz, '/ads/meta/oauth/start'));
     ok('向导链接回 Meta 状态页', str_contains($wz, '/ads/meta'));
 }
+ok('路由 POST /ads/meta/wizard 保存凭据', str_contains($index, '/ads/meta/wizard') && str_contains($index, 'metaWizardSave'));
+ok('Admin::metaWizardSave 存在并写 AdsMeta::setPlatform', str_contains($admin, 'function metaWizardSave') && str_contains($admin, 'AdsMeta::setPlatform'));
 
 echo "\n== 视图接线（源码级） ==\n";
 $metaView = $root . '/views/pages/ads_meta.php';
