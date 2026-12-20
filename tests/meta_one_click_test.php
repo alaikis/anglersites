@@ -64,6 +64,9 @@ ok('meta_oauth_start 未配置时返回 meta_not_configured', str_contains($mcp,
 ok('meta_oauth_status 调 AdsMeta::status', str_contains($mcp, "AdsMeta::status(\$sid)"));
 ok('meta_oauth_disconnect 调 AdsMeta::disconnect', str_contains($mcp, "AdsMeta::disconnect(\$sid)"));
 ok('MCP meta_setup_checklist 定义存在', str_contains($mcp, "'name' => 'meta_setup_checklist'"));
+ok('MCP meta_one_click 定义存在', str_contains($mcp, "'name' => 'meta_one_click'"));
+ok('MCP meta_one_click dispatch case 存在', str_contains($mcp, "case 'meta_one_click'"));
+ok('meta_one_click 调 Auth::magicLink 生成登录链接', str_contains($mcp, 'Auth::magicLink'));
 ok('MCP meta_setup_checklist dispatch case 存在', str_contains($mcp, "case 'meta_setup_checklist'"));
 ok('checklist 生成可粘贴 env_block（含 META_REDIRECT_URI）', str_contains($mcp, 'META_REDIRECT_URI={$redirect}'));
 ok('checklist 返回人工步骤清单', str_contains($mcp, "'manual_steps'"));
@@ -192,6 +195,36 @@ if (!$metaCfgured) {
     $url = AdsMeta::authorizeUrl($state, AdsMeta::redirectUri());
     ok('已配置时 authorize_url 含 state', $url !== '' && str_contains($url, 'state=') && str_contains($url, 'dialog/oauth'));
 }
+
+/* ---------------- 单元化：Auth::magicLink + consumeMagicLink（需 DB） ---------------- */
+
+echo "\n== 魔法登录链接（DB） ==\n";
+$uidMk = Str::shortuuid();
+Db::insert('users', ['id' => $uidMk, 'email' => 'magic' . substr($uidMk, 0, 4) . '@test.local', 'password_hash' => 'x', 'status' => 'active', 'created_at' => Str::now()]);
+$ml = Auth::magicLink($uidMk, '/admin/s/x/ads/meta');
+ok('magicLink 生成非空 token + next', strlen($ml['token']) > 0 && $ml['next'] === '/admin/s/x/ads/meta');
+[$cu, $cn] = Auth::consumeMagicLink($ml['token']);
+ok('consumeMagicLink 返回正确用户 + next', $cu === $uidMk && $cn === '/admin/s/x/ads/meta');
+try {
+    Auth::consumeMagicLink($ml['token']);
+    ok('重复使用被拦截', false, '未抛错');
+} catch (Throwable $e) {
+    ok('重复使用被拦截', str_contains($e->getMessage(), '已'));
+}
+try {
+    Auth::consumeMagicLink('bad' . Str::rand(10));
+    ok('非法 token 被拦截', false, '未抛错');
+} catch (Throwable $e) {
+    ok('非法 token 被拦截', true);
+}
+
+/* ---------------- 路由接线：魔法登录 + MCP meta_one_click ---------------- */
+
+$authPages = (string) file_get_contents($root . '/app/Controllers/AuthPages.php');
+ok('AuthPages::magicLogin 路由 + 方法存在', str_contains($index, "/login/magic") && str_contains($authPages, 'function magicLogin'));
+ok('magicLogin 消费后 startSession 并跳转 next', str_contains($authPages, 'Auth::consumeMagicLink') && str_contains($authPages, 'Auth::startSession'));
+ok('MCP meta_one_click 返回 magic_login_url + authorize_url', str_contains($mcp, "'magic_login_url'") && str_contains($mcp, "'authorize_url'"));
+ok('MCP meta_one_click 调 Auth::magicLink', str_contains($mcp, 'Auth::magicLink'));
 
 echo "\npass=$pass fail=$fail\n";
 if ($fail > 0) {

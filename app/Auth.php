@@ -106,6 +106,60 @@ final class Auth
         setcookie(self::COOKIE, '', ['expires' => time() - 3600, 'path' => '/', 'httponly' => true, 'samesite' => 'Lax']);
     }
 
+    /**
+     * 生成一次性魔法登录链接（HMAC 签名 + 短 TTL + 单次使用 + 绑定用户/站点）。
+     * 智能体接入场景：让终端用户开一个链接即自动登录后台，再顺路完成 Meta 一键授权，全程零密码。
+     * @param string $userId  要登录的用户
+     * @param string $next    登录后跳转的站内相对路径（如 /admin/s/{slug}/ads/meta/oauth/start）
+     * @param int    $ttlSec  有效期（秒），默认 15 分钟
+     * @return array{token:string,ttl_sec:int,next:string}
+     */
+    public static function magicLink(string $userId, string $next = '', int $ttlSec = 900): array
+    {
+        $next = $next !== '' && str_starts_with($next, '/') ? $next : '';
+        $token = Str::rand(28);
+        $sig = hash_hmac('sha256', $userId . '|' . $next . '|' . $token, self::secret());
+        Settings::set('0', 'magic_link', [
+            'token' => $token,
+            'sig' => $sig,
+            'user_id' => $userId,
+            'next' => $next,
+            'used' => false,
+            'created_at' => Str::now(),
+            'expires_at' => gmdate('Y-m-d\TH:i:s\Z', time() + $ttlSec),
+        ]);
+        return ['token' => $token, 'ttl_sec' => $ttlSec, 'next' => $next];
+    }
+
+    /**
+     * 校验并消费一个魔法登录链接（单次使用）。成功返回 [userId, next]，失败抛 4xx。
+     */
+    public static function consumeMagicLink(string $token): array
+    {
+        $row = Settings::all('0')['magic_link'] ?? null;
+        if (!is_array($row) || trim((string) ($row['token'] ?? '')) === '') {
+            throw new HttpError('链接不存在或已失效，请重新生成', 400, 'MAGIC_LINK_INVALID');
+        }
+        $expectSig = hash_hmac('sha256', (string) ($row['user_id'] ?? '') . '|' . (string) ($row['next'] ?? '') . '|' . $token, self::secret());
+        if (!hash_equals((string) ($row['sig'] ?? ''), $expectSig) || (string) ($row['token'] ?? '') !== $token) {
+            throw new HttpError('链接签名校验失败', 400, 'MAGIC_LINK_INVALID');
+        }
+        if (!empty($row['used'])) {
+            throw new HttpError('链接已被使用，请重新生成', 410, 'MAGIC_LINK_USED');
+        }
+        $exp = strtotime((string) ($row['expires_at'] ?? ''));
+        if ($exp === false || $exp < time()) {
+            throw new HttpError('链接已过期，请重新生成', 410, 'MAGIC_LINK_EXPIRED');
+        }
+        $userId = (string) ($row['user_id'] ?? '');
+        $u = Db::one('SELECT id FROM users WHERE id = ? AND status = ?', [$userId, 'active']);
+        if ($u === null) {
+            throw new HttpError('账号不可用', 403, 'MAGIC_LINK_USER_INVALID');
+        }
+        Settings::set('0', 'magic_link', [...$row, 'used' => true, 'used_at' => Str::now()]);
+        return [$userId, (string) ($row['next'] ?? '')];
+    }
+
     public static function csrf(): string
     {
         $s = Db::one('SELECT id FROM sessions WHERE token_hash = ?', [hash('sha256', (string) Req::cookie(self::COOKIE))]);

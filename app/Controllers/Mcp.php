@@ -1096,6 +1096,14 @@ MD;
                 'inputSchema' => $obj(),
             ],
             [
+                'name' => 'meta_one_click',
+                'description' => '智能体一键接入 Meta：生成一次性「魔法登录链接」（用户点开自动登录后台，免密码），登录后顺路完成 Meta 授权。返回 {ready, magic_login_url, authorize_url, next, user_id}。未配置 .env 时 ready=false，magic_login_url 仍可登录后台看向导',
+                'scope' => 'site:write',
+                'inputSchema' => $obj([
+                    'ttl' => ['type' => 'integer', 'description' => '魔法链接有效期（秒），默认 900，最大 3600'],
+                ]),
+            ],
+            [
                 'name' => 'ad_attribution',
                 'description' => '广告来源归因：按 utm_campaign × source_platform 聚合的访问统计（含 utm_medium 细分、click_id 值与最近归因事件明细）',
                 'scope' => 'site:read',
@@ -2163,6 +2171,40 @@ MD;
                         '把 App ID / App Secret 填入 env_block，交给部署方写进服务器 .env。',
                     ],
                     'next' => $next,
+                ];
+
+            case 'meta_one_click':
+                // 智能体「一键接入 Meta」：给终端用户一个点开即登录后台的魔法链接，登录后顺路进 Meta 授权。
+                // 用户身份取站点属主（owner → 首个成员 → owner_id），与 meta_oauth_start 发起人一致。
+                $ttl = isset($in['ttl']) ? max(60, min(3600, (int) $in['ttl'])) : 900;
+                $owner = Db::one(
+                    'SELECT user_id FROM site_members WHERE site_id = ? AND role = ? ORDER BY created_at ASC LIMIT 1',
+                    [$sid, 'owner']
+                );
+                $uid = $owner !== null ? (string) $owner['user_id'] : '';
+                if ($uid === '') {
+                    $first = Db::one('SELECT user_id FROM site_members WHERE site_id = ? ORDER BY created_at ASC LIMIT 1', [$sid]);
+                    $uid = $first !== null ? (string) $first['user_id'] : '';
+                }
+                if ($uid === '') {
+                    $uid = (string) ($site['owner_id'] ?? '');
+                }
+                if ($uid === '') {
+                    throw new HttpError('无法确定发起人（站点无成员）', 422, 'VALIDATION');
+                }
+                $ready = AdsMeta::ready();
+                $next = $ready ? '/admin/s/' . rawurlencode((string) $site['slug']) . '/ads/meta/oauth/start' : '/admin/s/' . rawurlencode((string) $site['slug']) . '/ads/meta/wizard';
+                $ml = Auth::magicLink($uid, $next, $ttl);
+                $magicUrl = '/login/magic?token=' . rawurlencode($ml['token']);
+                // 绝对 URL（供智能体把链接直接丢给用户点开）
+                $base = self::baseUrl();
+                return [
+                    'user_id' => $uid,
+                    'ready' => $ready,
+                    'magic_login_url' => $base . $magicUrl,
+                    'authorize_url' => $ready ? self::oauthStartFor($sid, $site)['authorize_url'] : null,
+                    'next' => $next,
+                    'ttl_sec' => $ml['ttl_sec'],
                 ];
 
             case 'ad_attribution':

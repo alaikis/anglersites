@@ -73,6 +73,26 @@ final class AuthPages
         }
     }
 
+    /** 魔法登录：智能体接入场景，开一个签名链接即自动登录后台（单次使用 + 短 TTL）。 */
+    public static function magicLogin(array $args): void
+    {
+        $token = (string) Req::query('token', '');
+        if ($token === '') {
+            self::show('login', '链接无效');
+            return;
+        }
+        try {
+            [$userId, $next] = Auth::consumeMagicLink($token);
+            Auth::startSession($userId);
+            if ($next !== '' && str_starts_with($next, '/')) {
+                Res::redirect($next);
+            }
+            Res::redirect('/admin');
+        } catch (HttpError $e) {
+            self::show('login', $e->getMessage(), $e->status);
+        }
+    }
+
     public static function logout(array $args): void
     {
         Auth::assertCsrf();

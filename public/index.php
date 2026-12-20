@@ -165,6 +165,7 @@ $r->post('/_update', static function (array $a): void {
 // 认证
 $r->get('/login', static fn(array $a) => AuthPages::show('login'));
 $r->post('/login', [AuthPages::class, 'login']);
+$r->get('/login/magic', [AuthPages::class, 'magicLogin']);
 $r->get('/register', static fn(array $a) => AuthPages::show('register'));
 $r->post('/register', [AuthPages::class, 'register']);
 $r->post('/logout', [AuthPages::class, 'logout']);
