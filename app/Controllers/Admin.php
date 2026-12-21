@@ -1946,6 +1946,84 @@ final class Admin
         self::go((string) $c['site']['slug'], '/ads/meta', '已删除 Meta 账户');
     }
 
+    /** 单个 Meta 账户编辑表单（GET）。POST 到 /ads/meta/accounts/{id}/edit 保存。 */
+    public static function metaAccountEditForm(array $args): void
+    {
+        $c = self::ctx((string) $args['site'], 'settings');
+        $sid = (string) $c['site']['id'];
+        $acctId = (string) ($args['id'] ?? '');
+        $acct = $acctId !== '' ? Ads::account($sid, $acctId, true) : null;
+        if ($acct === null) {
+            self::go((string) $c['site']['slug'], '/ads/meta', '', '账户不存在');
+            return;
+        }
+        Res::html(Views::admin('ads_meta_account_edit', [
+            'site' => $c['site'],
+            'account' => $acct,
+            'cfg' => (array) ($acct['config'] ?? []),
+            'csrf' => Auth::csrf(),
+        ], $c, '编辑 Meta 账户'));
+    }
+
+    /**
+     * 编辑一个 Meta 账户（Pixel/令牌/名称/测试码/启用）。令牌留空=保持原值。
+     * POST /admin/s/{site}/ads/meta/accounts/{id}/edit（owner/admin + CSRF）。
+     */
+    public static function metaAccountUpdate(array $args): void
+    {
+        Auth::assertCsrf();
+        $c = self::ctx((string) $args['site'], 'settings');
+        $sid = (string) $c['site']['id'];
+        $slug = (string) $c['site']['slug'];
+        $role = Access::roleOf($sid, (string) $c['user']['id']);
+        if (!in_array($role, ['owner', 'admin'], true)) {
+            self::go($slug, '/ads/meta', '', '仅站点所有者或管理员可编辑 Meta 账户');
+            return;
+        }
+        $acctId = (string) ($args['id'] ?? '');
+        if ($acctId === '' || $acctId === 'legacy') {
+            self::go($slug, '/ads/meta', '', '该账户不可编辑');
+            return;
+        }
+        $acct = Ads::account($sid, $acctId, true);
+        if ($acct === null) {
+            self::go($slug, '/ads/meta', '', '账户不存在');
+            return;
+        }
+        $post = Req::body();
+        $pixelId = trim((string) ($post['meta_pixel_id'] ?? ''));
+        if ($pixelId === '' || !preg_match('/^\d{5,20}$/', $pixelId)) {
+            self::go($slug, '/ads/meta/accounts/' . rawurlencode($acctId) . '/edit', '', 'Pixel ID 无效（应为数字）');
+            return;
+        }
+        $token = trim((string) ($post['meta_capi_token'] ?? ''));
+        if ($token === '') {
+            $token = (string) (($acct['config'] ?? [])['capi_token'] ?? ''); // 留空保持原令牌
+        }
+        if ($token === '') {
+            self::go($slug, '/ads/meta/accounts/' . rawurlencode($acctId) . '/edit', '', '请填写 CAPI 访问令牌');
+            return;
+        }
+        $label = trim((string) ($post['meta_label'] ?? ''));
+        if ($label === '') {
+            $label = 'Meta Pixel ' . $pixelId;
+        }
+        $testCode = trim((string) ($post['meta_test_event_code'] ?? ''));
+        $enabled = array_key_exists('meta_enabled', $post)
+            ? (!empty($post['meta_enabled']) ? 1 : 0)
+            : (!empty($acct['enabled']) ? 1 : 0);
+        Ads::upsertAccount($sid, 'meta', [
+            'label' => $label,
+            'pixel_id' => $pixelId,
+            'capi_token' => $token,
+            'capi_enabled' => 1,
+            'test_event_code' => $testCode,
+            'enabled' => $enabled,
+        ], $acctId);
+        Audit::log('ads.meta.account.update', $sid, 'site_ad_accounts', $acctId, ['pixel_id' => $pixelId]);
+        self::go($slug, '/ads/meta', '已更新账户：Pixel ' . $pixelId);
+    }
+
     /* ---------------- 广告转发渠道（DB 化） ---------------- */
 
     /**

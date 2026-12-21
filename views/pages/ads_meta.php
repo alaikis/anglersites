@@ -55,10 +55,14 @@ $platRedirect = (string) ($plat['meta_redirect_uri'] ?? '');
           </td>
           <td>
             <?php if ((string) ($a['id'] ?? '') !== 'legacy'): ?>
-              <form method="post" action="<?= Str::h($base) ?>/ads/meta/accounts/<?= rawurlencode((string) $a['id']) ?>/toggle" style="display:inline">
+              <a class="btn btn-sm" href="<?= Str::h($base) ?>/ads/meta/accounts/<?= rawurlencode((string) $a['id']) ?>/edit">编辑</a>
+              <form method="post" action="<?= Str::h($base) ?>/ads/meta/accounts/<?= rawurlencode((string) $a['id']) ?>/toggle" style="display:inline;margin-left:6px">
                 <input type="hidden" name="_csrf" value="<?= Str::h(Auth::csrf()) ?>">
                 <button class="btn btn-sm" type="submit"><?= !empty($a['enabled']) ? '停用' : '启用' ?></button>
               </form>
+              <?php if ($ready): ?>
+                <a class="btn btn-sm" style="margin-left:6px" href="<?= Str::h($base) ?>/ads/meta/oauth/start" title="用 Facebook 重新授权（会刷新/新增发现的 Pixel）">重新授权</a>
+              <?php endif; ?>
               <form method="post" action="<?= Str::h($base) ?>/ads/meta/accounts/<?= rawurlencode((string) $a['id']) ?>/delete" style="display:inline;margin-left:6px">
                 <input type="hidden" name="_csrf" value="<?= Str::h(Auth::csrf()) ?>">
                 <button class="btn btn-sm" type="submit" onclick="return confirm('删除该 Meta 账户？')">删除</button>
@@ -84,6 +88,7 @@ $platRedirect = (string) ($plat['meta_redirect_uri'] ?? '');
           <div>③ 同一 Pixel →「设置 → Conversions API」点 <b>生成访问令牌</b>，复制令牌</div>
           <div class="muted">不过期的长期令牌：<a href="https://business.facebook.com/settings/" target="_blank" rel="noopener">商务管理 → 系统用户</a> 生成</div>
           <div class="muted">手动添加不需要开发者应用，也无需申请权限，保存即生效。</div>
+          <div class="muted">每个 Pixel 一行；<b>加不同 Pixel 即可多账户叠加投放</b>；同一 Pixel 再保存会覆盖该行。</div>
         </div>
         <form method="post" action="<?= Str::h($base) ?>/ads/meta/manual" style="display:grid;gap:8px">
           <input type="hidden" name="_csrf" value="<?= Str::h($csrf) ?>">

@@ -313,6 +313,8 @@ $r->post('/admin/s/{site}/ads/meta/oauth/pick', [Admin::class, 'metaOauthPick'])
 $r->post('/admin/s/{site}/ads/meta/oauth/disconnect', [Admin::class, 'metaOauthDisconnect']);
 $r->post('/admin/s/{site}/ads/meta/accounts/{id}/toggle', [Admin::class, 'metaAccountToggle']);
 $r->post('/admin/s/{site}/ads/meta/accounts/{id}/delete', [Admin::class, 'metaAccountDelete']);
+$r->get('/admin/s/{site}/ads/meta/accounts/{id}/edit', [Admin::class, 'metaAccountEditForm']);
+$r->post('/admin/s/{site}/ads/meta/accounts/{id}/edit', [Admin::class, 'metaAccountUpdate']);
 $r->post('/admin/s/{site}/ads/meta/manual', [Admin::class, 'metaManualSave']);
 $r->post('/admin/s/{site}/settings/meta/platform', [Admin::class, 'metaPlatformSettingsSave']);
 
