@@ -1031,6 +1031,13 @@ final class Settings
             [Str::shortuuid(), $siteId, $key, json_encode($value, JSON_UNESCAPED_UNICODE), Str::now()]
         );
     }
+
+    /** 读取单个设置键（指定 site_id；平台级用 '0'）。不存在返回 null。 */
+    public static function get(string $siteId, string $key): mixed
+    {
+        $row = Db::one('SELECT value_json FROM settings WHERE site_id = ? AND key = ?', [$siteId, $key]);
+        return $row === null ? null : json_decode((string) $row['value_json'], true);
+    }
 }
 
 /**

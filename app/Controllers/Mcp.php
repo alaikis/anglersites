@@ -163,7 +163,8 @@ mcp:
 ## 3.2 多租户语境（/tenant/ 前缀）
 
 站点归属租户时，前台按 `/tenant/{slug}/...` 前缀访问；MCP 调用与此无关：
-- MCP 站点由鉴权决定：Bearer 令牌绑定固定站点；Basic 凭据按 `?site=<slug>` 或账号站点解析。**不读 `X-Site-Id` 头**，传了也无效。
+- MCP 站点解析顺序：① 若开启按域名解析（平台开关 `mcp_host_site`，默认开），请求 Host（含 X-Forwarded-Host）命中某站点且凭据用户是该站成员 → 用该站点；② 否则回退令牌绑定站点（Bearer）或 `?site=<slug>`/账号首个站点（Basic）。**不读 `X-Site-Id` 头**。
+- 想切换 MCP 是否按域名解析：调 MCP 工具 `mcp_host_site`（`{"enabled":true|false}`，缺省=只查询）。
 - 想在租户下多站点操作：给每个站点各建一个令牌（或用 Basic + `?site=`），换站点即换令牌。
 - 租户停用（status=disabled）只影响前台 `/tenant/{slug}/...` 路径（404）；只要站点行未删除，MCP 调用照常可用，不会返回 `SITE_NOT_FOUND`。
 
@@ -529,6 +530,14 @@ MD;
                     'site' => $str('站点 slug 或 id'),
                     'hostname' => $str('要绑定的域名，如 www.example.com'),
                 ], ['site', 'hostname']),
+            ],
+            [
+                'name' => 'mcp_host_site',
+                'description' => '查看/设置 MCP 是否按请求域名（Host）解析站点（平台级开关，默认开）。开启后调用 https://<站点域名>/mcp 会操作该域名的站点（需凭据用户为该站成员），而不仅是令牌绑定的站点',
+                'scope' => 'site:write',
+                'inputSchema' => $obj([
+                    'enabled' => $bool('true=按域名解析站点，false=仅令牌绑定站点（缺省=只查询不修改）'),
+                ]),
             ],
             [
                 'name' => 'site_info',
@@ -1564,6 +1573,15 @@ MD;
                     'role' => (string) ($row['role'] ?? ''),
                     'cf_status' => (string) ($row['cf_status'] ?? ''),
                 ]];
+
+            case 'mcp_host_site':
+                if (array_key_exists('enabled', $in)) {
+                    $en = $in['enabled'];
+                    $on = ($en === true || $en === 1 || $en === '1' || $en === 'true' || $en === 'on');
+                    Settings::set('0', 'mcp_host_site', $on ? '1' : '0');
+                    Audit::log('mcp.host_site.set', $sid, 'settings', null, ['enabled' => $on]);
+                }
+                return ['mcp_host_site' => self::hostSiteEnabled()];
 
             case 'site_info':
                 $cols = [];
@@ -3199,36 +3217,64 @@ MD;
         $tok = Auth::bearer();
         if ($tok) {
             Scope::assert($tok['scopes'], $scope);
-            $site = Db::one('SELECT * FROM sites WHERE id = ? AND deleted_at IS NULL', [$tok['site_id']]);
-            if (!$site) {
-                throw new HttpError('令牌所属站点不存在', 404, 'SITE_NOT_FOUND');
+            $cred = $tok;
+        } else {
+            // 账号 + 密码：HTTP Basic（邮箱:密码），可用 ?site=<slug> 指定站点，否则取该账号第一个站点
+            $basic = self::basicCredentials();
+            if ($basic === null) {
+                throw new HttpError('鉴权失败：' . self::bearerFailReason(), 401, 'UNAUTHENTICATED');
             }
-            return ['token' => $tok, 'site' => $site, 'site_id' => (string) $site['id']];
-        }
-        // 账号 + 密码：HTTP Basic（邮箱:密码），可用 ?site=<slug> 指定站点，否则取该账号第一个站点
-        $basic = self::basicCredentials();
-        if ($basic !== null) {
             [$email, $password] = $basic;
             $u = Db::one('SELECT * FROM users WHERE lower(email) = ?', [strtolower(trim($email))]);
             if (!$u || !password_verify($password, (string) ($u['password_hash'] ?? '')) || (string) ($u['status'] ?? '') !== 'active') {
                 throw new HttpError('账号或密码不正确', 401, 'BAD_CREDENTIALS');
             }
-            $site = null;
+            $defaultSite = null;
             $slug = trim((string) (Req::query('site') ?? ''));
             if ($slug !== '') {
-                $site = Db::one('SELECT s.* FROM sites s JOIN site_members m ON m.site_id = s.id WHERE s.slug = ? AND m.user_id = ? AND s.deleted_at IS NULL', [$slug, $u['id']]);
+                $defaultSite = Db::one('SELECT s.* FROM sites s JOIN site_members m ON m.site_id = s.id WHERE s.slug = ? AND m.user_id = ? AND s.deleted_at IS NULL', [$slug, $u['id']]);
             }
-            if ($site === null) {
-                $site = Db::one('SELECT s.* FROM sites s JOIN site_members m ON m.site_id = s.id WHERE m.user_id = ? AND s.deleted_at IS NULL ORDER BY s.created_at ASC LIMIT 1', [$u['id']]);
+            if ($defaultSite === null) {
+                $defaultSite = Db::one('SELECT s.* FROM sites s JOIN site_members m ON m.site_id = s.id WHERE m.user_id = ? AND s.deleted_at IS NULL ORDER BY s.created_at ASC LIMIT 1', [$u['id']]);
             }
-            if ($site === null) {
+            if ($defaultSite === null) {
                 throw new HttpError('该账号没有可用站点', 403, 'NO_SITE');
             }
             $scopes = Scope::ALL;
             Scope::assert($scopes, $scope);
-            return ['token' => ['user_id' => (string) $u['id'], 'site_id' => (string) $site['id'], 'scopes' => $scopes, 'token_id' => null], 'site' => $site, 'site_id' => (string) $site['id']];
+            $cred = ['user_id' => (string) $u['id'], 'site_id' => (string) $defaultSite['id'], 'scopes' => $scopes, 'token_id' => null];
         }
-        throw new HttpError('鉴权失败：' . self::bearerFailReason(), 401, 'UNAUTHENTICATED');
+
+        $siteId = (string) $cred['site_id'];
+        // 按域名解析站点（平台级开关，默认开）：Host 命中某站点且该凭据用户是其成员 → 用 Host 站点。
+        // 这样打 https://<某站域名>/mcp 就会操作该域名的站点，而不用管令牌绑定的是哪个站点。
+        if (self::hostSiteEnabled()) {
+            $host = trim((string) (Req::header('host') ?? ($_SERVER['HTTP_HOST'] ?? '')));
+            if ($host !== '') {
+                $hostSite = SiteContext::byHost($host);
+                if ($hostSite !== null) {
+                    $member = Db::one('SELECT 1 FROM site_members WHERE site_id = ? AND user_id = ?', [(string) $hostSite['id'], (string) $cred['user_id']]);
+                    if ($member !== null) {
+                        $siteId = (string) $hostSite['id'];
+                    }
+                }
+            }
+        }
+        $site = Db::one('SELECT * FROM sites WHERE id = ? AND deleted_at IS NULL', [$siteId]);
+        if (!$site) {
+            throw new HttpError('令牌所属站点不存在', 404, 'SITE_NOT_FOUND');
+        }
+        return ['token' => $cred, 'site' => $site, 'site_id' => (string) $site['id']];
+    }
+
+    /** 平台级开关：MCP 是否按请求域名（Host）解析站点（默认开）。平台设置存 site_id='0'。 */
+    private static function hostSiteEnabled(): bool
+    {
+        $v = Settings::get('0', 'mcp_host_site');
+        if ($v === null || $v === '') {
+            return true;
+        }
+        return $v === '1' || $v === 1 || $v === true;
     }
 
     /**
