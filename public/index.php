@@ -312,6 +312,7 @@ $r->get('/admin/ads/meta/oauth/callback', [Admin::class, 'metaOauthCallback']);
 $r->post('/admin/s/{site}/ads/meta/oauth/pick', [Admin::class, 'metaOauthPick']);
 $r->post('/admin/s/{site}/ads/meta/oauth/disconnect', [Admin::class, 'metaOauthDisconnect']);
 $r->post('/admin/s/{site}/ads/meta/accounts/{id}/toggle', [Admin::class, 'metaAccountToggle']);
+$r->post('/admin/s/{site}/ads/meta/manual', [Admin::class, 'metaManualSave']);
 $r->post('/admin/s/{site}/settings/meta/platform', [Admin::class, 'metaPlatformSettingsSave']);
 
 // 整页设计器（含首页设计）

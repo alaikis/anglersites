@@ -1870,6 +1870,60 @@ final class Admin
         }
     }
 
+    /**
+     * 方式 B：手动填写 Meta Pixel ID + CAPI 令牌。
+     * 无需 OAuth、无需申请 ads_management 权限（绕开 App Review 等待），保存即可用。
+     * 保存即建/更新一个 meta 账户并启用 CAPI + 打开站点广告跟踪。
+     * POST /admin/s/{site}/ads/meta/manual（owner/admin + CSRF）。
+     */
+    public static function metaManualSave(array $args): void
+    {
+        Auth::assertCsrf();
+        $c = self::ctx((string) $args['site'], 'settings');
+        $sid = (string) $c['site']['id'];
+        $role = Access::roleOf($sid, (string) $c['user']['id']);
+        if (!in_array($role, ['owner', 'admin'], true)) {
+            self::go((string) $c['site']['slug'], '/ads/meta', '', '仅站点所有者或管理员可配置 Meta');
+            return;
+        }
+        $post = Req::body();
+        $pixelId = trim((string) ($post['meta_pixel_id'] ?? ''));
+        $token = trim((string) ($post['meta_capi_token'] ?? ''));
+        if ($pixelId === '' || !preg_match('/^\d{5,20}$/', $pixelId)) {
+            self::go((string) $c['site']['slug'], '/ads/meta', '', 'Pixel ID 无效（应为数字，如 1234567890123456）');
+            return;
+        }
+        if ($token === '') {
+            self::go((string) $c['site']['slug'], '/ads/meta', '', '请填写 CAPI 访问令牌');
+            return;
+        }
+        $label = trim((string) ($post['meta_label'] ?? ''));
+        if ($label === '') {
+            $label = 'Meta Pixel ' . $pixelId;
+        }
+        $testCode = trim((string) ($post['meta_test_event_code'] ?? ''));
+        try {
+            Ads::upsertAccount($sid, 'meta', [
+                'label' => $label,
+                'pixel_id' => $pixelId,
+                'capi_token' => $token,
+                'capi_enabled' => 1,
+                'test_event_code' => $testCode,
+                'enabled' => 1,
+            ]);
+        } catch (Throwable $e) {
+            self::go((string) $c['site']['slug'], '/ads/meta', '', '保存失败：' . $e->getMessage());
+            return;
+        }
+        // 同步旧 settings（兼容旧逻辑回退）+ 打开广告跟踪，使手动接入即刻生效
+        Settings::set($sid, 'ads_meta_pixel_id', $pixelId);
+        Settings::set($sid, 'ads_meta_capi_token', $token);
+        Settings::set($sid, 'ads_meta_capi_enabled', '1');
+        Settings::set($sid, 'ads_tracking_enabled', '1');
+        Audit::log('ads.meta.manual.save', $sid, 'site_ad_accounts', null, ['pixel_id' => $pixelId]);
+        self::go((string) $c['site']['slug'], '/ads/meta', '已手动接入 Meta：Pixel ' . $pixelId . '（已启用 CAPI 与广告跟踪）');
+    }
+
     /* ---------------- 广告转发渠道（DB 化） ---------------- */
 
     /**

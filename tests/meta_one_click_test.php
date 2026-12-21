@@ -102,6 +102,18 @@ if (is_file($metaView)) {
     ok('视图有返回设置链接', str_contains($v, '/settings#ads'));
 }
 
+echo "\n== 方式B 手动接入（源码级） ==\n";
+ok('路由 POST /ads/meta/manual 存在', str_contains($index, '/ads/meta/manual') && str_contains($index, 'metaManualSave'));
+ok('Admin::metaManualSave 存在并 upsertAccount(meta)', str_contains($admin, 'function metaManualSave') && str_contains($admin, "Ads::upsertAccount(\$sid, 'meta'"));
+ok('metaManualSave 校验 Pixel 数字 + 启用广告跟踪', str_contains($admin, "preg_match('/^\\d{5,20}$/'") && str_contains($admin, "'ads_tracking_enabled', '1'"));
+if (is_file($metaView)) {
+    $v = (string) file_get_contents($metaView);
+    ok('视图并列方式A/方式B', str_contains($v, '方式 A') && str_contains($v, '方式 B'));
+    ok('视图手动表单提交到 /ads/meta/manual', str_contains($v, '/ads/meta/manual') && str_contains($v, 'name="meta_pixel_id"') && str_contains($v, 'name="meta_capi_token"'));
+    ok('视图提供获取 Pixel/Token 的配置地址', str_contains($v, 'events_manager2') && str_contains($v, 'business.facebook.com/settings'));
+    ok('视图注明手动无需申请权限', str_contains($v, '无需申请') && str_contains($v, '无需权限'));
+}
+
 echo "\n== Settings.php #ads 段落新增管理链接（源码级） ==\n";
 $settingsView = (string) file_get_contents($root . '/views/pages/settings.php');
 ok('settings #ads 有 Meta 管理入口', str_contains($settingsView, 'ads/meta') && (str_contains($settingsView, '管理 Meta') || str_contains($settingsView, '管理 Meta 广告')));

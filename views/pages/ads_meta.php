@@ -27,9 +27,12 @@ $platRedirect = (string) ($plat['meta_redirect_uri'] ?? '');
 </div>
 
 <div class="card" style="margin-bottom:var(--s4)">
-  <div class="card-head"><h2>连接状态</h2></div>
+  <div class="card-head">
+    <h2>接入 Meta 广告（两种方式任选其一）</h2>
+    <span class="muted" style="font-size:12.5px">方式 A 自动发现 Pixel；方式 B 手动填写，无需申请权限，立即生效</span>
+  </div>
   <div class="card-pad">
-    <div class="row" style="gap:10px;align-items:center;margin-bottom:10px">
+    <div class="row" style="gap:10px;align-items:center;margin-bottom:12px">
       <?php if ($connected && $expired): ?>
         <span class="badge badge-danger"><span class="dot"></span>令牌已过期</span>
       <?php elseif ($connected && $soon): ?>
@@ -42,20 +45,69 @@ $platRedirect = (string) ($plat['meta_redirect_uri'] ?? '');
       <?php if ($connected && $daysLeft !== null && !$expired): ?>
         <span class="muted" style="font-size:12.5px">令牌有效期：<?= (int) $daysLeft ?> 天（<?= Str::h(substr((string) ($ts['expires_at'] ?? ''), 0, 10)) ?>）</span>
       <?php endif; ?>
-    </div>
-
-    <div class="row" style="gap:8px;flex-wrap:wrap">
-      <?php if ($ready): ?>
-        <a class="btn btn-primary" href="<?= Str::h($base) ?>/ads/meta/oauth/start"><?= $connected ? '重新接入' : '一键接入 Meta 广告' ?></a>
-      <?php else: ?>
-        <a class="btn btn-primary" href="<?= Str::h($base) ?>/ads/meta/wizard">配置 Meta 应用（部署方）</a>
-      <?php endif; ?>
       <?php if ($connected): ?>
-        <form method="post" action="<?= Str::h($base) ?>/ads/meta/oauth/disconnect" style="display:inline">
+        <form method="post" action="<?= Str::h($base) ?>/ads/meta/oauth/disconnect" style="display:inline;margin-left:auto">
           <input type="hidden" name="_csrf" value="<?= Str::h(Auth::csrf()) ?>">
           <button class="btn btn-sm" type="submit" onclick="return confirm('断开后将清空 Meta Pixel / CAPI 令牌，确定？')">断开</button>
         </form>
       <?php endif; ?>
+    </div>
+
+    <div class="grid-2" style="gap:16px;align-items:start">
+      <!-- 方式 A：OAuth 一键 -->
+      <div style="border:1px solid var(--c-border);border-radius:10px;padding:14px">
+        <div style="font-weight:700;margin-bottom:6px">方式 A · 一键授权（OAuth）</div>
+        <div class="hint muted" style="font-size:12.5px;line-height:1.7;margin-bottom:10px">
+          授权后<b>自动发现 Pixel 并写入令牌</b>。需已配置 Meta 开发者应用（App ID/Secret），且账号具备 <code>ads_management</code> 权限；非自己账号可能要等 Meta 审核。
+        </div>
+        <div class="row" style="gap:8px;flex-wrap:wrap;margin-bottom:8px">
+          <?php if ($ready): ?>
+            <a class="btn btn-primary" href="<?= Str::h($base) ?>/ads/meta/oauth/start"><?= $connected ? '重新授权接入' : '一键接入 Meta 广告 →' ?></a>
+          <?php else: ?>
+            <a class="btn btn-primary" href="<?= Str::h($base) ?>/ads/meta/wizard">先配置 Meta 应用（App ID/Secret）→</a>
+          <?php endif; ?>
+        </div>
+        <div class="hint" style="font-size:12px">
+          开发者应用管理：<a href="https://developers.facebook.com/apps/" target="_blank" rel="noopener">developers.facebook.com/apps</a>
+        </div>
+      </div>
+
+      <!-- 方式 B：手动 Pixel + Token -->
+      <div style="border:1px solid var(--c-border);border-radius:10px;padding:14px">
+        <div style="font-weight:700;margin-bottom:6px">方式 B · 手动填写（推荐，无需权限审批）</div>
+        <div class="hint muted" style="font-size:12.5px;line-height:1.7;margin-bottom:10px">
+          粘贴 <b>Pixel ID</b> + <b>CAPI 令牌</b> 即可，<b>不用申请任何 App 权限</b>，保存后立即生效。
+        </div>
+        <div class="hint" style="font-size:12px;line-height:1.9;margin-bottom:10px;background:rgba(0,0,0,.035);border-radius:8px;padding:9px 11px">
+          <div><b>去哪拿这两项（很多人找不到）：</b></div>
+          <div>① 打开 <a href="https://business.facebook.com/events_manager2/" target="_blank" rel="noopener">Meta 事件管理器 Events Manager</a></div>
+          <div>② 选你的 Pixel →「设置」里复制 <b>Pixel ID / 数据集 ID</b></div>
+          <div>③ 同一 Pixel →「设置 → Conversions API」点 <b>生成访问令牌</b>，复制令牌</div>
+          <div class="muted">不过期的长期令牌：<a href="https://business.facebook.com/settings/" target="_blank" rel="noopener">商务管理 → 系统用户</a> 生成</div>
+        </div>
+        <form method="post" action="<?= Str::h($base) ?>/ads/meta/manual" style="display:grid;gap:8px">
+          <input type="hidden" name="_csrf" value="<?= Str::h($csrf) ?>">
+          <div class="field">
+            <label>Pixel ID（必填）</label>
+            <input type="text" name="meta_pixel_id" placeholder="如 1234567890123456" style="width:100%;margin-top:4px" required>
+          </div>
+          <div class="field">
+            <label>CAPI 访问令牌（必填）</label>
+            <input type="password" name="meta_capi_token" placeholder="EAAG…" autocomplete="off" style="width:100%;margin-top:4px" required>
+          </div>
+          <div class="grid-2">
+            <div class="field">
+              <label>账户名称（可选）</label>
+              <input type="text" name="meta_label" placeholder="Meta 主像素" style="width:100%;margin-top:4px">
+            </div>
+            <div class="field">
+              <label>test_event_code（可选）</label>
+              <input type="text" name="meta_test_event_code" placeholder="TEST12345" style="width:100%;margin-top:4px">
+            </div>
+          </div>
+          <button class="btn btn-primary" type="submit">保存并启用 CAPI →</button>
+        </form>
+      </div>
     </div>
   </div>
 </div>
@@ -108,7 +160,7 @@ $platRedirect = (string) ($plat['meta_redirect_uri'] ?? '');
   </div>
   <?php if ($accounts === []): ?>
     <div class="card-pad muted" style="font-size:13px">
-      暂无 Meta 账户。点击上方「一键接入」授权后自动发现并写入；也可通过 MCP <code>ads_account_create</code>（platform=meta）手动添加。
+      暂无 Meta 账户。用上方「方式 A 一键授权」自动发现，或用「方式 B 手动」粘贴 Pixel ID + 令牌；也可用 MCP <code>ads_account_create</code>（platform=meta）。
     </div>
   <?php else: ?>
     <table class="data-table">
