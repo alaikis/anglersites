@@ -94,11 +94,12 @@ $metaView = $root . '/views/pages/ads_meta.php';
 ok('视图 views/pages/ads_meta.php 存在', is_file($metaView));
 if (is_file($metaView)) {
     $v = (string) file_get_contents($metaView);
-    ok('视图展示连接状态徽章', str_contains($v, '未连接') && str_contains($v, '已连接'));
+    ok('视图为单一「Meta 账户」列表（含账户数 + 表）', str_contains($v, 'Meta 账户') && str_contains($v, '个账户') && str_contains($v, 'id="accounts"'));
     ok('视图展示令牌过期/临期 + days_left', str_contains($v, '令牌已过期') && str_contains($v, '令牌临期'));
     ok('视图列出 Meta 账户表（Pixel ID）', str_contains($v, 'Pixel ID') && str_contains($v, 'data-table'));
-    ok('视图有一键接入按钮 + 断开 form', str_contains($v, '/ads/meta/oauth/start') && str_contains($v, '/ads/meta/oauth/disconnect'));
+    ok('视图有「Facebook 授权自动添加」链接', str_contains($v, '/ads/meta/oauth/start'));
     ok('视图有账户 toggle form（启用/停用）', str_contains($v, '/ads/meta/accounts/') && str_contains($v, '/toggle'));
+    ok('视图有账户删除 form', str_contains($v, '/delete'));
     ok('视图有返回设置链接', str_contains($v, '/settings#ads'));
 }
 
@@ -108,11 +109,13 @@ ok('Admin::metaManualSave 存在并 upsertAccount(meta)', str_contains($admin, '
 ok('metaManualSave 校验 Pixel 数字 + 启用广告跟踪', str_contains($admin, "preg_match('/^\\d{5,20}$/'") && str_contains($admin, "'ads_tracking_enabled', '1'"));
 if (is_file($metaView)) {
     $v = (string) file_get_contents($metaView);
-    ok('视图并列方式A/方式B', str_contains($v, '方式 A') && str_contains($v, '方式 B'));
+    ok('视图为单一账户列表 + 添加账户表单', str_contains($v, '添加 Meta 账户') && str_contains($v, 'id="accounts"') && !str_contains($v, '方式 A'));
     ok('视图手动表单提交到 /ads/meta/manual', str_contains($v, '/ads/meta/manual') && str_contains($v, 'name="meta_pixel_id"') && str_contains($v, 'name="meta_capi_token"'));
     ok('视图提供获取 Pixel/Token 的配置地址', str_contains($v, 'events_manager2') && str_contains($v, 'business.facebook.com/settings'));
-    ok('视图注明手动无需申请权限', str_contains($v, '无需申请') && str_contains($v, '无需权限'));
+    ok('视图注明手动无需申请权限', str_contains($v, '无需申请权限'));
 }
+ok('路由 POST /ads/meta/accounts/{id}/delete 存在', str_contains($index, '/ads/meta/accounts/{id}/delete') && str_contains($index, 'metaAccountDelete'));
+ok('Admin::metaAccountDelete 存在', str_contains($admin, 'function metaAccountDelete'));
 
 echo "\n== Settings.php #ads 段落新增管理链接（源码级） ==\n";
 $settingsView = (string) file_get_contents($root . '/views/pages/settings.php');

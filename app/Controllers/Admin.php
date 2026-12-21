@@ -1871,9 +1871,8 @@ final class Admin
     }
 
     /**
-     * 方式 B：手动填写 Meta Pixel ID + CAPI 令牌。
-     * 无需 OAuth、无需申请 ads_management 权限（绕开 App Review 等待），保存即可用。
-     * 保存即建/更新一个 meta 账户并启用 CAPI + 打开站点广告跟踪。
+     * 添加一个 Meta 账户（Pixel ID + CAPI 令牌）。一个页面管理多个账户，加几个就是几行。
+     * 无需 OAuth、无需申请 ads_management 权限；保存即建/更新账户并启用 CAPI + 打开广告跟踪。
      * POST /admin/s/{site}/ads/meta/manual（owner/admin + CSRF）。
      */
     public static function metaManualSave(array $args): void
@@ -1915,13 +1914,36 @@ final class Admin
             self::go((string) $c['site']['slug'], '/ads/meta', '', '保存失败：' . $e->getMessage());
             return;
         }
-        // 同步旧 settings（兼容旧逻辑回退）+ 打开广告跟踪，使手动接入即刻生效
+        // 同步旧 settings（兼容旧逻辑回退）+ 打开广告跟踪，使账户即刻生效
         Settings::set($sid, 'ads_meta_pixel_id', $pixelId);
         Settings::set($sid, 'ads_meta_capi_token', $token);
         Settings::set($sid, 'ads_meta_capi_enabled', '1');
         Settings::set($sid, 'ads_tracking_enabled', '1');
-        Audit::log('ads.meta.manual.save', $sid, 'site_ad_accounts', null, ['pixel_id' => $pixelId]);
-        self::go((string) $c['site']['slug'], '/ads/meta', '已手动接入 Meta：Pixel ' . $pixelId . '（已启用 CAPI 与广告跟踪）');
+        Audit::log('ads.meta.account.save', $sid, 'site_ad_accounts', null, ['pixel_id' => $pixelId]);
+        self::go((string) $c['site']['slug'], '/ads/meta', '已添加 Meta 账户：Pixel ' . $pixelId . '（已启用 CAPI 与广告跟踪）');
+    }
+
+    /**
+     * 删除一个 Meta 账户（多账户列表用）。
+     * POST /admin/s/{site}/ads/meta/accounts/{id}/delete（owner/admin + CSRF）。
+     */
+    public static function metaAccountDelete(array $args): void
+    {
+        Auth::assertCsrf();
+        $c = self::ctx((string) $args['site'], 'settings');
+        $sid = (string) $c['site']['id'];
+        $role = Access::roleOf($sid, (string) $c['user']['id']);
+        if (!in_array($role, ['owner', 'admin'], true)) {
+            self::go((string) $c['site']['slug'], '/ads/meta', '', '仅站点所有者或管理员可删除 Meta 账户');
+            return;
+        }
+        $acctId = (string) ($args['id'] ?? '');
+        if ($acctId === '' || $acctId === 'legacy') {
+            self::go((string) $c['site']['slug'], '/ads/meta', '', '该账户不可删除');
+            return;
+        }
+        Ads::deleteAccount($sid, $acctId);
+        self::go((string) $c['site']['slug'], '/ads/meta', '已删除 Meta 账户');
     }
 
     /* ---------------- 广告转发渠道（DB 化） ---------------- */
