@@ -49,6 +49,7 @@ $base = '/admin/s/' . $site['slug'];
           <?php elseif (in_array($kind, ['expired', 'soon'], true)): ?>重新接入 Meta →
           <?php elseif ($kind === 'connected'): ?>管理 Meta 接入 →
           <?php else: ?>一键接入 Meta 广告 →<?php endif; ?>
+        </a>
         <?php if ($kind === 'connected' && !empty($metaWarn['accounts'])): ?>
           <a class="muted" href="<?= Str::h($base) ?>/ads/meta" style="font-size:12.5px">查看 <?= (int) $metaWarn['accounts'] ?> 个账户</a>
         <?php endif; ?>

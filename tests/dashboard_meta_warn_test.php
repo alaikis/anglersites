@@ -43,6 +43,10 @@ $adsmeta = (string) file_get_contents($root . '/app/AdsMeta.php');
 ok('AdsMeta::status 提供 connected/token_state/accounts', str_contains($adsmeta, 'function status') && str_contains($adsmeta, "'accounts'"));
 ok('AdsMeta::scanTokenExpiry 可被 cron 调用', str_contains($adsmeta, 'function scanTokenExpiry'));
 
+/* 结构完整：锚点/div 平衡（防止未闭合 <a> 吞掉后续内容导致布局错乱） */
+ok('dashboard.php 锚点标签平衡（无未闭合 <a>）', preg_match_all('/<a[\s>]/i', $dash) === preg_match_all('#</a>#i', $dash));
+ok('dashboard.php div 标签平衡', preg_match_all('/<div[\s>]/i', $dash) === preg_match_all('#</div>#i', $dash));
+
 fwrite(STDOUT, "\n========================\nPASS {$pass} / FAIL {$fail}\n");
 if ($fail > 0) { foreach ($failures as $f) { fwrite(STDOUT, "  ✗ {$f}\n"); } exit(1); }
 exit(0);
