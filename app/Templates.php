@@ -370,7 +370,8 @@ CSS;
             }
             return 'none';
         }, $css) ?? '';
-        return mb_substr(trim($css), 0, 20000);
+        // 自定义 CSS 上限：1MB（原 20000 会把较长的落地页样式截断，导致下半页无样式/布局错乱）
+        return mb_substr(trim($css), 0, 1000000);
     }
 
     private static function uniqueKey(string $siteId, string $name): string
