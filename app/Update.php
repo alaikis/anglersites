@@ -155,7 +155,18 @@ final class Update
             return null;
         }
         $data = json_decode((string) file_get_contents($file), true);
-        return is_array($data) ? $data : null;
+        if (!is_array($data)) {
+            return null;
+        }
+        // 缓存可能是升级前写入的：升级后 current 已变化，必须按当前版本重新判定
+        // “有新版本可用”，否则设置页会显示“同版本有新版本可用”和安装按钮。
+        $latest = self::normalize((string) ($data['latest'] ?? ''));
+        if ($latest !== '' && !empty($data['ok'])) {
+            $data['latest'] = $latest;
+            $data['current'] = self::current();
+            $data['update_available'] = version_compare($latest, self::current(), '>');
+        }
+        return $data;
     }
 
     private static function writeCache(array $data): void
