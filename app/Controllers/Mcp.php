@@ -3228,7 +3228,31 @@ MD;
             Scope::assert($scopes, $scope);
             return ['token' => ['user_id' => (string) $u['id'], 'site_id' => (string) $site['id'], 'scopes' => $scopes, 'token_id' => null], 'site' => $site, 'site_id' => (string) $site['id']];
         }
-        throw new HttpError('缺少凭据：Authorization: Bearer <PAT>，或 HTTP Basic（邮箱:密码，可加 ?site=<slug>）', 401, 'UNAUTHENTICATED');
+        throw new HttpError('鉴权失败：' . self::bearerFailReason(), 401, 'UNAUTHENTICATED');
+    }
+
+    /**
+     * Bearer 鉴权失败时给出可区分的原因：未带头 / 头格式错 / 令牌无效或撤销 / 令牌过期。
+     * 便于调用方（智能体/用户）一眼定位是"客户端没发令牌"还是"令牌本身不可用"。
+     */
+    private static function bearerFailReason(): string
+    {
+        $h = (string) Req::header('authorization');
+        if (trim($h) === '') {
+            return '未收到 Authorization 头——客户端没有把 Bearer 令牌带上（检查 MCP 客户端的请求头配置）';
+        }
+        if (!str_starts_with($h, 'Bearer ')) {
+            return 'Authorization 头格式不对——应为 "Bearer <令牌>"';
+        }
+        $raw = substr($h, 7);
+        $row = Db::one('SELECT expires_at FROM api_tokens WHERE token_hash = ?', [hash('sha256', $raw)]);
+        if ($row === null) {
+            return '令牌无效或已被撤销——请到后台「设置 → API 令牌」重新生成';
+        }
+        if ($row['expires_at'] !== null && (string) $row['expires_at'] < Str::now()) {
+            return '令牌已过期——请重新生成';
+        }
+        return '令牌鉴权失败';
     }
 
     private static function basicCredentials(): ?array
