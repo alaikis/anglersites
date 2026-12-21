@@ -655,42 +655,153 @@ final class Ads
             : [];
 
         $forwarded = [];
-        // fan-out：逐启用账户记录 + 转发，同 event_id 供平台去重；无账户行的平台回退旧单值 settings 键
-        $accounts = self::enabledAccounts($siteId);
-        foreach (['meta', 'ga4', 'google_ads'] as $platform) {
-            $platformAccounts = array_values(array_filter($accounts, static fn(array $a): bool => (string) $a['platform'] === $platform));
-            if ($platformAccounts === []) {
-                continue; // 该平台无任何启用账户（账户表 + 旧 settings 回退均无）
-            }
-            foreach ($platformAccounts as $acct) {
-                $acctCfg = (array) ($acct['config'] ?? []);
-                if ($platform === 'meta') {
-                    if (empty($acctCfg['pixel_id']) || empty($acctCfg['capi_token']) || empty($acctCfg['capi_enabled'])) {
-                        continue;
-                    }
-                    $metaParams = $params;
-                    if ($sourceUrl !== '') {
-                        $metaParams['_event_source_url'] = $sourceUrl;
-                    }
-                    $rowId = self::record($siteId, 'meta', $eventName, $eventId, $metaParams, self::metaUserData($user), (string) ($acct['id'] ?? 'legacy'), $logTag, $snapshot);
-                } elseif ($platform === 'ga4') {
-                    if (empty($acctCfg['ga4_id']) || empty($acctCfg['api_secret'])) {
-                        continue;
-                    }
-                    $rowId = self::record($siteId, 'ga4', $eventName, $eventId, array_merge($params, ['_client_id' => (string) ($in['client_id'] ?? $eventId)]), $hashed, (string) ($acct['id'] ?? 'legacy'), $logTag, $snapshot);
-                } else {
-                    if (empty($acctCfg['customer_id']) || empty($acctCfg['conversion_label'])) {
-                        continue;
-                    }
-                    $rowId = self::record($siteId, 'google_ads', $eventName, $eventId, $params, $hashed, (string) ($acct['id'] ?? 'legacy'), $logTag, $snapshot);
+        // fan-out：优先走 DB 转发渠道（ad_forward_channels）；某平台有启用渠道时按渠道转发并落
+        // channel_id/channel_type/platform，无渠道的平台回退旧多账户逻辑（账户表 + 旧 settings）。
+        $channelPlatforms = class_exists('AdChannels') && AdChannels::tableExists() ? self::channelPlatforms($siteId) : [];
+        foreach (['meta', 'ga4', 'google_ads', 'sprites_ai'] as $platform) {
+            if (in_array($platform, $channelPlatforms, true)) {
+                $event = [
+                    'event_name' => $eventName,
+                    'event_id' => $eventId,
+                    'payload' => $platform === 'ga4'
+                        ? array_merge($params, ['_client_id' => (string) ($in['client_id'] ?? $eventId)])
+                        : ($platform === 'meta' && $sourceUrl !== '' ? array_merge($params, ['_event_source_url' => $sourceUrl]) : $params),
+                    'user' => $platform === 'meta' ? self::metaUserData($user) : $hashed,
+                    'log_tag' => $logTag,
+                ];
+                $results = AdChannels::fanout($siteId, $platform, $event, static function (array $ch, array $ev): array {
+                    return self::sendViaChannelPublic($ch, $ev);
+                });
+                foreach ($results as $r) {
+                    $ch = $r['channel'];
+                    $forwarded[] = $platform . ':' . (string) ($ch['name'] !== '' ? $ch['name'] : $ch['id']) . '@' . ($r['ok'] ? 'sent' : 'failed');
                 }
-                $row = Db::one('SELECT * FROM ads_events WHERE id = ?', [$rowId]);
-                [$ok] = self::forwardAndMark($row);
-                $label = (string) ($acct['label'] ?? '');
-                $forwarded[] = $platform . ':' . ($label !== '' ? $label : (($acct['id'] ?? '') === 'legacy' ? 'legacy' : (string) ($acct['id'] ?? ''))) . ':' . ($ok ? 'sent' : 'failed');
+                continue;
+            }
+            // 无 DB 渠道：旧多账户逻辑（账户表 + 旧 settings 回退）
+            if (in_array($platform, ['meta', 'ga4', 'google_ads'], true)) {
+                $accounts = self::enabledAccounts($siteId, $platform);
+                foreach ($accounts as $acct) {
+                    $acctCfg = (array) ($acct['config'] ?? []);
+                    if ($platform === 'meta') {
+                        if (empty($acctCfg['pixel_id']) || empty($acctCfg['capi_token']) || empty($acctCfg['capi_enabled'])) {
+                            continue;
+                        }
+                        $metaParams = $params;
+                        if ($sourceUrl !== '') {
+                            $metaParams['_event_source_url'] = $sourceUrl;
+                        }
+                        $rowId = self::record($siteId, 'meta', $eventName, $eventId, $metaParams, self::metaUserData($user), (string) ($acct['id'] ?? 'legacy'), $logTag, $snapshot);
+                    } elseif ($platform === 'ga4') {
+                        if (empty($acctCfg['ga4_id']) || empty($acctCfg['api_secret'])) {
+                            continue;
+                        }
+                        $rowId = self::record($siteId, 'ga4', $eventName, $eventId, array_merge($params, ['_client_id' => (string) ($in['client_id'] ?? $eventId)]), $hashed, (string) ($acct['id'] ?? 'legacy'), $logTag, $snapshot);
+                    } else {
+                        if (empty($acctCfg['customer_id']) || empty($acctCfg['conversion_label'])) {
+                            continue;
+                        }
+                        $rowId = self::record($siteId, 'google_ads', $eventName, $eventId, $params, $hashed, (string) ($acct['id'] ?? 'legacy'), $logTag, $snapshot);
+                    }
+                    $row = Db::one('SELECT * FROM ads_events WHERE id = ?', [$rowId]);
+                    [$ok] = self::forwardAndMark($row);
+                    $label = (string) ($acct['label'] ?? '');
+                    $forwarded[] = $platform . ':' . ($label !== '' ? $label : (($acct['id'] ?? '') === 'legacy' ? 'legacy' : (string) ($acct['id'] ?? ''))) . ':' . ($ok ? 'sent' : 'failed');
+                }
             }
         }
 
         Res::json(['ok' => true, 'event_id' => $eventId, 'forwarded' => $forwarded]);
+    }
+
+    /** 该站点已配置（任意启/停用）的转发渠道覆盖哪些平台 */
+    private static function channelPlatforms(string $siteId): array
+    {
+        $rows = Db::all('SELECT DISTINCT platform FROM ad_forward_channels WHERE site_id = ?', [$siteId]);
+        return array_map(static fn(array $r): string => (string) $r['platform'], $rows);
+    }
+
+    /**
+     * 走 DB 转发渠道发一条事件（MCP ads_channel_test 亦复用）。
+     *  - official：复用 forward() 载荷构造（meta 渠道凭据从渠道 auth_header/payload_json 取，缺省回退站点 settings）；
+     *  - app_proxy：POST 到渠道 endpoint，auth_header 作为 Authorization。
+     * @return array{ok:bool,code:int,body:string}
+     */
+    public static function sendViaChannelPublic(array $ch, array $event): array
+    {
+        return self::sendViaChannel($ch, $event);
+    }
+
+    /**
+     * 走 DB 转发渠道发一条事件。
+     *  - official：按 channel_type 对应平台，复用 forward() 的载荷构造（meta 渠道的 pixel/token
+     *    从渠道 auth_header/payload_json 取，缺省回退站点 settings）；
+     *  - app_proxy：POST 到渠道 endpoint，auth_header 作为 Authorization。
+     * @return array{ok:bool,code:int,body:string}
+     */
+    private static function sendViaChannel(array $ch, array $event): array
+    {
+        $platform = (string) $ch['platform'];
+        $chType = (string) $ch['channel_type'];
+        if ($chType === 'app_proxy') {
+            $endpoint = trim((string) ($ch['endpoint'] ?? ''));
+            if ($endpoint === '') {
+                return ['ok' => false, 'code' => 0, 'body' => 'channel endpoint missing'];
+            }
+            $headers = ['Content-Type' => 'application/json'];
+            $auth = trim((string) ($ch['auth_header'] ?? ''));
+            if ($auth !== '') {
+                $headers['Authorization'] = $auth;
+            }
+            $body = json_encode([
+                'platform' => $platform,
+                'event_name' => (string) ($event['event_name'] ?? ''),
+                'event_id' => (string) ($event['event_id'] ?? ''),
+                'payload' => is_array($event['payload'] ?? null) ? $event['payload'] : [],
+                'user' => is_array($event['user'] ?? null) ? $event['user'] : [],
+            ], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+            [$code, $resp] = self::httpPost($endpoint, $headers, (string) $body);
+            return ['ok' => $code >= 200 && $code < 300, 'code' => $code, 'body' => $resp];
+        }
+        // official：复用平台转发逻辑；渠道级凭据覆盖站点 settings
+        $siteId = (string) $ch['site_id'];
+        $cfg = self::config($siteId);
+        $payloadMap = $ch['payload'] ?? [];
+        if ($platform === 'meta') {
+            if ((string) ($payloadMap['pixel_id'] ?? '') !== '') {
+                $cfg['meta_pixel_id'] = (string) $payloadMap['pixel_id'];
+            }
+            if ((string) ($ch['auth_header'] ?? '') !== '') {
+                $cfg['meta_capi_token'] = trim((string) $ch['auth_header']);
+                $cfg['meta_capi_enabled'] = true;
+            }
+            if ((string) ($payloadMap['test_event_code'] ?? '') !== '') {
+                $cfg['meta_test_event_code'] = (string) $payloadMap['test_event_code'];
+            }
+        } elseif ($platform === 'ga4') {
+            if ((string) ($payloadMap['ga4_id'] ?? '') !== '') {
+                $cfg['ga4_id'] = (string) $payloadMap['ga4_id'];
+            }
+            if ((string) ($ch['auth_header'] ?? '') !== '') {
+                $cfg['ga4_api_secret'] = trim((string) $ch['auth_header']);
+            }
+        } elseif ($platform === 'google_ads') {
+            if ((string) ($payloadMap['customer_id'] ?? '') !== '') {
+                $cfg['google_ads_id'] = (string) $payloadMap['customer_id'];
+            }
+            if ((string) ($payloadMap['conversion_label'] ?? '') !== '') {
+                $cfg['google_ads_label'] = (string) $payloadMap['conversion_label'];
+            }
+        }
+        $row = [
+            'site_id' => $siteId,
+            'platform' => $platform,
+            'event_name' => (string) ($event['event_name'] ?? ''),
+            'event_id' => (string) ($event['event_id'] ?? ''),
+            'payload_json' => json_encode(is_array($event['payload'] ?? null) ? $event['payload'] : [], JSON_UNESCAPED_UNICODE),
+            'user_json' => json_encode(is_array($event['user'] ?? null) ? $event['user'] : [], JSON_UNESCAPED_UNICODE),
+        ];
+        [$code, $resp] = self::forward($row, $cfg);
+        return ['ok' => $code >= 200 && $code < 300, 'code' => $code, 'body' => $resp];
     }
 }

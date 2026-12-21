@@ -1870,6 +1870,82 @@ final class Admin
         }
     }
 
+    /* ---------------- 广告转发渠道（DB 化） ---------------- */
+
+    /**
+     * 广告转发渠道管理页：列表 + 新建表单 + 行内编辑/删除。
+     * GET /admin/s/{site}/ads/channels。渠道凭据存 DB（auth_header），不读 .env META_APP_*。
+     */
+    public static function adChannels(array $args): void
+    {
+        $c = self::ctx((string) $args['site'], 'settings');
+        $sid = (string) $c['site']['id'];
+        Res::html(Views::admin('ads_channels', [
+            'site' => $c['site'],
+            'channels' => AdChannels::listOf($sid),
+            'csrf' => Auth::csrf(),
+        ], $c, '广告转发渠道'));
+    }
+
+    /** 新建渠道。POST /admin/s/{site}/ads/channels（CSRF）。 */
+    public static function adChannelCreate(array $args): void
+    {
+        Auth::assertCsrf();
+        $c = self::ctx((string) $args['site'], 'settings');
+        $sid = (string) $c['site']['id'];
+        $post = Req::body();
+        try {
+            $row = AdChannels::create($sid, [
+                'name' => (string) ($post['name'] ?? ''),
+                'channel_type' => (string) ($post['channel_type'] ?? 'official'),
+                'platform' => (string) ($post['platform'] ?? 'meta'),
+                'endpoint' => isset($post['endpoint']) ? (string) $post['endpoint'] : null,
+                'auth_header' => isset($post['auth_header']) ? (string) $post['auth_header'] : null,
+                'payload_json' => isset($post['payload_json']) ? (string) $post['payload_json'] : null,
+                'dedup_key' => (string) ($post['dedup_key'] ?? ''),
+                'enabled' => isset($post['enabled']) ? (int) $post['enabled'] : 1,
+                'priority' => isset($post['priority']) ? (int) $post['priority'] : 100,
+                'status' => (string) ($post['status'] ?? 'active'),
+            ]);
+            self::go((string) $c['site']['slug'], '/ads/channels', '渠道已创建 ' . (string) $row['id']);
+        } catch (Throwable $e) {
+            self::go((string) $c['site']['slug'], '/ads/channels', '', '创建渠道失败：' . $e->getMessage());
+        }
+    }
+
+    /** 更新渠道。POST /admin/s/{site}/ads/channels/{id}/update（CSRF）。 */
+    public static function adChannelUpdate(array $args): void
+    {
+        Auth::assertCsrf();
+        $c = self::ctx((string) $args['site'], 'settings');
+        $sid = (string) $c['site']['id'];
+        $post = Req::body();
+        $id = (string) $args['id'];
+        $data = [];
+        foreach (['name', 'channel_type', 'platform', 'endpoint', 'auth_header', 'payload_json', 'dedup_key', 'enabled', 'priority', 'status'] as $k) {
+            if (isset($post[$k])) {
+                $data[$k] = $post[$k];
+            }
+        }
+        try {
+            AdChannels::update($sid, $id, $data);
+            self::go((string) $c['site']['slug'], '/ads/channels', '渠道已更新 ' . $id);
+        } catch (Throwable $e) {
+            self::go((string) $c['site']['slug'], '/ads/channels', '', '更新渠道失败：' . $e->getMessage());
+        }
+    }
+
+    /** 删除渠道。POST /admin/s/{site}/ads/channels/{id}/delete（CSRF）。 */
+    public static function adChannelDelete(array $args): void
+    {
+        Auth::assertCsrf();
+        $c = self::ctx((string) $args['site'], 'settings');
+        $sid = (string) $c['site']['id'];
+        $id = (string) $args['id'];
+        AdChannels::delete($sid, $id);
+        self::go((string) $c['site']['slug'], '/ads/channels', '渠道已删除 ' . $id);
+    }
+
     public static function tokenCreate(array $args): void
     {
         Auth::assertCsrf();

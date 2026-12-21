@@ -1052,6 +1052,65 @@ MD;
                 ]),
             ],
             [
+                'name' => 'ads_channels_list',
+                'description' => '列出站点广告转发渠道（ad_forward_channels，DB 化）；official=直连平台 API / app_proxy=转发到中央应用（如 sprites.ai）；可按平台过滤',
+                'scope' => 'site:read',
+                'inputSchema' => $obj([
+                    'platform' => ['type' => 'string', 'description' => 'meta / ga4 / google_ads / sprites_ai（缺省全部）'],
+                ]),
+            ],
+            [
+                'name' => 'ads_channel_create',
+                'description' => '新建广告转发渠道；channel_type=official|app_proxy，platform 限 meta/ga4/google_ads/sprites_ai；app_proxy 需 endpoint（+auth_header 代理令牌）；未配置渠道时转发自动回退旧多账户逻辑',
+                'scope' => 'site:write',
+                'inputSchema' => $obj([
+                    'name' => $str('渠道名称'),
+                    'channel_type' => ['type' => 'string', 'description' => 'official（直连平台 API）或 app_proxy（转发到中央应用）', 'enum' => ['official', 'app_proxy']],
+                    'platform' => ['type' => 'string', 'description' => 'meta / ga4 / google_ads / sprites_ai', 'enum' => ['meta', 'ga4', 'google_ads', 'sprites_ai']],
+                    'endpoint' => $str('app_proxy 渠道的目标端点（官方渠道可省）'),
+                    'auth_header' => $str('凭据头，如 Bearer xxx；官方渠道留空=用站点既有凭据'),
+                    'payload_json' => $str('载荷映射 JSON（可选），如 {"pixel_id":"...","test_event_code":"..."}'),
+                    'dedup_key' => $str('去重键（同站点+平台+类型下区分渠道，缺省空）'),
+                    'enabled' => $bool('是否启用，默认 true'),
+                    'priority' => ['type' => 'integer', 'description' => '优先级，小者先转（缺省 100）'],
+                ], ['platform']),
+            ],
+            [
+                'name' => 'ads_channel_update',
+                'description' => '更新广告转发渠道（部分字段；auth_header 留空保持原值）',
+                'scope' => 'site:write',
+                'inputSchema' => $obj([
+                    'id' => $str('渠道 ID（ads_channels_list 返回）'),
+                    'name' => $str('渠道名称'),
+                    'channel_type' => ['type' => 'string', 'description' => 'official / app_proxy', 'enum' => ['official', 'app_proxy']],
+                    'platform' => ['type' => 'string', 'description' => 'meta / ga4 / google_ads / sprites_ai', 'enum' => ['meta', 'ga4', 'google_ads', 'sprites_ai']],
+                    'endpoint' => $str('app_proxy 端点'),
+                    'auth_header' => $str('凭据头（留空保持原值）'),
+                    'payload_json' => $str('载荷映射 JSON'),
+                    'dedup_key' => $str('去重键'),
+                    'enabled' => $bool('是否启用'),
+                    'priority' => ['type' => 'integer', 'description' => '优先级'],
+                    'status' => ['type' => 'string', 'description' => 'active / inactive'],
+                ], ['id']),
+            ],
+            [
+                'name' => 'ads_channel_delete',
+                'description' => '删除广告转发渠道',
+                'scope' => 'site:write',
+                'inputSchema' => $obj([
+                    'id' => $str('渠道 ID'),
+                ], ['id']),
+            ],
+            [
+                'name' => 'ads_channel_test',
+                'description' => '向指定渠道发一条测试事件（event_name=test_event），返回成败与响应；渠道结果落 ads_events（channel_id/channel_type/platform）',
+                'scope' => 'site:write',
+                'inputSchema' => $obj([
+                    'id' => $str('渠道 ID（ads_channels_list 返回）'),
+                    'event_name' => $str('测试事件名（缺省 test_event）'),
+                ], ['id']),
+            ],
+            [
                 'name' => 'ads_events_list',
                 'description' => '广告转化事件流水（增强列：log_tag/referer/快照关联）；可按 log_tag/platform/status/快照筛选',
                 'scope' => 'site:read',
@@ -2121,6 +2180,96 @@ MD;
                     Ads::disableAccount($sid, $acctId);
                 }
                 return ['ok' => true, 'removed' => $force ? true : false, 'id' => (string) $acctId];
+
+            case 'ads_channels_list':
+                $platform = isset($in['platform']) && trim((string) $in['platform']) !== '' ? (string) $in['platform'] : null;
+                $out = [];
+                foreach (AdChannels::listOf($sid, $platform) as $ch) {
+                    $out[] = [
+                        'id' => (string) $ch['id'],
+                        'name' => (string) $ch['name'],
+                        'channel_type' => (string) $ch['channel_type'],
+                        'platform' => (string) $ch['platform'],
+                        'endpoint' => $ch['endpoint'] ?? null,
+                        'auth_header_set' => !empty($ch['auth_header']),
+                        'dedup_key' => (string) $ch['dedup_key'],
+                        'enabled' => (bool) $ch['enabled'],
+                        'priority' => (int) $ch['priority'],
+                        'status' => (string) $ch['status'],
+                        'payload' => $ch['payload'] ?? [],
+                    ];
+                }
+                return ['channels' => $out];
+
+            case 'ads_channel_create':
+                $data = [];
+                foreach (['name', 'channel_type', 'endpoint', 'auth_header', 'payload_json', 'dedup_key', 'enabled', 'priority', 'status'] as $fk) {
+                    if (isset($in[$fk])) {
+                        $data[$fk] = $in[$fk];
+                    }
+                }
+                $data['platform'] = (string) $in['platform'];
+                $row = AdChannels::create($sid, $data);
+                return ['ok' => true, 'channel' => [
+                    'id' => (string) $row['id'],
+                    'name' => (string) $row['name'],
+                    'channel_type' => (string) $row['channel_type'],
+                    'platform' => (string) $row['platform'],
+                    'enabled' => (bool) $row['enabled'],
+                    'priority' => (int) $row['priority'],
+                ]];
+
+            case 'ads_channel_update':
+                $id = (string) $in['id'];
+                $cur = AdChannels::find($sid, $id);
+                if ($cur === null) {
+                    throw new HttpError('渠道不存在', 404, 'AD_CHANNEL_NOT_FOUND');
+                }
+                $data = [];
+                foreach (['name', 'channel_type', 'platform', 'endpoint', 'auth_header', 'payload_json', 'dedup_key', 'enabled', 'priority', 'status'] as $fk) {
+                    if (isset($in[$fk])) {
+                        $data[$fk] = $in[$fk];
+                    }
+                }
+                $row = AdChannels::update($sid, $id, $data);
+                return ['ok' => true, 'channel' => [
+                    'id' => (string) $row['id'],
+                    'name' => (string) $row['name'],
+                    'channel_type' => (string) $row['channel_type'],
+                    'platform' => (string) $row['platform'],
+                    'enabled' => (bool) $row['enabled'],
+                    'priority' => (int) $row['priority'],
+                ]];
+
+            case 'ads_channel_delete':
+                $id = (string) ($in['id'] ?? '');
+                if ($id === '' || AdChannels::find($sid, $id) === null) {
+                    throw new HttpError('渠道不存在', 404, 'AD_CHANNEL_NOT_FOUND');
+                }
+                AdChannels::delete($sid, $id);
+                return ['ok' => true, 'id' => $id];
+
+            case 'ads_channel_test':
+                $id = (string) ($in['id'] ?? '');
+                $ch = AdChannels::find($sid, $id);
+                if ($ch === null) {
+                    throw new HttpError('渠道不存在', 404, 'AD_CHANNEL_NOT_FOUND');
+                }
+                $eventName = trim((string) ($in['event_name'] ?? 'test_event')) !== '' ? (string) $in['event_name'] : 'test_event';
+                $event = [
+                    'event_name' => $eventName,
+                    'event_id' => 'test-' . Str::shortuuid(),
+                    'payload' => ['_test' => 'channel_test', 'site_id' => $sid],
+                    'user' => [],
+                ];
+                $res = Ads::sendViaChannelPublic($ch, $event);
+                return [
+                    'ok' => (bool) $res['ok'],
+                    'code' => (int) $res['code'],
+                    'body' => substr((string) $res['body'], 0, 500),
+                    'channel_id' => (string) $ch['id'],
+                    'platform' => (string) $ch['platform'],
+                ];
 
             case 'ads_events_list':
                 $filters = [];

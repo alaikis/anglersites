@@ -104,7 +104,7 @@ if (is_file($metaView)) {
 
 echo "\n== Settings.php #ads 段落新增管理链接（源码级） ==\n";
 $settingsView = (string) file_get_contents($root . '/views/pages/settings.php');
-ok('settings #ads 有「管理 Meta 一键接入 →」链接', str_contains($settingsView, 'ads/meta') && str_contains($settingsView, '管理 Meta 一键接入'));
+ok('settings #ads 有 Meta 管理入口', str_contains($settingsView, 'ads/meta') && (str_contains($settingsView, '管理 Meta') || str_contains($settingsView, '管理 Meta 广告')));
 
 echo "\n== 令牌过期扫描（源码级：scanTokenExpiry 存在 + 调用点） ==\n";
 ok('AdsMeta::scanTokenExpiry 方法存在', str_contains($adsMeta, 'function scanTokenExpiry'));

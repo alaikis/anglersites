@@ -17,6 +17,7 @@ require $root . '/app/Support.php';
 require $root . '/app/Auth.php';
 require $root . '/app/Repo.php';
 require $root . '/app/Ads.php';
+require $root . '/app/AdChannels.php';
 require $root . '/app/AdsMeta.php';
 require $root . '/app/Consent.php';
 require $root . '/app/Notifications.php';
@@ -299,6 +300,10 @@ $r->post('/admin/s/{site}/notifications/messages/{id}/delete', [Admin::class, 'c
 
 // Meta（Facebook）广告一键接入（OAuth）
 $r->get('/admin/s/{site}/ads/meta', [Admin::class, 'metaStatus']);
+$r->get('/admin/s/{site}/ads/channels', [Admin::class, 'adChannels']);
+$r->post('/admin/s/{site}/ads/channels', [Admin::class, 'adChannelCreate']);
+$r->post('/admin/s/{site}/ads/channels/{id}/update', [Admin::class, 'adChannelUpdate']);
+$r->post('/admin/s/{site}/ads/channels/{id}/delete', [Admin::class, 'adChannelDelete']);
 $r->get('/admin/s/{site}/ads/meta/wizard', [Admin::class, 'metaWizard']);
 $r->post('/admin/s/{site}/ads/meta/wizard', [Admin::class, 'metaWizardSave']);
 $r->post('/admin/s/{site}/ads/meta/dismiss', [Admin::class, 'dismissMetaDash']);
