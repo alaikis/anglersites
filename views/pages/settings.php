@@ -436,8 +436,7 @@ if ($curCurrency !== '' && !in_array($curCurrency, $currencyCodes, true)) {
           <?php endif; ?>
         </form>
       </div>
-      </details>
-    </div>
+    </details>
   </div>
 </section>
 

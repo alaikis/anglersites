@@ -37,6 +37,7 @@ final class HtmlSlots
             ['key' => 'btn1', 'label' => '主按钮', 'match' => '.h5l-btn-primary', 'kind' => 'link'],
             ['key' => 'btn2', 'label' => '次按钮', 'match' => '.h5l-btn-line', 'kind' => 'link'],
             ['key' => 'social', 'label' => '社交证明', 'match' => '.h5l-social-text', 'kind' => 'text'],
+            ['key' => 'hero_cards', 'label' => '卡片区（嵌套）', 'match' => '.h5l-hero-cards', 'kind' => 'html'],
             ['key' => 'card1_tag', 'label' => '卡片1·标签', 'match' => '.h5l-card-1 .h5l-tag', 'kind' => 'text'],
             ['key' => 'card1_name', 'label' => '卡片1·名称', 'match' => '.h5l-card-1 .h5l-card-name', 'kind' => 'text'],
             ['key' => 'card1_price', 'label' => '卡片1·价格', 'match' => '.h5l-card-1 .h5l-card-price', 'kind' => 'text'],
@@ -103,7 +104,7 @@ final class HtmlSlots
         return $out;
     }
 
-    /** 通用兜底：首个 h1/h2 → title、叶子 p → lead、叶子 a → link_N、叶子 img → img_N（均跳过含嵌套的候选） */
+    /** 通用兜底：首个 h1/h2 → title、叶子 p → lead、叶子 a → link_N、叶子 img/picture → img_N（均跳过含嵌套的候选） */
     private static function fallbackSlots(string $html): array
     {
         $out = [];
@@ -115,7 +116,7 @@ final class HtmlSlots
             if (self::isVoid($name) && $name !== 'img') {
                 continue;
             }
-            $leaf = $name === 'img' ? true : !($t['hasChild'] ?? false);
+            $leaf = in_array($name, ['img', 'picture'], true) ? true : !($t['hasChild'] ?? false);
             if ($leaf && in_array($name, ['h1', 'h2'], true) && !$title) {
                 $out[] = self::slot($html, $t, 'title', '标题', 'text');
                 $title = true;
@@ -125,9 +126,12 @@ final class HtmlSlots
             } elseif ($leaf && $name === 'a') {
                 $linkN++;
                 $out[] = self::slot($html, $t, 'link_' . $linkN, '链接 ' . $linkN, 'link');
-            } elseif ($name === 'img') {
+            } elseif (in_array($name, ['img', 'picture'], true)) {
                 $imgN++;
-                $out[] = self::slot($html, $t, 'img_' . $imgN, '图片 ' . $imgN, 'image');
+                // picture 取内部 <img> 的 src；img 直接取 src
+                $kind = $name === 'picture' ? 'image' : 'image';
+                $label = ($name === 'picture' ? '响应式图片 ' : '图片 ') . $imgN;
+                $out[] = self::slot($html, $t, 'img_' . $imgN, $label, $kind);
             }
         }
         return $out;
@@ -157,12 +161,12 @@ final class HtmlSlots
             return null;
         }
         if ($kind === 'text' && !self::isLeaf($html, $openStart, $name)) {
-            return null; // 含嵌套标记 → 首版跳过
+            return null; // 含嵌套标记 → 跳过（html 类型允许嵌套）
         }
         return self::slotFromOpenTag($html, $openStart, $openTag, $name, $kind, $rule['key'], $rule['label'], $match);
     }
 
-    /** 由开标签起点构造槽位：text 取内文本；link 取 href；image 取 src */
+    /** 由开标签起点构造槽位：text 取内文本；link 取 href；image 取 src；html 取原始 innerHTML */
     private static function slotFromOpenTag(string $html, int $openStart, string $openTag, string $name, string $kind, string $key, string $label, string $selector): array
     {
         $slot = ['key' => $key, 'label' => $label, 'selector' => $selector, 'kind' => $kind, 'value' => ''];
@@ -176,6 +180,16 @@ final class HtmlSlots
             $slot['value'] = (string) ($attrs['src'] ?? '');
             $slot['attrs'] = ['src', 'alt'];
             $slot['alt'] = (string) ($attrs['alt'] ?? '');
+        } elseif ($kind === 'html') {
+            // 嵌套块：value = 原始 innerHTML（开闭标签间的内容），供用户在 textarea 里编辑
+            $openEnd = $openStart + strlen($openTag);
+            $close = self::findCloseTag($html, $name, $openEnd);
+            if ($close !== -1) {
+                $slot['value'] = substr($html, $openEnd, $close - $openEnd);
+            } else {
+                $slot['value'] = '';
+            }
+            $slot['attrs'] = [];
         } else {
             $slot['value'] = self::innerText($html, $openStart, $openTag, $name);
         }
@@ -201,6 +215,11 @@ final class HtmlSlots
             $slot['value'] = (string) ($attrs['src'] ?? '');
             $slot['attrs'] = ['src', 'alt'];
             $slot['alt'] = (string) ($attrs['alt'] ?? '');
+        } elseif ($kind === 'html') {
+            $openEnd = (int) $t['start'] + strlen($openTag);
+            $close = self::findCloseTag($html, strtolower($t['name']), $openEnd);
+            $slot['value'] = $close !== -1 ? substr($html, $openEnd, $close - $openEnd) : '';
+            $slot['attrs'] = [];
         } else {
             $slot['value'] = self::innerText($html, (int) $t['start'], $openTag, strtolower($t['name']));
         }
@@ -327,8 +346,17 @@ final class HtmlSlots
             return substr($html, 0, $openEnd) . $escaped . substr($html, $close);
         }
 
-        // 结构化值（link/image）：改白名单属性
+        // 结构化值（link/image/html）：改白名单属性或 innerHTML
         $newOpen = $openTag;
+        if (is_array($val) && isset($val['html'])) {
+            // html kind：替换开闭标签间的原始 innerHTML（经 Str::h 反转义后安全注入）
+            $close = self::findCloseTag($html, $name, $openEnd);
+            if ($close === -1) {
+                return null;
+            }
+            $newInner = self::sanitizeHtmlFragment((string) $val['html']);
+            return substr($html, 0, $openEnd) . $newInner . substr($html, $close);
+        }
         foreach (self::EDITABLE_ATTRS as $attr) {
             $newVal = is_array($val) ? (string) ($val[$attr] ?? '') : '';
             if ($newVal === '' && !isset($val[$attr])) {
@@ -532,11 +560,26 @@ final class HtmlSlots
 
     private static function isEditableTag(string $name): bool
     {
-        return in_array($name, ['h1', 'h2', 'h3', 'p', 'a', 'img'], true);
+        return in_array($name, ['h1', 'h2', 'h3', 'p', 'a', 'img', 'picture', 'section', 'div', 'article', 'span', 'figure'], true);
     }
 
     private static function isVoid(string $name): bool
     {
         return in_array($name, ['img', 'br', 'hr', 'input', 'meta', 'link', 'source'], true);
+    }
+
+    /**
+     * html kind 专用：清理用户编辑的 HTML 片段（嵌套元素槽位）。
+     * 保留安全标签/属性，剥离 script/事件处理器/javascript: 协议。
+     */
+    private static function sanitizeHtmlFragment(string $frag): string
+    {
+        // 去掉 <script>…</script>
+        $frag = preg_replace('/<script\b[^>]*>.*?<\/script>/is', '', $frag);
+        // 去掉所有 on* 事件处理器
+        $frag = preg_replace('/\son\w+\s*=\s*(?:"[^"]*"|\'[^\']*\'|[^\s>]+)/i', '', $frag);
+        // 把 javascript: 协议换成 #
+        $frag = preg_replace('/(href|src)\s*=\s*(?:"|\')?\s*javascript:/i', '$1="#"', $frag);
+        return $frag;
     }
 }

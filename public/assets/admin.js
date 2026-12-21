@@ -212,10 +212,31 @@ const AnglerSites = (() => {
       return wrap;
     }
     if (type === 'image') {
-      body.innerHTML = '<div class="be-img-row"><input type="text" data-be-media placeholder="媒体 ID（媒体库页面可复制）">' +
-        '<input type="text" data-be-alt placeholder="替代文字 alt（可选）"></div>';
-      body.querySelector('[data-be-media]').value = data.media_id || data.id || '';
-      body.querySelector('[data-be-alt]').value = data.alt || '';
+      body.innerHTML = '<div class="be-img-row">' +
+        '<input type="text" data-be-media placeholder="媒体 ID 或 URL">' +
+        '<input type="text" data-be-alt placeholder="替代文字 alt（可选）">' +
+        '<button type="button" class="btn btn-sm" data-be-media-pick title="从媒体库选择 / 上传">选择媒体</button>' +
+        '</div>';
+      const mediaInput = body.querySelector('[data-be-media]');
+      const altInput = body.querySelector('[data-be-alt]');
+      const pickBtn = body.querySelector('[data-be-media-pick]');
+      mediaInput.value = data.media_id || data.id || '';
+      altInput.value = data.alt || '';
+      if (pickBtn) {
+        pickBtn.addEventListener('click', function () {
+          // 优先用 Elementor 媒体选择器（如果当前页加载了 elementor.js）
+          if (window.ElementorEditor && window.ElementorEditor.openMediaPicker) {
+            window.ElementorEditor.openMediaPicker({ kind: 'image', old: mediaInput.value, tag: 'img' }, function (url) {
+              mediaInput.value = url || '';
+            });
+          } else {
+            // 回退：聚焦输入框让用户手动输入媒体 ID 或 URL
+            mediaInput.focus();
+            mediaInput.select();
+            mediaInput.placeholder = '请粘贴媒体 ID 或 URL（如 /media/abc123 或 https://...）';
+          }
+        });
+      }
       return wrap;
     }
     const ta = document.createElement('textarea');

@@ -2568,6 +2568,16 @@
     var variants = [];
     if (raw !== '') variants.push(raw);
     if (rel !== '' && rel !== raw) variants.push(rel);
+    // Also include srcset URL so structured blocks with srcset data fields are matched
+    if (info.srcset) {
+      var ssUrls = info.srcset.split(',').map(function (s) {
+        var parts = s.trim().split(/\s+/);
+        return parts[0] || '';
+      }).filter(function (u) { return u !== ''; });
+      ssUrls.forEach(function (u) {
+        if (variants.indexOf(u) === -1) variants.push(u);
+      });
+    }
     var candidates = [];
     collectLeafStrings(node && node.data ? node.data : {}, [], candidates);
     var best = null;
@@ -2594,12 +2604,14 @@
 
   function findCanvasMediaTarget(target) {
     if (!target || !target.closest) return null;
-    var media = target.closest('img, video, source, audio');
+    var media = target.closest('img, video, source, audio, picture');
     if (media) return media;
     var el = target.nodeType === 1 ? target : target.parentElement;
     if (el && el.getAttribute) {
       var style = el.getAttribute('style') || '';
       if (/background/i.test(style) && /url\(/i.test(style)) return el;
+      var srcset = el.getAttribute('srcset') || '';
+      if (srcset !== '') return el;
     }
     return null;
   }
@@ -2608,19 +2620,34 @@
     if (!el || !el.tagName) return null;
     var tag = el.tagName.toLowerCase();
     if (tag === 'img') {
-      return { kind: 'image', old: el.getAttribute('src') || '', tag: tag };
+      var info = { kind: 'image', old: el.getAttribute('src') || '', tag: tag };
+      var ss = el.getAttribute('srcset') || '';
+      if (ss !== '') info.srcset = ss;
+      return info;
+    }
+    if (tag === 'picture') {
+      var picImg = el.querySelector('img');
+      var picSrc = picImg ? (picImg.getAttribute('src') || picImg.getAttribute('srcset') || '') : '';
+      var picSs = picImg ? (picImg.getAttribute('srcset') || '') : '';
+      var picSrcset = picSrc || picSs;
+      return { kind: 'image', old: picSrc, srcset: picSrcset, tag: tag, root: el };
     }
     if (tag === 'video') {
       var v = el.getAttribute('src') || '';
-      if (!v) {
-        var srcEl = el.querySelector('source');
-        v = srcEl ? (srcEl.getAttribute('src') || '') : '';
+      var srcEls = el.querySelectorAll('source');
+      if (!v && srcEls.length) {
+        v = srcEls[0].getAttribute('src') || '';
       }
       return { kind: 'video', old: v, tag: tag };
     }
     if (tag === 'source') return { kind: 'video', old: el.getAttribute('src') || '', tag: tag };
     if (tag === 'audio') return { kind: 'audio', old: el.getAttribute('src') || '', tag: tag };
-    var style = el.getAttribute('style') || '';
+    var el2 = el;
+    var srcsetAttr = el2.getAttribute ? (el2.getAttribute('srcset') || '') : '';
+    if (srcsetAttr !== '') {
+      return { kind: 'image', old: '', srcset: srcsetAttr, tag: tag };
+    }
+    var style = el2.getAttribute('style') || '';
     var m = style.match(/url\(\s*['"]?([^)'"]+)['"]?\s*\)/i);
     if (m) return { kind: 'background', old: m[1], tag: tag };
     return null;
@@ -2966,12 +2993,20 @@
     if (ctx.node.type === 'html') {
       var root = ctx.htmlRoot;
       if (!root) return;
-      var path = nodePathIn(root, mediaEl);
+      // For picture elements, target the inner <img> for the path so the
+      // server-side DOM node-path edit hits the right node.
+      var targetForPath = mediaEl;
+      if (info.tag === 'picture') {
+        targetForPath = mediaEl.querySelector('img') || mediaEl;
+      }
+      var path = nodePathIn(root, targetForPath);
       if (!path) {
         toast('无法定位媒体节点，请在右侧 HTML 源码中替换', 'error');
         return;
       }
-      callHtmlTool('edit_media', { html: String((ctx.node.data && ctx.node.data.html) || ''), path: path, url: newUrl }).then(function (res) {
+      var payload = { html: String((ctx.node.data && ctx.node.data.html) || ''), path: path, url: newUrl };
+      if (info.srcset) payload.srcset = info.srcset;
+      callHtmlTool('edit_media', payload).then(function (res) {
         var d = res.data || {};
         if (!res.ok || d.ok === false) {
           toast(d.error || d.message || '媒体替换失败', 'error');
@@ -2987,7 +3022,16 @@
       });
       return;
     }
+    // For structured (non-HTML) blocks: try to find the matching field.
+    // If the element is a <picture>, the field to update is the img's src
+    // or srcset in the block data; fall back to the primary media URL.
     var field = findStructuredMediaField(ctx.node, info, newUrl);
+    if (!field) {
+      // For picture blocks with srcset data, try the srcset field directly
+      if (info.tag === 'picture' && ctx.node.type === 'image') {
+        field = { path: ['srcset'], value: newUrl + ' 1x' };
+      }
+    }
     if (!field) {
       toast('未找到该媒体对应字段，请在右侧面板修改', 'error');
       return;
@@ -2999,8 +3043,16 @@
   function findHoverMediaTarget(target, surface) {
     if (!target || !target.closest || !surface.contains(target)) return null;
     if (target.closest('.el-node-toolbar')) return null;
-    var m = target.closest('img, video, source, audio');
-    if (m && surface.contains(m)) return m;
+    var m = target.closest('img, video, source, audio, picture');
+    if (m && surface.contains(m)) {
+      // For <picture>, return the inner <img> so mediaInfoFromElement works
+      if (m.tagName === 'PICTURE') {
+        var inner = m.querySelector('img');
+        if (inner && surface.contains(inner)) return inner;
+        return m;
+      }
+      return m;
+    }
     var cur = target.nodeType === 1 ? target : target.parentElement;
     var stop = target.closest('[data-blkref]') || surface;
     var seen = 0;
@@ -3908,7 +3960,8 @@
     insertTemplate: insertTemplate,
     openPreview: openPreview,
     closePreview: closePreview,
-    toast: toast
+    toast: toast,
+    openMediaPicker: function (info, onPick) { return openMediaPickerModal(info, onPick); }
   };
 
   if (document.readyState === 'loading') {
