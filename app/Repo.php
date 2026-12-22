@@ -592,8 +592,8 @@ final class Entries
         return $e;
     }
 
-    /** 后台列表：返回草稿态；$q 非空时走 FTS5 全文搜索（降级 LIKE） */
-    public static function adminList(string $siteId, array $collection, int $page = 1, int $per = 20, string $q = ''): array
+    /** 后台列表：支持状态筛选（''/all=全部非回收站、published、draft、trashed）；$q 非空走全文搜索 */
+    public static function adminList(string $siteId, array $collection, int $page = 1, int $per = 20, string $q = '', string $status = ''): array
     {
         if (trim($q) !== '') {
             // FTS 全站点搜索，返回匹配条目（不限 collection，因为是跨集合全文检索）
@@ -602,14 +602,60 @@ final class Entries
             $items = array_map([self::class, 'decorate'], array_slice($fts, 0, $per));
             return ['total' => $total, 'page' => $page, 'per' => $per, 'items' => $items, 'search' => true];
         }
-        $where = 'site_id = ? AND collection_id = ? AND deleted_at IS NULL';
+        $where = 'site_id = ? AND collection_id = ?';
         $args = [$siteId, $collection['id']];
+        $status = trim($status);
+        if ($status === 'trashed') {
+            $where .= " AND status = 'trashed'";
+        } elseif ($status === 'published' || $status === 'draft') {
+            $where .= ' AND status = ? AND deleted_at IS NULL';
+            $args[] = $status;
+        } else {
+            $where .= ' AND deleted_at IS NULL';
+        }
         $total = (int) Db::val("SELECT COUNT(*) FROM entries WHERE {$where}", $args);
         $rows = Db::all(
             "SELECT * FROM entries WHERE {$where} ORDER BY updated_at DESC LIMIT ? OFFSET ?",
             array_merge($args, [$per, max(0, ($page - 1) * $per)])
         );
         return ['total' => $total, 'page' => $page, 'per' => $per, 'items' => array_map([self::class, 'decorate'], $rows), 'search' => false];
+    }
+
+    /** 各状态计数（列表顶部标签用）：all=已发布+草稿，另含回收站 */
+    public static function statusCounts(string $siteId, array $collection): array
+    {
+        $cid = (string) $collection['id'];
+        $count = static function (string $extra) use ($siteId, $cid): int {
+            return (int) Db::val('SELECT COUNT(*) FROM entries WHERE site_id = ? AND collection_id = ? AND ' . $extra, [$siteId, $cid]);
+        };
+        $published = $count("status = 'published' AND deleted_at IS NULL");
+        $draft = $count("status = 'draft' AND deleted_at IS NULL");
+        $trashed = $count("status = 'trashed'");
+        return ['all' => $published + $draft, 'published' => $published, 'draft' => $draft, 'trashed' => $trashed];
+    }
+
+    /** 从回收站恢复为草稿 */
+    public static function restore(string $siteId, string $entryId): void
+    {
+        Db::update(
+            'entries',
+            ['status' => 'draft', 'deleted_at' => null],
+            'id = :id AND site_id = :sid AND status = :st',
+            ['id' => $entryId, 'sid' => $siteId, 'st' => 'trashed']
+        );
+    }
+
+    /** 永久删除（含关联行，best-effort；不可恢复） */
+    public static function forceDelete(string $siteId, string $entryId): void
+    {
+        foreach (['variants', 'entry_terms', 'entry_revisions'] as $tbl) {
+            try {
+                Db::q('DELETE FROM ' . $tbl . ' WHERE entry_id = ?', [$entryId]);
+            } catch (\Throwable $e) {
+                // 表不存在/无该列时忽略
+            }
+        }
+        Db::q('DELETE FROM entries WHERE id = ? AND site_id = ?', [$entryId, $siteId]);
     }
 
     public static function publicList(string $siteId, array $collection, int $limit = 20, int $offset = 0): array

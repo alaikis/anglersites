@@ -1,5 +1,5 @@
 <?php
-/** @var array $site @var ?array $collection @var array $collections @var array $list @var string $q @var array $variants @var array $souls @var ?string $home_id */
+/** @var array $site @var ?array $collection @var array $collections @var array $list @var string $q @var string $status @var array $counts @var array $variants @var array $souls @var ?string $home_id */
 $base = '/admin/s/' . $site['slug'];
 $variants = $variants ?? [];
 $souls = $souls ?? [];
@@ -12,7 +12,22 @@ $total = (int) ($list['total'] ?? 0);
 $pageLabel = $colSlug === 'pages' ? '页面' : ($colSlug === 'posts' ? '文章' : (string) ($collection['name'] ?? '内容'));
 $newLabel = '新建' . ($colSlug === 'pages' ? '页面' : '文章');
 
-// 每条内容挂了几个版本 —— 列表里直接看出来，不用点进去数
+$counts = (array) ($counts ?? []);
+$status = (string) ($status ?? '');
+$isTrash = $status === 'trashed';
+$curStatus = ($status === 'all') ? '' : $status;
+
+$tabs = [
+    ''          => ['label' => '全部',   'n' => (int) ($counts['all'] ?? 0)],
+    'published' => ['label' => '已发布', 'n' => (int) ($counts['published'] ?? 0)],
+    'draft'     => ['label' => '草稿',   'n' => (int) ($counts['draft'] ?? 0)],
+    'trashed'   => ['label' => '回收站', 'n' => (int) ($counts['trashed'] ?? 0)],
+];
+$tabHref = static function (string $s) use ($base, $colSlug): string {
+    return $base . '/entries?collection=' . rawurlencode($colSlug) . ($s === '' ? '' : '&status=' . rawurlencode($s));
+};
+
+// 每条内容挂了几个版本 —— 列表里直接看出来
 $variantCount = [];
 foreach ($variants as $v) {
     if (!empty($v['deleted_at'])) {
@@ -41,20 +56,55 @@ foreach ($variants as $v) {
 </div>
 
 <div class="card" style="margin-top:var(--s4)">
-  <form method="get" action="<?= Str::h($base) ?>/entries" class="row" style="gap:var(--s2);align-items:center">
-    <input type="hidden" name="collection" value="<?= Str::h($colSlug) ?>">
-    <input class="input" type="search" name="q" value="<?= Str::h($q) ?>" placeholder="搜索<?= Str::h($pageLabel) ?>（标题 / 正文 / 路径 / 媒体名）" style="flex:1;min-width:240px">
-    <button class="btn btn-sm" type="submit">搜索</button>
-  </form>
+  <div class="row" style="gap:var(--s2);flex-wrap:wrap;align-items:center">
+    <div class="row" style="gap:6px;flex-wrap:wrap">
+      <?php foreach ($tabs as $s => $t): ?>
+        <a class="btn btn-sm <?= $curStatus === $s ? 'btn-primary' : '' ?>" href="<?= Str::h($tabHref($s)) ?>">
+          <?= Str::h($t['label']) ?><span class="muted" style="margin-left:4px">(<?= (int) $t['n'] ?>)</span>
+        </a>
+      <?php endforeach; ?>
+    </div>
+    <form method="get" action="<?= Str::h($base) ?>/entries" class="row" style="gap:var(--s2);margin-left:auto">
+      <input type="hidden" name="collection" value="<?= Str::h($colSlug) ?>">
+      <?php if ($status !== ''): ?><input type="hidden" name="status" value="<?= Str::h($status) ?>"><?php endif; ?>
+      <input class="input" type="search" name="q" value="<?= Str::h($q) ?>" placeholder="搜索<?= Str::h($pageLabel) ?>（标题 / 正文 / 路径 / 媒体名）" style="min-width:240px">
+      <button class="btn btn-sm" type="submit">搜索</button>
+    </form>
+  </div>
 </div>
+
+<?php if ($items): ?>
+<form id="bulk-form" method="post" action="<?= Str::h($base) ?>/entries/bulk">
+  <input type="hidden" name="_csrf" value="<?= Str::h(Auth::csrf()) ?>">
+  <input type="hidden" name="collection" value="<?= Str::h($colSlug) ?>">
+</form>
+<div class="card" style="margin-top:var(--s3)">
+  <div class="row" style="gap:var(--s2);align-items:center;flex-wrap:wrap">
+    <select class="input" name="bulk_action" form="bulk-form" style="min-width:150px">
+      <?php if ($isTrash): ?>
+        <option value="restore">恢复</option>
+        <option value="delete">永久删除</option>
+      <?php else: ?>
+        <option value="trash">移到回收站</option>
+        <option value="publish">发布</option>
+        <option value="unpublish">转为草稿</option>
+      <?php endif; ?>
+    </select>
+    <button class="btn btn-sm" type="submit" form="bulk-form"
+            onclick="return confirm('对选中的条目执行批量操作？')">应用</button>
+    <span class="muted" style="font-size:12.5px">勾选左侧复选框后批量处理</span>
+  </div>
+</div>
+<?php endif; ?>
 
 <div class="card" style="margin-top:var(--s3)">
   <?php if (!$items): ?>
-    <div class="empty">还没有<?= Str::h($pageLabel) ?>。点右上角「<?= Str::h($newLabel) ?>」开第一条。</div>
+    <div class="empty"><?= $isTrash ? '回收站是空的。' : ('还没有' . Str::h($pageLabel) . '。点右上角「' . Str::h($newLabel) . '」开第一条。') ?></div>
   <?php else: ?>
     <table style="width:100%">
       <thead>
         <tr>
+          <th style="width:32px"><input type="checkbox" form="bulk-form" onclick="toggleAllEntries(this)" title="全选"></th>
           <th style="text-align:left"><?= Str::h($pageLabel) ?></th>
           <th style="text-align:left">状态</th>
           <th style="text-align:left">更新</th>
@@ -72,6 +122,7 @@ foreach ($variants as $v) {
           $vc = (int) ($variantCount[$eid] ?? 0);
       ?>
         <tr>
+          <td><input type="checkbox" name="ids[]" value="<?= Str::h($eid) ?>" form="bulk-form"></td>
           <td>
             <strong><?= Str::h($title) ?></strong>
             <?php if ($isHome): ?><span class="badge badge-success">首页</span><?php endif; ?>
@@ -87,41 +138,58 @@ foreach ($variants as $v) {
           </td>
           <td class="muted mono" style="font-size:12px"><?= Str::h((string) ($e['updated_at'] ?? '')) ?></td>
           <td style="text-align:right">
-            <div class="row" style="gap:var(--s2);justify-content:flex-end;flex-wrap:wrap">
-              <a class="btn btn-sm" href="<?= Str::h($base) ?>/entries/<?= Str::h($eid) ?>?partial=1"
-                 data-drawer="<?= Str::h($base) ?>/entries/<?= Str::h($eid) ?>?partial=1"
-                 data-title="预览">预览</a>
-              <a class="btn btn-sm" href="<?= Str::h($base) ?>/entries/<?= Str::h($eid) ?>" title="Elementor 式块编辑器">编辑</a>
-              <a class="btn btn-sm" href="<?= Str::h($base) ?>/entries/<?= Str::h($eid) ?>?basic=1" title="标题 / 字段 / SEO">基础</a>
-              <?php if ($published): ?>
-                <form method="post" action="<?= Str::h($base) ?>/entries/<?= Str::h($eid) ?>/unpublish">
+            <?php if ($isTrash): ?>
+              <div class="row" style="gap:var(--s2);justify-content:flex-end;flex-wrap:wrap">
+                <form method="post" action="<?= Str::h($base) ?>/entries/<?= Str::h($eid) ?>/restore">
                   <input type="hidden" name="_csrf" value="<?= Str::h(Auth::csrf()) ?>">
-                  <input type="hidden" name="back" value="/entries?collection=<?= Str::h($colSlug) ?>">
-                  <button class="btn btn-sm" type="submit">下线</button>
+                  <button class="btn btn-sm btn-primary" type="submit">恢复</button>
                 </form>
-              <?php else: ?>
-                <form method="post" action="<?= Str::h($base) ?>/entries/<?= Str::h($eid) ?>/publish">
+                <form method="post" action="<?= Str::h($base) ?>/entries/<?= Str::h($eid) ?>/hard-delete">
                   <input type="hidden" name="_csrf" value="<?= Str::h(Auth::csrf()) ?>">
-                  <input type="hidden" name="back" value="/entries?collection=<?= Str::h($colSlug) ?>">
-                  <button class="btn btn-sm btn-primary" type="submit">发布</button>
+                  <button class="btn btn-sm" type="submit" onclick="return confirm('永久删除后不可恢复，确定？')">永久删除</button>
                 </form>
-              <?php endif; ?>
-              <?php if ($isHome): ?>
-                <form method="post" action="<?= Str::h($base) ?>/home/clear">
+              </div>
+            <?php else: ?>
+              <div class="row" style="gap:var(--s2);justify-content:flex-end;flex-wrap:wrap">
+                <a class="btn btn-sm" href="<?= Str::h($base) ?>/entries/<?= Str::h($eid) ?>?partial=1"
+                   data-drawer="<?= Str::h($base) ?>/entries/<?= Str::h($eid) ?>?partial=1"
+                   data-title="预览">查看</a>
+                <a class="btn btn-sm btn-primary" href="<?= Str::h($base) ?>/entries/<?= Str::h($eid) ?>" title="Elementor 式块编辑器">编辑</a>
+                <a class="btn btn-sm" href="<?= Str::h($base) ?>/entries/<?= Str::h($eid) ?>?basic=1" title="标题 / 字段 / SEO">快速编辑</a>
+                <?php if ($published): ?>
+                  <form method="post" action="<?= Str::h($base) ?>/entries/<?= Str::h($eid) ?>/unpublish">
+                    <input type="hidden" name="_csrf" value="<?= Str::h(Auth::csrf()) ?>">
+                    <input type="hidden" name="back" value="/entries?collection=<?= Str::h($colSlug) ?>">
+                    <button class="btn btn-sm" type="submit">转为草稿</button>
+                  </form>
+                <?php else: ?>
+                  <form method="post" action="<?= Str::h($base) ?>/entries/<?= Str::h($eid) ?>/publish">
+                    <input type="hidden" name="_csrf" value="<?= Str::h(Auth::csrf()) ?>">
+                    <input type="hidden" name="back" value="/entries?collection=<?= Str::h($colSlug) ?>">
+                    <button class="btn btn-sm btn-primary" type="submit">发布</button>
+                  </form>
+                <?php endif; ?>
+                <form method="post" action="<?= Str::h($base) ?>/entries/<?= Str::h($eid) ?>/delete">
                   <input type="hidden" name="_csrf" value="<?= Str::h(Auth::csrf()) ?>">
-                  <input type="hidden" name="back" value="/entries?collection=<?= Str::h($colSlug) ?>">
-                  <button class="btn btn-sm" type="submit">取消首页</button>
+                  <button class="btn btn-sm" type="submit" onclick="return confirm('移到回收站？')">移到回收站</button>
                 </form>
-              <?php else: ?>
-                <form method="post" action="<?= Str::h($base) ?>/home">
-                  <input type="hidden" name="_csrf" value="<?= Str::h(Auth::csrf()) ?>">
-                  <input type="hidden" name="entry_id" value="<?= Str::h($eid) ?>">
-                  <input type="hidden" name="back" value="/entries?collection=<?= Str::h($colSlug) ?>">
-                  <button class="btn btn-sm" type="submit">设首页</button>
-                </form>
-              <?php endif; ?>
-              <a class="btn btn-sm" href="<?= Str::h($base) ?>/entries/<?= Str::h($eid) ?>/variants"><?= $vc > 0 ? '版本 ' . $vc : '配版本' ?></a>
-            </div>
+                <?php if ($isHome): ?>
+                  <form method="post" action="<?= Str::h($base) ?>/home/clear">
+                    <input type="hidden" name="_csrf" value="<?= Str::h(Auth::csrf()) ?>">
+                    <input type="hidden" name="back" value="/entries?collection=<?= Str::h($colSlug) ?>">
+                    <button class="btn btn-sm" type="submit">取消首页</button>
+                  </form>
+                <?php else: ?>
+                  <form method="post" action="<?= Str::h($base) ?>/home">
+                    <input type="hidden" name="_csrf" value="<?= Str::h(Auth::csrf()) ?>">
+                    <input type="hidden" name="entry_id" value="<?= Str::h($eid) ?>">
+                    <input type="hidden" name="back" value="/entries?collection=<?= Str::h($colSlug) ?>">
+                    <button class="btn btn-sm" type="submit">设首页</button>
+                  </form>
+                <?php endif; ?>
+                <a class="btn btn-sm" href="<?= Str::h($base) ?>/entries/<?= Str::h($eid) ?>/variants"><?= $vc > 0 ? '版本 ' . $vc : '配版本' ?></a>
+              </div>
+            <?php endif; ?>
           </td>
         </tr>
       <?php endforeach; ?>
@@ -129,3 +197,10 @@ foreach ($variants as $v) {
     </table>
   <?php endif; ?>
 </div>
+
+<script>
+function toggleAllEntries(src) {
+  var on = src.checked;
+  document.querySelectorAll('input[name="ids[]"]').forEach(function (c) { c.checked = on; });
+}
+</script>

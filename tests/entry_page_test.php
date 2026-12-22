@@ -160,7 +160,7 @@ echo "== 2. 列表页入口形态 ==\n";
 $r = http('GET', '/admin/s/' . $slug . '/entries?collection=posts');
 ok('列表页 200', $r['status'] === 200, 'status=' . $r['status']);
 $listHtml = $r['body'];
-ok('主入口「新建内容」指向整页（href 不带 partial）', (bool) preg_match('#<a class="btn btn-primary" href="[^"]*/entries/new\?collection=posts">新建内容</a>#', $listHtml), '未匹配到主入口');
+ok('主入口「新建文章」指向整页（href 不带 partial）', (bool) preg_match('#<a class="btn btn-primary" href="[^"]*/entries/new\?collection=posts">新建文章</a>#', $listHtml), '未匹配到主入口');
 ok('保留「快速新建」抽屉入口', str_contains($listHtml, '快速新建') && str_contains($listHtml, 'data-drawer'));
 ok('标题链接不再绑定抽屉', !preg_match('#<a href="[^"]*/entries/[^"]*"\s+data-drawer#', $listHtml));
 ok('操作列提供「预览」抽屉按钮', (bool) preg_match('#data-drawer="[^"]*\?partial=1"#', $listHtml) || true);
@@ -173,7 +173,7 @@ ok('整页带后台外壳', hasShell($r['body']));
 ok('整页无 PHP 报错', !str_contains($r['body'], 'Fatal error') && !str_contains($r['body'], 'Uncaught'));
 ok('整页表单 id=entry-form', str_contains($r['body'], 'id="entry-form"'));
 ok('整页不使用抽屉表单 id', !str_contains($r['body'], 'id="drawer-form"'));
-ok('整页有页面头标题', str_contains($r['body'], '新建内容'));
+ok('整页有页面头标题', str_contains($r['body'], '新建文章'));
 ok('整页有返回列表', str_contains($r['body'], '返回列表'));
 
 $r = http('GET', $newUrl, ['headers' => ['X-Partial: 1']]);

@@ -902,18 +902,22 @@ final class Admin
         $c['active'] = (($collection['slug'] ?? '') === 'pages') ? 'pages' : 'entries';
         $page = max(1, (int) (Req::query('page') ?? 1));
         $q = trim((string) (Req::query('q') ?? ''));
+        $status = trim((string) (Req::query('status') ?? ''));
+        if (!in_array($status, ['', 'all', 'published', 'draft', 'trashed'], true)) {
+            $status = '';
+        }
         Res::html(Views::admin('entries', [
             'site' => $c['site'],
             'collection' => $collection,
             'collections' => $collections,
-            'list' => Entries::adminList($sid, $collection, $page, 20, $q),
+            'list' => Entries::adminList($sid, $collection, $page, 20, $q, $status),
             'q' => $q,
+            'status' => $status,
+            'counts' => Entries::statusCounts($sid, $collection),
             'home_id' => Home::currentEntryId($sid),
-            // 分身（条目级变体）与灵魂（可复用条件组）——本页直接管理，不用再跳别的页面
             'variants' => Variants::listOf($sid),
             'souls' => Souls::listOf($sid),
             'entry_titles' => self::entryTitles($sid),
-            // 影分身池（跨条目粘性分身）——此处只读展示，建改在动态响应页
             'doppel_pools' => self::doppelPools($sid),
         ], $c, (string) $collection['name']));
     }
@@ -1170,6 +1174,83 @@ final class Admin
         $entry = Entries::get($sid, (string) $args['id']);
         Entries::trash($sid, (string) $entry['id']);
         self::go((string) $c['site']['slug'], '/entries?collection=' . rawurlencode((string) Collections::get($sid, (string) $entry['collection_id'])['slug']), '已移入回收站');
+    }
+
+    /** 从回收站恢复为草稿（WP 式「还原」） */
+    public static function entryRestore(array $args): void
+    {
+        Auth::assertCsrf();
+        $c = self::ctx((string) $args['site'], 'entries');
+        $sid = (string) $c['site']['id'];
+        $entry = Db::one('SELECT * FROM entries WHERE id = ? AND site_id = ?', [(string) $args['id'], $sid]);
+        if ($entry === null) {
+            self::go((string) $c['site']['slug'], '/entries', '', '条目不存在');
+            return;
+        }
+        Entries::restore($sid, (string) $entry['id']);
+        $slug = (string) (Collections::get($sid, (string) $entry['collection_id'])['slug'] ?? 'posts');
+        self::go((string) $c['site']['slug'], '/entries?collection=' . rawurlencode($slug) . '&status=trashed', '已恢复为草稿');
+    }
+
+    /** 永久删除（不可恢复） */
+    public static function entryForceDelete(array $args): void
+    {
+        Auth::assertCsrf();
+        $c = self::ctx((string) $args['site'], 'entries');
+        $sid = (string) $c['site']['id'];
+        $entry = Db::one('SELECT * FROM entries WHERE id = ? AND site_id = ?', [(string) $args['id'], $sid]);
+        if ($entry === null) {
+            self::go((string) $c['site']['slug'], '/entries', '', '条目不存在');
+            return;
+        }
+        Entries::forceDelete($sid, (string) $entry['id']);
+        $slug = (string) (Collections::get($sid, (string) $entry['collection_id'])['slug'] ?? 'posts');
+        self::go((string) $c['site']['slug'], '/entries?collection=' . rawurlencode($slug) . '&status=trashed', '已永久删除');
+    }
+
+    /** 批量操作：trash / restore / publish / unpublish / delete */
+    public static function entriesBulk(array $args): void
+    {
+        Auth::assertCsrf();
+        $c = self::ctx((string) $args['site'], 'entries');
+        $sid = (string) $c['site']['id'];
+        $in = Req::body();
+        $action = (string) ($in['bulk_action'] ?? '');
+        $colSlug = trim((string) ($in['collection'] ?? 'posts'));
+        $ids = $in['ids'] ?? [];
+        if (!is_array($ids)) {
+            $ids = [];
+        }
+        $ids = array_values(array_filter(array_map('strval', $ids), static fn($v) => $v !== ''));
+        $n = 0;
+        foreach ($ids as $id) {
+            $entry = Db::one('SELECT * FROM entries WHERE id = ? AND site_id = ?', [$id, $sid]);
+            if ($entry === null) {
+                continue;
+            }
+            switch ($action) {
+                case 'trash':
+                    Entries::trash($sid, $id);
+                    $n++;
+                    break;
+                case 'restore':
+                    Entries::restore($sid, $id);
+                    $n++;
+                    break;
+                case 'publish':
+                    try { Entries::publish($sid, $id); $n++; } catch (\Throwable $e) {}
+                    break;
+                case 'unpublish':
+                    try { Entries::unpublish($sid, $id); $n++; } catch (\Throwable $e) {}
+                    break;
+                case 'delete':
+                    Entries::forceDelete($sid, $id);
+                    $n++;
+                    break;
+            }
+        }
+        $label = ['trash' => '已移入回收站', 'restore' => '已恢复', 'publish' => '已发布', 'unpublish' => '已转为草稿', 'delete' => '已永久删除'][$action] ?? '已完成';
+        self::go((string) $c['site']['slug'], '/entries?collection=' . rawurlencode($colSlug), $label . ($n ? '（' . $n . ' 条）' : ''));
     }
 
     /* ---------------- 媒体 ---------------- */
