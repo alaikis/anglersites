@@ -33,27 +33,19 @@ foreach ($variants as $v) {
     </div>
   </div>
   <div class="row" style="gap:var(--s2);flex-wrap:wrap">
-    <a class="btn btn-sm" href="<?= Str::h($base) ?>/souls">受众条件组<?= $souls ? '（' . count($souls) . '）' : '' ?></a>
-    <a class="btn btn-sm" href="<?= Str::h($base) ?>/responses">响应池</a>
     <a class="btn" href="<?= Str::h($base) ?>/entries/new?collection=<?= Str::h($colSlug) ?>&amp;partial=1"
        data-drawer="<?= Str::h($base) ?>/entries/new?collection=<?= Str::h($colSlug) ?>&amp;partial=1"
        data-title="快速新建">快速新建</a>
-      <a class="btn btn-primary" href="<?= Str::h($base) ?>/entries/new?collection=<?= Str::h($colSlug) ?>"><?= Str::h($newLabel) ?></a>
+    <a class="btn btn-primary" href="<?= Str::h($base) ?>/entries/new?collection=<?= Str::h($colSlug) ?>"><?= Str::h($newLabel) ?></a>
   </div>
 </div>
 
 <div class="card" style="margin-top:var(--s4)">
-  <div class="row" style="gap:var(--s2);flex-wrap:wrap;align-items:center">
-    <?php foreach ($collections as $c): ?>
-      <a class="btn btn-sm <?= (string) $c['slug'] === $colSlug ? 'btn-primary' : '' ?>"
-         href="<?= Str::h($base) ?>/entries?collection=<?= Str::h((string) $c['slug']) ?>"><?= Str::h((string) $c['name']) ?></a>
-    <?php endforeach; ?>
-    <form method="get" action="<?= Str::h($base) ?>/entries" class="row" style="gap:var(--s2);margin-left:auto">
-      <input type="hidden" name="collection" value="<?= Str::h($colSlug) ?>">
-      <input class="input" type="search" name="q" value="<?= Str::h($q) ?>" placeholder="全文搜索（标题 / 正文 / 路径 / 媒体名）" style="min-width:280px">
-      <button class="btn btn-sm" type="submit">搜索</button>
-    </form>
-  </div>
+  <form method="get" action="<?= Str::h($base) ?>/entries" class="row" style="gap:var(--s2);align-items:center">
+    <input type="hidden" name="collection" value="<?= Str::h($colSlug) ?>">
+    <input class="input" type="search" name="q" value="<?= Str::h($q) ?>" placeholder="搜索<?= Str::h($pageLabel) ?>（标题 / 正文 / 路径 / 媒体名）" style="flex:1;min-width:240px">
+    <button class="btn btn-sm" type="submit">搜索</button>
+  </form>
 </div>
 
 <div class="card" style="margin-top:var(--s3)">
