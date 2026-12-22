@@ -898,6 +898,8 @@ final class Admin
             Res::html(Views::admin('collections', ['site' => $c['site'], 'collections' => []], $c, '内容类型'));
             return;
         }
+        // 文章 / 页面 独立高亮：按 collection slug 决定导航 active（WP 式两个菜单）
+        $c['active'] = (($collection['slug'] ?? '') === 'pages') ? 'pages' : 'entries';
         $page = max(1, (int) (Req::query('page') ?? 1));
         $q = trim((string) (Req::query('q') ?? ''));
         Res::html(Views::admin('entries', [

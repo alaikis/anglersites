@@ -8,6 +8,9 @@ $home_id = $home_id ?? null;
 $colSlug = (string) ($collection['slug'] ?? '');
 $items = (array) ($list['items'] ?? []);
 $total = (int) ($list['total'] ?? 0);
+// WordPress 式命名：posts=文章、pages=页面，其余用集合名
+$pageLabel = $colSlug === 'pages' ? '页面' : ($colSlug === 'posts' ? '文章' : (string) ($collection['name'] ?? '内容'));
+$newLabel = '新建' . ($colSlug === 'pages' ? '页面' : '文章');
 
 // 每条内容挂了几个版本 —— 列表里直接看出来，不用点进去数
 $variantCount = [];
@@ -23,7 +26,7 @@ foreach ($variants as $v) {
 ?>
 <div class="page-head">
   <div>
-    <h1 style="margin:0 0 var(--s2)">文章</h1>
+    <h1 style="margin:0 0 var(--s2)"><?= Str::h($pageLabel) ?></h1>
     <div class="sub">
       <?= Str::h((string) ($collection['name'] ?? '内容类型')) ?> · 共 <?= $total ?> 条 ·
       草稿和线上版本分开存，发布后才对外可见
@@ -35,7 +38,7 @@ foreach ($variants as $v) {
     <a class="btn" href="<?= Str::h($base) ?>/entries/new?collection=<?= Str::h($colSlug) ?>&amp;partial=1"
        data-drawer="<?= Str::h($base) ?>/entries/new?collection=<?= Str::h($colSlug) ?>&amp;partial=1"
        data-title="快速新建">快速新建</a>
-      <a class="btn btn-primary" href="<?= Str::h($base) ?>/entries/new?collection=<?= Str::h($colSlug) ?>">新建文章</a>
+      <a class="btn btn-primary" href="<?= Str::h($base) ?>/entries/new?collection=<?= Str::h($colSlug) ?>"><?= Str::h($newLabel) ?></a>
   </div>
 </div>
 
@@ -55,12 +58,12 @@ foreach ($variants as $v) {
 
 <div class="card" style="margin-top:var(--s3)">
   <?php if (!$items): ?>
-    <div class="empty">这个内容类型还没有文章。点右上角「新建文章」开第一条。</div>
+    <div class="empty">还没有<?= Str::h($pageLabel) ?>。点右上角「<?= Str::h($newLabel) ?>」开第一条。</div>
   <?php else: ?>
     <table style="width:100%">
       <thead>
         <tr>
-          <th style="text-align:left">文章</th>
+          <th style="text-align:left"><?= Str::h($pageLabel) ?></th>
           <th style="text-align:left">状态</th>
           <th style="text-align:left">更新</th>
           <th style="text-align:right">操作</th>

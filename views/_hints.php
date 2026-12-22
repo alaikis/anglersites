@@ -44,6 +44,13 @@ return (static function (string $active): array {
                 ['label' => '给访客看不同版本', 'path' => '/souls'],
             ],
         ],
+        'pages' => [
+            'what' => '独立页面（关于、联系、条款等），不走博客列表，每条都是一个可直接访问的固定页面。',
+            'next' => [
+                ['label' => '调外观', 'path' => '/templates'],
+                ['label' => '看整页设计', 'path' => '/page-designs'],
+            ],
+        ],
         'taxonomy' => [
             'what' => '给内容分类、打标签，前台就能按类目和标签聚合出一批页面。',
             'next' => [
