@@ -913,11 +913,16 @@ final class Admin
         $termsMap = Taxonomy::termsForEntries($sid, array_map(static fn($e) => (string) $e['id'], $list['items']));
         $parentMap = [];
         if (($collection['slug'] ?? '') === 'pages') {
-            foreach (Db::all('SELECT slug, data_json FROM entries WHERE site_id = ? AND collection_id = ? AND deleted_at IS NULL', [$sid, (string) $collection['id']]) as $pr) {
-                $pd = json_decode((string) $pr['data_json'], true) ?: [];
+            foreach (Db::all('SELECT slug, data_json, draft_json FROM entries WHERE site_id = ? AND collection_id = ? AND deleted_at IS NULL', [$sid, (string) $collection['id']]) as $pr) {
+                $pd = json_decode((string) ($pr['draft_json'] ?? 'null'), true);
+                if (!is_array($pd)) {
+                    $pd = json_decode((string) $pr['data_json'], true) ?: [];
+                }
                 $parentMap[(string) $pr['slug']] = trim((string) ($pd['parent'] ?? ''));
             }
         }
+        $treeMode = (($collection['slug'] ?? '') === 'pages') && (string) (Req::query('tree') ?? '') === '1';
+        $pageTree = $treeMode ? Entries::pageTree($sid, $collection) : [];
         Res::html(Views::admin('entries', [
             'site' => $c['site'],
             'collection' => $collection,
@@ -931,6 +936,8 @@ final class Admin
             'termsMap' => $termsMap,
             'termOptions' => Taxonomy::listOf($sid),
             'parentMap' => $parentMap,
+            'treeMode' => $treeMode,
+            'pageTree' => $pageTree,
             'counts' => Entries::statusCounts($sid, $collection),
             'home_id' => Home::currentEntryId($sid),
             'variants' => Variants::listOf($sid),
@@ -1269,6 +1276,43 @@ final class Admin
         }
         $label = ['trash' => '已移入回收站', 'restore' => '已恢复', 'publish' => '已发布', 'unpublish' => '已转为草稿', 'delete' => '已永久删除'][$action] ?? '已完成';
         self::go((string) $c['site']['slug'], '/entries?collection=' . rawurlencode($colSlug), $label . ($n ? '（' . $n . ' 条）' : ''));
+    }
+
+    /** 拖动改父级：设置某页面 parent（仅 pages）。POST /entries/{id}/parent（CSRF，返回 JSON） */
+    public static function entrySetParent(array $args): void
+    {
+        Auth::assertCsrf();
+        $c = self::ctx((string) $args['site'], 'entries');
+        $sid = (string) $c['site']['id'];
+        $entry = Db::one('SELECT * FROM entries WHERE id = ? AND site_id = ? AND deleted_at IS NULL', [(string) $args['id'], $sid]);
+        if ($entry === null) {
+            Res::json(['ok' => false, 'error' => '条目不存在'], 404);
+        }
+        $collection = Collections::get($sid, (string) $entry['collection_id']);
+        if (($collection['slug'] ?? '') !== 'pages') {
+            Res::json(['ok' => false, 'error' => '仅页面支持层级'], 422);
+        }
+        $in = Req::body();
+        $parent = trim((string) ($in['parent'] ?? ''));
+        if ($parent === (string) $entry['slug']) {
+            Res::json(['ok' => false, 'error' => '不能设自己为父页面'], 422);
+        }
+        if ($parent !== '') {
+            $ok = Db::one('SELECT 1 FROM entries WHERE site_id = ? AND collection_id = ? AND slug = ? AND deleted_at IS NULL', [$sid, (string) $collection['id'], $parent]);
+            if ($ok === null) {
+                Res::json(['ok' => false, 'error' => '父页面不存在'], 422);
+            }
+        }
+        $base = is_array($entry['draft'] ?? null) && ($entry['draft'] ?? []) !== []
+            ? $entry['draft']
+            : (json_decode((string) ($entry['data_json'] ?? '{}'), true) ?: []);
+        $base['parent'] = $parent;
+        try {
+            Entries::update($sid, $collection, (string) $entry['id'], $base, (int) ($entry['rev'] ?? 0), true);
+        } catch (\Throwable $e) {
+            Res::json(['ok' => false, 'error' => $e->getMessage()], 422);
+        }
+        Res::json(['ok' => true, 'parent' => $parent]);
     }
 
     /* ---------------- 媒体 ---------------- */

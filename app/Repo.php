@@ -675,6 +675,55 @@ final class Entries
         Db::q('DELETE FROM entries WHERE id = ? AND site_id = ?', [$entryId, $siteId]);
     }
 
+    /**
+     * 页面层级树：按 parent 关系 DFS 排序，返回带 _depth 的条目列表（父子相邻、子缩进）。
+     * 只含未删除条目；孤立/成环节点归为根并追加到末尾。
+     * @return array<int,array<string,mixed>>
+     */
+    public static function pageTree(string $siteId, array $collection): array
+    {
+        $rows = Db::all(
+            'SELECT * FROM entries WHERE site_id = ? AND collection_id = ? AND deleted_at IS NULL ORDER BY slug ASC',
+            [$siteId, $collection['id']]
+        );
+        $bySlug = [];
+        $children = [];
+        foreach ($rows as $r) {
+            $d = json_decode((string) ($r['draft_json'] ?? 'null'), true);
+            if (!is_array($d)) {
+                $d = json_decode((string) ($r['data_json'] ?? '{}'), true) ?: [];
+            }
+            $p = trim((string) ($d['parent'] ?? ''));
+            $r['_parent'] = $p;
+            $r['_title'] = (string) ($d['title'] ?? $r['slug']);
+            $bySlug[(string) $r['slug']] = $r;
+            $children[$p][] = (string) $r['slug'];
+        }
+        $out = [];
+        $seen = [];
+        $walk = static function (string $parent, int $depth) use (&$walk, &$out, &$seen, $children, $bySlug): void {
+            foreach (($children[$parent] ?? []) as $slug) {
+                if (isset($seen[$slug])) {
+                    continue;
+                }
+                $seen[$slug] = true;
+                $row = $bySlug[$slug];
+                $row['_depth'] = $depth;
+                $out[] = $row;
+                $walk($slug, $depth + 1);
+            }
+        };
+        $walk('', 0);
+        // 追加未访问到的（成环或父级不存在）
+        foreach ($bySlug as $slug => $r) {
+            if (!isset($seen[$slug])) {
+                $r['_depth'] = 0;
+                $out[] = $r;
+            }
+        }
+        return $out;
+    }
+
     public static function publicList(string $siteId, array $collection, int $limit = 20, int $offset = 0): array
     {
         $rows = Db::all(

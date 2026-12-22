@@ -10,6 +10,8 @@ $term = (string) ($term ?? '');
 $termsMap = $termsMap ?? [];
 $termOptions = $termOptions ?? [];
 $parentMap = $parentMap ?? [];
+$treeMode = $treeMode ?? false;
+$pageTree = $pageTree ?? [];
 
 $colSlug = (string) ($collection['slug'] ?? '');
 $items = (array) ($list['items'] ?? []);
@@ -54,6 +56,9 @@ foreach ($variants as $v) {
     </div>
   </div>
   <div class="row" style="gap:var(--s2);flex-wrap:wrap">
+    <?php if ($colSlug === 'pages'): ?>
+      <a class="btn btn-sm" href="<?= Str::h($base) ?>/entries?collection=pages<?= $treeMode ? '' : '&tree=1' ?>"><?= $treeMode ? '列表视图' : '层级视图' ?></a>
+    <?php endif; ?>
     <a class="btn" href="<?= Str::h($base) ?>/entries/new?collection=<?= Str::h($colSlug) ?>&amp;partial=1"
        data-drawer="<?= Str::h($base) ?>/entries/new?collection=<?= Str::h($colSlug) ?>&amp;partial=1"
        data-title="快速新建">快速新建</a>
@@ -90,6 +95,80 @@ foreach ($variants as $v) {
   </div>
 </div>
 
+<?php if ($treeMode): ?>
+<div class="card" style="margin-top:var(--s3)">
+  <div class="card-head">
+    <h2>页面层级</h2>
+    <span class="muted" style="font-size:12.5px">拖动某行到另一页＝设为其子页；拖到顶部「顶级」区＝设为顶级；点 ▾/▸ 折叠子页</span>
+  </div>
+  <div class="card-pad" style="overflow-x:auto">
+    <div id="ptree-top" class="muted" style="border:1px dashed var(--c-border);border-radius:8px;padding:8px 12px;margin-bottom:10px;text-align:center;font-size:12.5px">↑ 拖到这里设为「顶级页面」</div>
+    <table style="width:100%">
+      <tbody>
+      <?php
+        $childMap = [];
+        foreach ($pageTree as $row) {
+            $pp0 = trim((string) ($row['_parent'] ?? ''));
+            if ($pp0 !== '') { $childMap[$pp0] = ($childMap[$pp0] ?? 0) + 1; }
+        }
+        foreach ($pageTree as $row):
+            $slug = (string) $row['slug'];
+            $rid = (string) $row['id'];
+            $ptitle = (string) ($row['_title'] ?? $slug);
+            $parent = trim((string) ($row['_parent'] ?? ''));
+            $depth = (int) ($row['_depth'] ?? 0);
+            $hasKids = isset($childMap[$slug]);
+            $pub = (string) ($row['status'] ?? '') === 'published';
+      ?>
+        <tr class="ptree-row" draggable="true" data-id="<?= Str::h($rid) ?>" data-slug="<?= Str::h($slug) ?>" data-parent="<?= Str::h($parent) ?>">
+          <td style="text-align:left;padding:6px 8px">
+            <span style="display:inline-block;width:<?= $depth * 22 ?>px"></span>
+            <?php if ($hasKids): ?>
+              <button type="button" class="btn btn-sm ptree-toggle" data-slug="<?= Str::h($slug) ?>" data-open="1">▾</button>
+            <?php else: ?>
+              <span style="display:inline-block;width:30px"></span>
+            <?php endif; ?>
+            <strong><?= Str::h($ptitle) ?></strong>
+            <span class="mono muted" style="font-size:12px">/<?= Str::h($slug) ?></span>
+            <?php if ($pub): ?><span class="badge badge-success">已发布</span><?php else: ?><span class="badge badge-warn">草稿</span><?php endif; ?>
+          </td>
+          <td style="text-align:right;white-space:nowrap">
+            <a class="btn btn-sm" href="<?= Str::h($base) ?>/entries/<?= Str::h($rid) ?>" title="块编辑器">编辑</a>
+            <a class="btn btn-sm" href="<?= Str::h($base) ?>/entries/<?= Str::h($rid) ?>?partial=1" data-drawer="<?= Str::h($base) ?>/entries/<?= Str::h($rid) ?>?partial=1" data-title="快速编辑">快速编辑</a>
+          </td>
+        </tr>
+      <?php endforeach; ?>
+      </tbody>
+    </table>
+  </div>
+</div>
+<script>
+(function(){
+  var csrf = <?= json_encode(Auth::csrf()) ?>;
+  var base = <?= json_encode($base) ?>;
+  var rows = Array.prototype.slice.call(document.querySelectorAll('.ptree-row'));
+  function bySlug(s){ for (var i=0;i<rows.length;i++){ if (rows[i].getAttribute('data-slug')===s) return rows[i]; } return null; }
+  function descendants(slug){ var out=[]; rows.forEach(function(r){ if (r.getAttribute('data-parent')===slug){ out.push(r); out = out.concat(descendants(r.getAttribute('data-slug'))); } }); return out; }
+  document.querySelectorAll('.ptree-toggle').forEach(function(b){
+    b.addEventListener('click', function(e){ e.stopPropagation(); var slug=b.getAttribute('data-slug'); var open=b.getAttribute('data-open')!=='0'; var kids=descendants(slug); kids.forEach(function(r){ r.style.display = open?'none':'table-row'; }); b.setAttribute('data-open', open?'0':'1'); b.textContent = open?'▸':'▾'; });
+  });
+  rows.forEach(function(r){
+    r.addEventListener('dragstart', function(e){ e.dataTransfer.setData('text/plain', r.getAttribute('data-slug')); e.dataTransfer.effectAllowed='move'; });
+    r.addEventListener('dragover', function(e){ e.preventDefault(); r.style.outline='2px dashed var(--c-primary)'; });
+    r.addEventListener('dragleave', function(){ r.style.outline=''; });
+    r.addEventListener('drop', function(e){ e.preventDefault(); r.style.outline=''; var child=e.dataTransfer.getData('text/plain'); var parent=r.getAttribute('data-slug'); if (child && child!==parent) setParent(child, parent); });
+  });
+  var top=document.getElementById('ptree-top');
+  if (top){ top.addEventListener('dragover', function(e){ e.preventDefault(); top.style.outline='2px dashed var(--c-primary)'; }); top.addEventListener('dragleave', function(){ top.style.outline=''; }); top.addEventListener('drop', function(e){ e.preventDefault(); top.style.outline=''; var child=e.dataTransfer.getData('text/plain'); if (child) setParent(child,''); }); }
+  function setParent(slug, parent){
+    var r = bySlug(slug); if (!r) return; var id = r.getAttribute('data-id');
+    var fd = new URLSearchParams(); fd.set('_csrf', csrf); fd.set('parent', parent);
+    fetch(base + '/entries/' + encodeURIComponent(id) + '/parent', {method:'POST', headers:{'Content-Type':'application/x-www-form-urlencoded'}, body: fd.toString(), credentials:'same-origin'})
+      .then(function(res){ return res.json(); }).then(function(d){ if (d && d.ok) { location.reload(); } else { alert((d && d.error) || '保存失败'); } }).catch(function(){ alert('网络错误'); });
+  }
+})();
+</script>
+<?php else: ?>
 <?php if ($items): ?>
 <form id="bulk-form" method="post" action="<?= Str::h($base) ?>/entries/bulk">
   <input type="hidden" name="_csrf" value="<?= Str::h(Auth::csrf()) ?>">
@@ -239,6 +318,7 @@ foreach ($variants as $v) {
   <?php endif; ?>
 </div>
 
+<?php endif; ?>
 <script>
 function toggleAllEntries(src) {
   var on = src.checked;
