@@ -695,20 +695,63 @@ final class Analytics
     }
 
     /**
-     * 最近 N 条访问事件明细（含 IP 摘要 / 浏览器 / 国家 / 广告审核平台信息）。
-     * IP 不存明文，只存 session_hash（SHA256 摘要前 12 位）。
+     * 访问事件明细：支持按 天数/国家/状态/爬虫/路径/日志标签 筛选 + 分页。
+     * @param array $f {days,country,status,bot,path,log_tag}
+     * @return array{items:array<int,array<string,mixed>>,total:int,page:int,per:int}
      */
-    public static function recentEvents(string $siteId, int $limit = 50, int $days = 7): array
+    public static function recentEvents(string $siteId, array $f = [], int $page = 1, int $per = 50): array
     {
-        $from = self::fromDay(max(1, min(400, $days)));
-        $limit = max(1, min(200, $limit));
-        return Db::all(
-            'SELECT ts, path, status, country, region, device, browser, os,
+        $days = max(1, min(400, (int) ($f['days'] ?? 7)));
+        $per = max(1, min(200, (int) $per));
+        $page = max(1, (int) $page);
+        $where = 'site_id = ? AND day >= ?';
+        $args = [$siteId, self::fromDay($days)];
+        $country = strtoupper(trim((string) ($f['country'] ?? '')));
+        if ($country !== '') {
+            $where .= ' AND country = ?';
+            $args[] = $country;
+        }
+        $status = trim((string) ($f['status'] ?? ''));
+        if ($status !== '' && is_numeric($status)) {
+            $where .= ' AND status = ?';
+            $args[] = (int) $status;
+        }
+        $bot = (string) ($f['bot'] ?? '');
+        if ($bot === '1') {
+            $where .= ' AND is_bot = 1';
+        } elseif ($bot === '0') {
+            $where .= ' AND is_bot = 0';
+        }
+        $q = trim((string) ($f['path'] ?? ''));
+        if ($q !== '') {
+            $where .= ' AND path LIKE ?';
+            $args[] = '%' . $q . '%';
+        }
+        $tag = trim((string) ($f['log_tag'] ?? ''));
+        if ($tag !== '') {
+            $where .= ' AND log_tag = ?';
+            $args[] = $tag;
+        }
+        $total = (int) Db::val("SELECT COUNT(*) FROM analytics_events WHERE {$where}", $args);
+        $rows = Db::all(
+            "SELECT ts, path, status, country, region, device, browser, os,
                     referrer_host, utm_source, is_bot, session_hash,
                     utm_medium, utm_campaign, click_id, source_platform, traffic_type,
-                    bot_kind, bot_platform, bot_score, crawl_kind, official_crawler
-               FROM analytics_events WHERE site_id = ? AND day >= ? ORDER BY ts DESC LIMIT ?',
-            [$siteId, $from, $limit]
+                    bot_kind, bot_platform, bot_score, crawl_kind, official_crawler, log_tag
+               FROM analytics_events WHERE {$where} ORDER BY ts DESC LIMIT ? OFFSET ?",
+            array_merge($args, [$per, ($page - 1) * $per])
+        );
+        return ['items' => $rows, 'total' => $total, 'page' => $page, 'per' => $per];
+    }
+
+    /** 近 N 天出现过的国家（按量排序），用于日志筛选下拉 */
+    public static function countries(string $siteId, int $days = 30): array
+    {
+        return Db::all(
+            "SELECT country, COUNT(*) AS n FROM analytics_events
+              WHERE site_id = ? AND day >= ? AND country IS NOT NULL AND country != ''
+              GROUP BY country ORDER BY n DESC LIMIT 60",
+            [$siteId, self::fromDay($days)]
         );
     }
 
@@ -1196,12 +1239,14 @@ final class Analytics
             'official_crawler' => $crawl !== 'human' && (string) ($bot['platform'] ?? '') !== '' ? 1 : 0,
             'duration_ms' => isset($in['duration_ms']) ? (int) $in['duration_ms'] : null,
             'request_id' => Req::requestId(),
+            // 默认日志标签：机器=bot，付费流量=paid，其余=default
+            'log_tag' => $isBot ? 'bot' : ((($ctx['traffic_type'] ?? '') === 'paid') ? 'paid' : 'default'),
         ];
         try {
             Db::insert('analytics_events', $row);
         } catch (Throwable $e) {
-            // 老库还没跑 021 迁移时降级：宁可丢观测列，也不能把事件本身丢了
-            foreach (['bot_kind', 'bot_platform', 'bot_score', 'crawl_kind', 'official_crawler', 'utm_medium', 'utm_campaign', 'click_id', 'source_platform', 'traffic_type'] as $k) {
+            // 老库还没跑迁移时降级：宁可丢观测列，也不能把事件本身丢了
+            foreach (['bot_kind', 'bot_platform', 'bot_score', 'crawl_kind', 'official_crawler', 'utm_medium', 'utm_campaign', 'click_id', 'source_platform', 'traffic_type', 'log_tag'] as $k) {
                 unset($row[$k]);
             }
             Db::insert('analytics_events', $row);

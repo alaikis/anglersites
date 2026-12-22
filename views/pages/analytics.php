@@ -399,7 +399,42 @@ $pfLabels = Analytics::platformLabelMap();
   <div class="card">
     <div class="card-head">
       <h2>详细访问日志</h2>
-      <span class="muted" style="font-size:12.5px">最近 <?= (int) $limit ?> 条 · 近 <?= (int) $days ?> 天 · 按时间倒序 · 机器访问高亮</span>
+      <span class="muted" style="font-size:12.5px">共 <?= (int) ($logTotal ?? 0) ?> 条 · 近 <?= (int) $days ?> 天 · 按时间倒序 · 机器访问高亮</span>
+    </div>
+    <div class="card-pad" style="border-bottom:1px solid var(--c-border)">
+      <form method="get" action="/admin/s/<?= Str::h($site['slug']) ?>/analytics" class="row" style="gap:var(--s2);flex-wrap:wrap;align-items:center">
+        <input type="hidden" name="days" value="<?= (int) $days ?>">
+        <input type="hidden" name="limit" value="<?= (int) $limit ?>">
+        <input type="hidden" name="tab" value="log">
+        <select name="log_tag" style="width:auto">
+          <option value="">全部标签</option>
+          <?php foreach (['default' => '默认', 'paid' => '付费', 'bot' => '机器'] as $tv => $tl): ?>
+            <option value="<?= $tv ?>" <?= (string) ($filters['log_tag'] ?? '') === $tv ? 'selected' : '' ?>><?= $tl ?></option>
+          <?php endforeach; ?>
+        </select>
+        <select name="country" style="width:auto">
+          <option value="">全部国家</option>
+          <?php foreach (($countries ?? []) as $cc): $k = strtoupper((string) $cc['country']); ?>
+            <option value="<?= Str::h($k) ?>" <?= strtoupper((string) ($filters['country'] ?? '')) === $k ? 'selected' : '' ?>><?= Str::h($countryNames[$k] ?? $k) ?> (<?= (int) $cc['n'] ?>)</option>
+          <?php endforeach; ?>
+        </select>
+        <select name="bot" style="width:auto">
+          <option value="">真人+机器</option>
+          <option value="0" <?= (string) ($filters['bot'] ?? '') === '0' ? 'selected' : '' ?>>仅真人</option>
+          <option value="1" <?= (string) ($filters['bot'] ?? '') === '1' ? 'selected' : '' ?>>仅机器</option>
+        </select>
+        <select name="log_status" style="width:auto">
+          <option value="">全部状态</option>
+          <?php foreach ([200, 301, 302, 404, 403, 500] as $sc): ?>
+            <option value="<?= $sc ?>" <?= (string) ($filters['status'] ?? '') === (string) $sc ? 'selected' : '' ?>><?= $sc ?></option>
+          <?php endforeach; ?>
+        </select>
+        <input class="input" type="search" name="log_path" value="<?= Str::h((string) ($filters['path'] ?? '')) ?>" placeholder="路径包含…" style="min-width:160px">
+        <button class="btn btn-sm btn-primary" type="submit">筛选</button>
+        <?php if (array_filter([$filters['country'] ?? '', $filters['status'] ?? '', $filters['bot'] ?? '', $filters['path'] ?? '', $filters['log_tag'] ?? '']) !== []): ?>
+          <a class="btn btn-sm" href="/admin/s/<?= Str::h($site['slug']) ?>/analytics?days=<?= (int) $days ?>&amp;limit=<?= (int) $limit ?>&amp;tab=log">清除筛选</a>
+        <?php endif; ?>
+      </form>
     </div>
     <div class="card-pad" style="overflow-x:auto">
       <?php if (empty($events)): ?>
@@ -418,6 +453,7 @@ $pfLabels = Analytics::platformLabelMap();
               <th style="min-width:120px">广告归因</th>
               <th style="width:60px">IP摘要</th>
               <th style="min-width:150px">类型 / 平台</th>
+              <th style="width:64px">标签</th>
             </tr>
           </thead>
           <tbody>
@@ -475,12 +511,30 @@ $pfLabels = Analytics::platformLabelMap();
                 <span class="muted">真人</span>
               <?php endif; ?>
             </td>
+            <td><span class="badge badge-muted"><?= Str::h((string) ($ev['log_tag'] ?? 'default')) ?></span></td>
           </tr>
           <?php endforeach; ?>
           </tbody>
         </table>
       <?php endif; ?>
     </div>
+    <?php $pages = max(1, (int) ceil(((int) ($logTotal ?? 0)) / max(1, (int) ($logPer ?? $limit)))); if ($pages > 1): ?>
+    <div class="row" style="gap:var(--s2);padding:10px 16px;align-items:center;border-top:1px solid var(--c-border)">
+      <span class="muted" style="font-size:12.5px">第 <?= (int) ($logPage ?? 1) ?> / <?= (int) $pages ?> 页 · 共 <?= (int) ($logTotal ?? 0) ?> 条</span>
+      <?php
+        $mkBase = $_GET;
+        $mkPage = static function (int $p) use ($mkBase): string {
+            $q = $mkBase;
+            $q['page'] = $p;
+            $q['tab'] = 'log';
+            return '?' . http_build_query($q);
+        };
+        $curP = (int) ($logPage ?? 1);
+      ?>
+      <a class="btn btn-sm" href="<?= Str::h($mkPage(max(1, $curP - 1))) ?>" <?= $curP <= 1 ? 'style="pointer-events:none;opacity:.5"' : '' ?>>上一页</a>
+      <a class="btn btn-sm" href="<?= Str::h($mkPage(min($pages, $curP + 1))) ?>" <?= $curP >= $pages ? 'style="pointer-events:none;opacity:.5"' : '' ?>>下一页</a>
+    </div>
+    <?php endif; ?>
     <div class="muted" style="font-size:11px;padding:8px 16px;border-top:1px solid var(--c-border)">
       IP 不存明文，只显示 SHA256 会话摘要前 8 位。国家来自 Cloudflare <code>cf-ipcountry</code> 头（需 Cloudflare 代理；直连或 <code>cf-ipcountry</code> 缺失时显示 —）。
     </div>
@@ -501,8 +555,9 @@ $pfLabels = Analytics::platformLabelMap();
       if (history.replaceState) { history.replaceState(null, '', '#' + b.getAttribute('data-tab')); }
     });
   });
-  var hash = (location.hash || '').replace('#', '');
-  if (['overview','visitor','ads','heat','log'].indexOf(hash) !== -1) { show(hash); }
+  var m = (location.search || '').match(/[?&]tab=([a-z]+)/);
+  var tab = m ? m[1] : (location.hash || '').replace('#', '');
+  if (['overview','visitor','ads','heat','log'].indexOf(tab) !== -1) { show(tab); }
 })();
 </script>
 

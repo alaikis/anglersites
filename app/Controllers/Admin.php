@@ -1330,6 +1330,16 @@ final class Admin
         $sid = (string) $c['site']['id'];
         $days = max(1, min(400, (int) (Req::query('days') ?? 30)));
         $limit = max(1, min(200, (int) (Req::query('limit') ?? 50)));
+        $logPage = max(1, (int) (Req::query('page') ?? 1));
+        $filters = [
+            'days' => $days,
+            'country' => trim((string) (Req::query('country') ?? '')),
+            'status' => trim((string) (Req::query('log_status') ?? '')),
+            'bot' => (string) (Req::query('bot') ?? ''),
+            'path' => trim((string) (Req::query('log_path') ?? '')),
+            'log_tag' => trim((string) (Req::query('log_tag') ?? '')),
+        ];
+        $log = Analytics::recentEvents($sid, $filters, $logPage, $limit);
         Res::html(Views::admin('analytics', [
             'site' => $c['site'],
             'summary' => Analytics::summary($sid, $days),
@@ -1338,7 +1348,12 @@ final class Admin
             'refs' => Analytics::referrers($sid, $days, 8),
             'devices' => Analytics::devices($sid, $days),
             'crawler' => Analytics::crawlerStats($sid, $days),
-            'events' => Analytics::recentEvents($sid, $limit, $days),
+            'events' => $log['items'],
+            'logTotal' => $log['total'],
+            'logPage' => $log['page'],
+            'logPer' => $log['per'],
+            'filters' => $filters,
+            'countries' => Analytics::countries($sid, $days),
             'breakdown' => Analytics::eventBreakdown($sid, $days),
             'adAttribution' => Analytics::adAttribution($sid, $days, 20),
             'offsite' => Analytics::offsiteClickStats($sid, $days, 20),
