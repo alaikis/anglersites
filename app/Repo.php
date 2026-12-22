@@ -171,6 +171,7 @@ final class Collections
         self::create($siteId, 'pages', '独立页面', 'collection', [
             ['slug' => 'title', 'label' => '标题', 'type' => 'string', 'required' => 1, 'indexed' => 1],
             ['slug' => 'slug', 'label' => '路径', 'type' => 'slug', 'required' => 1, 'indexed' => 1],
+            ['slug' => 'parent', 'label' => '父页面（slug）', 'type' => 'string', 'required' => 0, 'indexed' => 0],
             ['slug' => 'body', 'label' => '正文', 'type' => 'portableText', 'required' => 0, 'indexed' => 0],
         ], '/{slug}');
     }
@@ -592,8 +593,8 @@ final class Entries
         return $e;
     }
 
-    /** 后台列表：支持状态筛选（''/all=全部非回收站、published、draft、trashed）；$q 非空走全文搜索 */
-    public static function adminList(string $siteId, array $collection, int $page = 1, int $per = 20, string $q = '', string $status = ''): array
+    /** 后台列表：状态筛选（''/all、published、draft、trashed）+ 日期范围(更新日) + 分类(term) + 全文搜索 */
+    public static function adminList(string $siteId, array $collection, int $page = 1, int $per = 20, string $q = '', string $status = '', string $from = '', string $to = '', string $term = ''): array
     {
         if (trim($q) !== '') {
             // FTS 全站点搜索，返回匹配条目（不限 collection，因为是跨集合全文检索）
@@ -612,6 +613,22 @@ final class Entries
             $args[] = $status;
         } else {
             $where .= ' AND deleted_at IS NULL';
+        }
+        $from = trim($from);
+        if (preg_match('/^\d{4}-\d{2}-\d{2}$/', $from)) {
+            $where .= ' AND substr(updated_at, 1, 10) >= ?';
+            $args[] = $from;
+        }
+        $to = trim($to);
+        if (preg_match('/^\d{4}-\d{2}-\d{2}$/', $to)) {
+            $where .= ' AND substr(updated_at, 1, 10) <= ?';
+            $args[] = $to;
+        }
+        $term = trim($term);
+        if ($term !== '') {
+            $where .= ' AND id IN (SELECT entry_id FROM entry_terms WHERE site_id = ? AND term_id = ?)';
+            $args[] = $siteId;
+            $args[] = $term;
         }
         $total = (int) Db::val("SELECT COUNT(*) FROM entries WHERE {$where}", $args);
         $rows = Db::all(

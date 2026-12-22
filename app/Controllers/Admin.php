@@ -906,13 +906,23 @@ final class Admin
         if (!in_array($status, ['', 'all', 'published', 'draft', 'trashed'], true)) {
             $status = '';
         }
+        $from = trim((string) (Req::query('from') ?? ''));
+        $to = trim((string) (Req::query('to') ?? ''));
+        $term = trim((string) (Req::query('term') ?? ''));
+        $list = Entries::adminList($sid, $collection, $page, 20, $q, $status, $from, $to, $term);
+        $termsMap = Taxonomy::termsForEntries($sid, array_map(static fn($e) => (string) $e['id'], $list['items']));
         Res::html(Views::admin('entries', [
             'site' => $c['site'],
             'collection' => $collection,
             'collections' => $collections,
-            'list' => Entries::adminList($sid, $collection, $page, 20, $q, $status),
+            'list' => $list,
             'q' => $q,
             'status' => $status,
+            'from' => $from,
+            'to' => $to,
+            'term' => $term,
+            'termsMap' => $termsMap,
+            'termOptions' => Taxonomy::listOf($sid),
             'counts' => Entries::statusCounts($sid, $collection),
             'home_id' => Home::currentEntryId($sid),
             'variants' => Variants::listOf($sid),

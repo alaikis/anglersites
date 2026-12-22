@@ -220,6 +220,32 @@ final class Taxonomy
         );
     }
 
+    /**
+     * 批量取多个条目的分类/标签（列表页一次查询）。
+     * @param array<int,string> $entryIds
+     * @return array<string,array<int,array>> entry_id => [{id,name,taxonomy}, ...]
+     */
+    public static function termsForEntries(string $siteId, array $entryIds): array
+    {
+        $ids = array_values(array_filter(array_map('strval', $entryIds), static fn($v) => $v !== ''));
+        if ($ids === []) {
+            return [];
+        }
+        $ph = implode(',', array_fill(0, count($ids), '?'));
+        $rows = Db::all(
+            "SELECT et.entry_id AS eid, t.id AS tid, t.name AS name, t.taxonomy AS taxonomy
+               FROM entry_terms et JOIN terms t ON t.id = et.term_id
+              WHERE et.site_id = ? AND t.deleted_at IS NULL AND et.entry_id IN ($ph)
+              ORDER BY t.taxonomy ASC, t.sort ASC",
+            array_merge([$siteId], $ids)
+        );
+        $map = [];
+        foreach ($rows as $r) {
+            $map[(string) $r['eid']][] = $r;
+        }
+        return $map;
+    }
+
     /** 条目列表：分类归档页用 */
     public static function entriesOf(string $siteId, string $termId, int $limit = 20, int $offset = 0): array
     {

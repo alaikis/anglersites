@@ -4,6 +4,11 @@ $base = '/admin/s/' . $site['slug'];
 $variants = $variants ?? [];
 $souls = $souls ?? [];
 $home_id = $home_id ?? null;
+$from = (string) ($from ?? '');
+$to = (string) ($to ?? '');
+$term = (string) ($term ?? '');
+$termsMap = $termsMap ?? [];
+$termOptions = $termOptions ?? [];
 
 $colSlug = (string) ($collection['slug'] ?? '');
 $items = (array) ($list['items'] ?? []);
@@ -64,11 +69,22 @@ foreach ($variants as $v) {
         </a>
       <?php endforeach; ?>
     </div>
-    <form method="get" action="<?= Str::h($base) ?>/entries" class="row" style="gap:var(--s2);margin-left:auto">
+    <form method="get" action="<?= Str::h($base) ?>/entries" class="row" style="gap:var(--s2);margin-left:auto;flex-wrap:wrap">
       <input type="hidden" name="collection" value="<?= Str::h($colSlug) ?>">
       <?php if ($status !== ''): ?><input type="hidden" name="status" value="<?= Str::h($status) ?>"><?php endif; ?>
-      <input class="input" type="search" name="q" value="<?= Str::h($q) ?>" placeholder="搜索<?= Str::h($pageLabel) ?>（标题 / 正文 / 路径 / 媒体名）" style="min-width:240px">
-      <button class="btn btn-sm" type="submit">搜索</button>
+      <select name="term" style="width:auto">
+        <option value="">全部分类/标签</option>
+        <?php foreach ($termOptions as $tm): ?>
+          <option value="<?= Str::h((string) $tm['id']) ?>" <?= $term === (string) $tm['id'] ? 'selected' : '' ?>><?= Str::h((string) $tm['name']) ?></option>
+        <?php endforeach; ?>
+      </select>
+      <input type="date" name="from" value="<?= Str::h($from) ?>" style="width:auto" title="更新日 起">
+      <input type="date" name="to" value="<?= Str::h($to) ?>" style="width:auto" title="更新日 止">
+      <input class="input" type="search" name="q" value="<?= Str::h($q) ?>" placeholder="搜索<?= Str::h($pageLabel) ?>（标题 / 正文 / 路径 / 媒体名）" style="min-width:200px">
+      <button class="btn btn-sm btn-primary" type="submit">筛选</button>
+      <?php if ($from !== '' || $to !== '' || $term !== '' || $q !== ''): ?>
+        <a class="btn btn-sm" href="<?= Str::h($base) ?>/entries?collection=<?= Str::h($colSlug) ?><?= $status !== '' ? '&status=' . rawurlencode($status) : '' ?>">清除</a>
+      <?php endif; ?>
     </form>
   </div>
 </div>
@@ -106,6 +122,8 @@ foreach ($variants as $v) {
         <tr>
           <th style="width:32px"><input type="checkbox" form="bulk-form" onclick="toggleAllEntries(this)" title="全选"></th>
           <th style="text-align:left"><?= Str::h($pageLabel) ?></th>
+          <th style="text-align:left">分类/标签</th>
+          <?php if ($colSlug === 'pages'): ?><th style="text-align:left">父页面</th><?php endif; ?>
           <th style="text-align:left">状态</th>
           <th style="text-align:left">更新</th>
           <th style="text-align:right">操作</th>
@@ -129,6 +147,14 @@ foreach ($variants as $v) {
             <div class="mono muted" style="font-size:12px">/<?= Str::h((string) $e['slug']) ?></div>
           </td>
           <td>
+            <?php $ts = $termsMap[$eid] ?? []; ?>
+            <?php if ($ts): foreach ($ts as $tm): ?><span class="badge badge-muted" style="margin:0 4px 4px 0"><?= Str::h((string) $tm['name']) ?></span><?php endforeach; else: ?><span class="muted">—</span><?php endif; ?>
+          </td>
+          <?php if ($colSlug === 'pages'): ?>
+            <?php $parent = trim((string) ($data['parent'] ?? '')); ?>
+            <td class="muted mono" style="font-size:12px"><?= $parent !== '' ? Str::h($parent) : '<span class="muted">—</span>' ?></td>
+          <?php endif; ?>
+          <td>
             <?php if ($published): ?>
               <span class="badge badge-success">已发布</span>
             <?php else: ?>
@@ -151,11 +177,10 @@ foreach ($variants as $v) {
               </div>
             <?php else: ?>
               <div class="row" style="gap:var(--s2);justify-content:flex-end;flex-wrap:wrap">
+                <a class="btn btn-sm btn-primary" href="<?= Str::h($base) ?>/entries/<?= Str::h($eid) ?>" title="Elementor 式块编辑器">编辑</a>
                 <a class="btn btn-sm" href="<?= Str::h($base) ?>/entries/<?= Str::h($eid) ?>?partial=1"
                    data-drawer="<?= Str::h($base) ?>/entries/<?= Str::h($eid) ?>?partial=1"
-                   data-title="预览">查看</a>
-                <a class="btn btn-sm btn-primary" href="<?= Str::h($base) ?>/entries/<?= Str::h($eid) ?>" title="Elementor 式块编辑器">编辑</a>
-                <a class="btn btn-sm" href="<?= Str::h($base) ?>/entries/<?= Str::h($eid) ?>?basic=1" title="标题 / 字段 / SEO">快速编辑</a>
+                   data-title="快速编辑">快速编辑</a>
                 <?php if ($published): ?>
                   <form method="post" action="<?= Str::h($base) ?>/entries/<?= Str::h($eid) ?>/unpublish">
                     <input type="hidden" name="_csrf" value="<?= Str::h(Auth::csrf()) ?>">
