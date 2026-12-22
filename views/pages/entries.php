@@ -9,6 +9,7 @@ $to = (string) ($to ?? '');
 $term = (string) ($term ?? '');
 $termsMap = $termsMap ?? [];
 $termOptions = $termOptions ?? [];
+$parentMap = $parentMap ?? [];
 
 $colSlug = (string) ($collection['slug'] ?? '');
 $items = (array) ($list['items'] ?? []);
@@ -142,7 +143,22 @@ foreach ($variants as $v) {
         <tr>
           <td><input type="checkbox" name="ids[]" value="<?= Str::h($eid) ?>" form="bulk-form"></td>
           <td>
-            <strong><?= Str::h($title) ?></strong>
+            <?php
+              $indent = '';
+              if ($colSlug === 'pages') {
+                  $depth = 0;
+                  $pp = trim((string) ($data['parent'] ?? ''));
+                  $guard = 0;
+                  while ($pp !== '' && isset($parentMap[$pp]) && $guard < 20) {
+                      $depth++;
+                      $pp = trim((string) ($parentMap[$pp] ?? ''));
+                      $guard++;
+                      if ($pp === (string) $e['slug']) { break; }
+                  }
+                  if ($depth > 0) { $indent = str_repeat('— ', min($depth, 8)); }
+              }
+            ?>
+            <strong><?= $indent !== '' ? '<span class="muted">' . $indent . '</span>' : '' ?><?= Str::h($title) ?></strong>
             <?php if ($isHome): ?><span class="badge badge-success">首页</span><?php endif; ?>
             <div class="mono muted" style="font-size:12px">/<?= Str::h((string) $e['slug']) ?></div>
           </td>

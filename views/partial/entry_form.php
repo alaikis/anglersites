@@ -33,7 +33,24 @@ $inlineMeta = $inline_meta ?? $partial;
   </div>
 
   <div class="hint" style="margin-bottom:var(--s2)">带 <span style="color:var(--c-danger)">*</span> 的为必填；其余可按需补充。</div>
-  <?php $__optOpen = false; ?>
+  <?php
+  // 页面层级：列出本站所有页面（排除自身），供 parent 字段下拉选择
+  $parentPages = [];
+  if (($collection['slug'] ?? '') === 'pages') {
+      $pcId = null;
+      foreach (Collections::listOf((string) $site['id']) as $cc) {
+          if ((string) $cc['slug'] === 'pages') { $pcId = (string) $cc['id']; break; }
+      }
+      if ($pcId !== null) {
+          $curId = (string) ($entry['id'] ?? '');
+          foreach (Db::all("SELECT id, slug, data_json FROM entries WHERE site_id = ? AND collection_id = ? AND deleted_at IS NULL ORDER BY slug ASC", [(string) $site['id'], $pcId]) as $r) {
+              if ((string) $r['id'] === $curId) { continue; }
+              $rd = json_decode((string) $r['data_json'], true) ?: [];
+              $parentPages[] = ['slug' => (string) $r['slug'], 'title' => (string) ($rd['title'] ?? $r['slug'])];
+          }
+      }
+  }
+  $__optOpen = false; ?>
   <?php foreach ($collection['fields'] as $f): ?>
     <?php
       $name = 'f_' . $f['slug'];
@@ -113,6 +130,14 @@ $inlineMeta = $inline_meta ?? $partial;
             <?php if ($choices === []): ?><span class="muted" style="font-size:12px">该字段尚未配置选项</span><?php endif; ?>
           </div>
         <?php endif; ?>
+      <?php elseif ($f['slug'] === 'parent' && ($collection['slug'] ?? '') === 'pages'): ?>
+        <select id="<?= Str::h($name) ?>" name="<?= Str::h($name) ?>">
+          <option value="">无（顶级页面）</option>
+          <?php foreach ($parentPages as $pp): ?>
+            <option value="<?= Str::h($pp['slug']) ?>" <?= (string) $val === $pp['slug'] ? 'selected' : '' ?>><?= Str::h($pp['title']) ?> (<?= Str::h($pp['slug']) ?>)</option>
+          <?php endforeach; ?>
+        </select>
+        <div class="hint">选择父页面形成层级；不能选自己。</div>
       <?php elseif ($f['type'] === 'json'): ?>
         <textarea id="<?= Str::h($name) ?>" name="<?= Str::h($name) ?>" rows="6" spellcheck="false"><?= Str::h(is_string($val) ? $val : json_encode($val, JSON_UNESCAPED_UNICODE | JSON_PRETTY_PRINT)) ?></textarea>
       <?php else: ?>

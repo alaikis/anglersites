@@ -911,6 +911,13 @@ final class Admin
         $term = trim((string) (Req::query('term') ?? ''));
         $list = Entries::adminList($sid, $collection, $page, 20, $q, $status, $from, $to, $term);
         $termsMap = Taxonomy::termsForEntries($sid, array_map(static fn($e) => (string) $e['id'], $list['items']));
+        $parentMap = [];
+        if (($collection['slug'] ?? '') === 'pages') {
+            foreach (Db::all('SELECT slug, data_json FROM entries WHERE site_id = ? AND collection_id = ? AND deleted_at IS NULL', [$sid, (string) $collection['id']]) as $pr) {
+                $pd = json_decode((string) $pr['data_json'], true) ?: [];
+                $parentMap[(string) $pr['slug']] = trim((string) ($pd['parent'] ?? ''));
+            }
+        }
         Res::html(Views::admin('entries', [
             'site' => $c['site'],
             'collection' => $collection,
@@ -923,6 +930,7 @@ final class Admin
             'term' => $term,
             'termsMap' => $termsMap,
             'termOptions' => Taxonomy::listOf($sid),
+            'parentMap' => $parentMap,
             'counts' => Entries::statusCounts($sid, $collection),
             'home_id' => Home::currentEntryId($sid),
             'variants' => Variants::listOf($sid),
