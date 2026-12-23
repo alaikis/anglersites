@@ -67,17 +67,32 @@ foreach ($variants as $v) {
 </div>
 
 <div class="card" style="margin-top:var(--s4)">
-  <div class="row" style="gap:var(--s2);flex-wrap:wrap;align-items:center">
-    <div class="row" style="gap:6px;flex-wrap:wrap">
-      <?php foreach ($tabs as $s => $t): ?>
-        <a class="btn btn-sm <?= $curStatus === $s ? 'btn-primary' : '' ?>" href="<?= Str::h($tabHref($s)) ?>">
-          <?= Str::h($t['label']) ?><span class="muted" style="margin-left:4px">(<?= (int) $t['n'] ?>)</span>
+  <div class="row" style="gap:var(--s2);flex-wrap:wrap;align-items:center;padding:10px 14px">
+    <div class="row" style="gap:2px;flex-wrap:wrap;align-items:center;font-size:13px">
+      <?php $__first = true; foreach ($tabs as $s => $t): ?>
+        <?php if (!$__first): ?><span class="muted" style="opacity:.4;margin:0 2px">|</span><?php endif; $__first = false; ?>
+        <a href="<?= Str::h($tabHref($s)) ?>" style="padding:4px 8px;text-decoration:none;<?= $curStatus === $s ? 'color:var(--c-primary);font-weight:700' : 'color:var(--c-muted)' ?>">
+          <?= Str::h($t['label']) ?> <span class="muted">(<?= (int) $t['n'] ?>)</span>
         </a>
       <?php endforeach; ?>
     </div>
-    <form method="get" action="<?= Str::h($base) ?>/entries" class="row" style="gap:var(--s2);margin-left:auto;flex-wrap:wrap">
+    <form method="get" action="<?= Str::h($base) ?>/entries" class="row" style="gap:6px;margin-left:auto;align-items:center;flex-wrap:wrap">
       <input type="hidden" name="collection" value="<?= Str::h($colSlug) ?>">
       <?php if ($status !== ''): ?><input type="hidden" name="status" value="<?= Str::h($status) ?>"><?php endif; ?>
+      <?php if ($term !== ''): ?><input type="hidden" name="term" value="<?= Str::h($term) ?>"><?php endif; ?>
+      <?php if ($from !== ''): ?><input type="hidden" name="from" value="<?= Str::h($from) ?>"><?php endif; ?>
+      <?php if ($to !== ''): ?><input type="hidden" name="to" value="<?= Str::h($to) ?>"><?php endif; ?>
+      <input class="input" type="search" name="q" value="<?= Str::h($q) ?>" placeholder="搜索<?= Str::h($pageLabel) ?>…" style="min-width:170px">
+      <button class="btn btn-sm" type="submit">搜索</button>
+      <button type="button" class="btn btn-sm" onclick="(function(d){d.open=!d.open;})(document.getElementById('adv-filter'))">筛选 ▾</button>
+    </form>
+  </div>
+  <details id="adv-filter" style="border-top:1px solid var(--c-border)" <?= ($from !== '' || $to !== '' || $term !== '') ? 'open' : '' ?>>
+    <summary style="cursor:pointer;font-weight:600;font-size:13px;padding:8px 14px;list-style:none">高级筛选（分类 / 更新日期）</summary>
+    <form method="get" action="<?= Str::h($base) ?>/entries" class="row" style="gap:var(--s2);flex-wrap:wrap;align-items:center;padding:0 14px 12px">
+      <input type="hidden" name="collection" value="<?= Str::h($colSlug) ?>">
+      <?php if ($status !== ''): ?><input type="hidden" name="status" value="<?= Str::h($status) ?>"><?php endif; ?>
+      <input type="hidden" name="q" value="<?= Str::h($q) ?>">
       <select name="term" style="width:auto">
         <option value="">全部分类/标签</option>
         <?php foreach ($termOptions as $tm): ?>
@@ -86,13 +101,12 @@ foreach ($variants as $v) {
       </select>
       <input type="date" name="from" value="<?= Str::h($from) ?>" style="width:auto" title="更新日 起">
       <input type="date" name="to" value="<?= Str::h($to) ?>" style="width:auto" title="更新日 止">
-      <input class="input" type="search" name="q" value="<?= Str::h($q) ?>" placeholder="搜索<?= Str::h($pageLabel) ?>（标题 / 正文 / 路径 / 媒体名）" style="min-width:200px">
-      <button class="btn btn-sm btn-primary" type="submit">筛选</button>
+      <button class="btn btn-sm btn-primary" type="submit">应用</button>
       <?php if ($from !== '' || $to !== '' || $term !== '' || $q !== ''): ?>
         <a class="btn btn-sm" href="<?= Str::h($base) ?>/entries?collection=<?= Str::h($colSlug) ?><?= $status !== '' ? '&status=' . rawurlencode($status) : '' ?>">清除</a>
       <?php endif; ?>
     </form>
-  </div>
+  </details>
 </div>
 
 <?php if ($treeMode): ?>
