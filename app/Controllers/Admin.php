@@ -1315,6 +1315,77 @@ final class Admin
         Res::json(['ok' => true, 'parent' => $parent]);
     }
 
+    /** 同级排序：把某页面在同级里上移/下移（renumber sort，仅 pages）。POST /entries/{id}/move（CSRF，JSON） */
+    public static function entryMove(array $args): void
+    {
+        Auth::assertCsrf();
+        $c = self::ctx((string) $args['site'], 'entries');
+        $sid = (string) $c['site']['id'];
+        $entry = Db::one('SELECT * FROM entries WHERE id = ? AND site_id = ? AND deleted_at IS NULL', [(string) $args['id'], $sid]);
+        if ($entry === null) {
+            Res::json(['ok' => false, 'error' => '条目不存在'], 404);
+        }
+        $collection = Collections::get($sid, (string) $entry['collection_id']);
+        if (($collection['slug'] ?? '') !== 'pages') {
+            Res::json(['ok' => false, 'error' => '仅页面支持排序'], 422);
+        }
+        $dir = (string) (Req::body()['dir'] ?? '');
+        if (!in_array($dir, ['up', 'down'], true)) {
+            Res::json(['ok' => false, 'error' => '方向无效'], 422);
+        }
+        $rows = Db::all('SELECT * FROM entries WHERE site_id = ? AND collection_id = ? AND deleted_at IS NULL', [$sid, (string) $collection['id']]);
+        $parentOf = [];
+        $sortOf = [];
+        $idOf = [];
+        $revOf = [];
+        $dataOf = [];
+        foreach ($rows as $r) {
+            $slug = (string) $r['slug'];
+            $d = json_decode((string) ($r['draft_json'] ?? 'null'), true);
+            if (!is_array($d)) {
+                $d = json_decode((string) ($r['data_json'] ?? '{}'), true) ?: [];
+            }
+            $parentOf[$slug] = trim((string) ($d['parent'] ?? ''));
+            $sortOf[$slug] = (int) ($d['sort'] ?? 0);
+            $idOf[$slug] = (string) $r['id'];
+            $revOf[$slug] = (int) ($r['rev'] ?? 0);
+            $dataOf[$slug] = $d;
+        }
+        $self = (string) $entry['slug'];
+        $parent = $parentOf[$self] ?? '';
+        $sibs = [];
+        foreach ($rows as $r) {
+            $s = (string) $r['slug'];
+            if (($parentOf[$s] ?? '') === $parent) {
+                $sibs[] = $s;
+            }
+        }
+        usort($sibs, static fn($a, $b) => (($sortOf[$a] ?? 0) <=> ($sortOf[$b] ?? 0)) ?: strcmp($a, $b));
+        $idx = array_search($self, $sibs, true);
+        if ($idx === false) {
+            Res::json(['ok' => false, 'error' => '未找到同级'], 422);
+        }
+        $target = $dir === 'up' ? $idx - 1 : $idx + 1;
+        if ($target < 0 || $target >= count($sibs)) {
+            Res::json(['ok' => true, 'moved' => false]);
+        }
+        $tmp = $sibs[$idx];
+        $sibs[$idx] = $sibs[$target];
+        $sibs[$target] = $tmp;
+        foreach ($sibs as $i => $s) {
+            if (($sortOf[$s] ?? 0) !== $i) {
+                $d = $dataOf[$s];
+                $d['sort'] = $i;
+                try {
+                    Entries::update($sid, $collection, $idOf[$s], $d, $revOf[$s], true);
+                } catch (\Throwable $e) {
+                    // 单条失败不阻塞其余
+                }
+            }
+        }
+        Res::json(['ok' => true, 'moved' => true]);
+    }
+
     /* ---------------- 媒体 ---------------- */
 
     public static function media(array $args): void

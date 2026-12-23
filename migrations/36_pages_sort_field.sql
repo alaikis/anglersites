@@ -1,0 +1,7 @@
+-- 36_pages_sort_field.sql：给已有「页面」集合补一个 sort 字段（同级排序）
+INSERT INTO fields (id, collection_id, slug, label, type, required, indexed, options_json, sort)
+SELECT lower(hex(randomblob(16))), c.id, 'sort', '排序（同级）', 'number', 0, 0, '{}',
+       COALESCE((SELECT MAX(f2.sort) + 1 FROM fields f2 WHERE f2.collection_id = c.id), 0)
+  FROM collections c
+ WHERE c.slug = 'pages' AND c.kind = 'collection'
+   AND NOT EXISTS (SELECT 1 FROM fields f WHERE f.collection_id = c.id AND f.slug = 'sort');

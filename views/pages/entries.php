@@ -120,8 +120,9 @@ foreach ($variants as $v) {
             $hasKids = isset($childMap[$slug]);
             $pub = (string) ($row['status'] ?? '') === 'published';
       ?>
-        <tr class="ptree-row" draggable="true" data-id="<?= Str::h($rid) ?>" data-slug="<?= Str::h($slug) ?>" data-parent="<?= Str::h($parent) ?>">
+        <tr class="ptree-row" data-id="<?= Str::h($rid) ?>" data-slug="<?= Str::h($slug) ?>" data-parent="<?= Str::h($parent) ?>">
           <td style="text-align:left;padding:6px 8px">
+            <span class="ptree-grip" data-slug="<?= Str::h($slug) ?>" title="按住拖动改父级" style="cursor:grab;touch-action:none;user-select:none;margin-right:4px;color:var(--c-muted)">⠿</span>
             <span style="display:inline-block;width:<?= $depth * 22 ?>px"></span>
             <?php if ($hasKids): ?>
               <button type="button" class="btn btn-sm ptree-toggle" data-slug="<?= Str::h($slug) ?>" data-open="1">▾</button>
@@ -133,6 +134,8 @@ foreach ($variants as $v) {
             <?php if ($pub): ?><span class="badge badge-success">已发布</span><?php else: ?><span class="badge badge-warn">草稿</span><?php endif; ?>
           </td>
           <td style="text-align:right;white-space:nowrap">
+            <button type="button" class="btn btn-sm ptree-move" data-id="<?= Str::h($rid) ?>" data-dir="up" title="上移">↑</button>
+            <button type="button" class="btn btn-sm ptree-move" data-id="<?= Str::h($rid) ?>" data-dir="down" title="下移">↓</button>
             <a class="btn btn-sm" href="<?= Str::h($base) ?>/entries/<?= Str::h($rid) ?>" title="块编辑器">编辑</a>
             <a class="btn btn-sm" href="<?= Str::h($base) ?>/entries/<?= Str::h($rid) ?>?partial=1" data-drawer="<?= Str::h($base) ?>/entries/<?= Str::h($rid) ?>?partial=1" data-title="快速编辑">快速编辑</a>
           </td>
@@ -152,20 +155,43 @@ foreach ($variants as $v) {
   document.querySelectorAll('.ptree-toggle').forEach(function(b){
     b.addEventListener('click', function(e){ e.stopPropagation(); var slug=b.getAttribute('data-slug'); var open=b.getAttribute('data-open')!=='0'; var kids=descendants(slug); kids.forEach(function(r){ r.style.display = open?'none':'table-row'; }); b.setAttribute('data-open', open?'0':'1'); b.textContent = open?'▸':'▾'; });
   });
-  rows.forEach(function(r){
-    r.addEventListener('dragstart', function(e){ e.dataTransfer.setData('text/plain', r.getAttribute('data-slug')); e.dataTransfer.effectAllowed='move'; });
-    r.addEventListener('dragover', function(e){ e.preventDefault(); r.style.outline='2px dashed var(--c-primary)'; });
-    r.addEventListener('dragleave', function(){ r.style.outline=''; });
-    r.addEventListener('drop', function(e){ e.preventDefault(); r.style.outline=''; var child=e.dataTransfer.getData('text/plain'); var parent=r.getAttribute('data-slug'); if (child && child!==parent) setParent(child, parent); });
-  });
-  var top=document.getElementById('ptree-top');
-  if (top){ top.addEventListener('dragover', function(e){ e.preventDefault(); top.style.outline='2px dashed var(--c-primary)'; }); top.addEventListener('dragleave', function(){ top.style.outline=''; }); top.addEventListener('drop', function(e){ e.preventDefault(); top.style.outline=''; var child=e.dataTransfer.getData('text/plain'); if (child) setParent(child,''); }); }
+  function post(url, data){
+    var fd = new URLSearchParams(); fd.set('_csrf', csrf); for (var k in data) { fd.set(k, data[k]); }
+    return fetch(base + url, {method:'POST', headers:{'Content-Type':'application/x-www-form-urlencoded'}, body: fd.toString(), credentials:'same-origin'}).then(function(r){ return r.json(); });
+  }
   function setParent(slug, parent){
     var r = bySlug(slug); if (!r) return; var id = r.getAttribute('data-id');
-    var fd = new URLSearchParams(); fd.set('_csrf', csrf); fd.set('parent', parent);
-    fetch(base + '/entries/' + encodeURIComponent(id) + '/parent', {method:'POST', headers:{'Content-Type':'application/x-www-form-urlencoded'}, body: fd.toString(), credentials:'same-origin'})
-      .then(function(res){ return res.json(); }).then(function(d){ if (d && d.ok) { location.reload(); } else { alert((d && d.error) || '保存失败'); } }).catch(function(){ alert('网络错误'); });
+    post('/entries/' + encodeURIComponent(id) + '/parent', {parent: parent}).then(function(d){ if (d && d.ok) { location.reload(); } else { alert((d && d.error) || '保存失败'); } }).catch(function(){ alert('网络错误'); });
   }
+  // 上移/下移（同级 sort）
+  document.querySelectorAll('.ptree-move').forEach(function(b){
+    b.addEventListener('click', function(e){ e.stopPropagation(); var id=b.getAttribute('data-id'); var dir=b.getAttribute('data-dir');
+      post('/entries/' + encodeURIComponent(id) + '/move', {dir: dir}).then(function(d){ if (d && d.ok) { location.reload(); } else { alert((d && d.error) || '移动失败'); } }).catch(function(){ alert('网络错误'); }); });
+  });
+  // 抓握柄指针拖动改父级（鼠标 + 触屏，不劫持页面滚动）
+  var dragSlug=null, dragging=false, startY=0, hoverEl=null;
+  function clearHover(){ if (hoverEl) { hoverEl.style.outline=''; hoverEl=null; } }
+  function targetAt(x,y){ var el=document.elementFromPoint(x,y); return el ? el.closest('.ptree-row, #ptree-top') : null; }
+  document.querySelectorAll('.ptree-grip').forEach(function(g){
+    g.addEventListener('pointerdown', function(e){ e.preventDefault(); dragSlug=g.getAttribute('data-slug'); dragging=false; startY=e.clientY; try { g.setPointerCapture(e.pointerId); } catch(_){} });
+  });
+  document.addEventListener('pointermove', function(e){
+    if (dragSlug===null) return;
+    if (!dragging && Math.abs(e.clientY-startY) > 6) { dragging=true; }
+    if (!dragging) return;
+    var t=targetAt(e.clientX,e.clientY);
+    if (t!==hoverEl) { clearHover(); hoverEl=t; if (hoverEl) { hoverEl.style.outline='2px dashed var(--c-primary)'; } }
+  });
+  document.addEventListener('pointerup', function(e){
+    if (dragSlug===null) return;
+    var slug=dragSlug; dragSlug=null; var was=dragging; dragging=false; clearHover();
+    if (!was) return;
+    var t=targetAt(e.clientX,e.clientY);
+    if (!t) return;
+    if (t.id==='ptree-top') { setParent(slug,''); return; }
+    var parent=t.getAttribute('data-slug');
+    if (parent && parent!==slug) setParent(slug,parent);
+  });
 })();
 </script>
 <?php else: ?>

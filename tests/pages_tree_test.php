@@ -49,6 +49,14 @@ $depth = array_map(static fn($r) => (int) $r['_depth'], $tree);
 ok('树顺序 a,b,c,d（父先子后）', $order === ['a', 'b', 'c', 'd'], implode(',', $order));
 ok('深度 0,1,2,0', $depth === [0, 1, 2, 0], implode(',', $depth));
 
+// 同级 sort 排序：把 d 的 sort 设为 -1 → 根级里 d 排到 a 前
+$eD = Entries::get($site, 'pd');
+$dd = $eD['data'];
+$dd['sort'] = -1;
+Entries::update($site, $pages, 'pd', $dd, (int) $eD['rev'], true);
+$tS = Entries::pageTree($site, $pages);
+ok('sort=-1 让 d 排到同级最前', (string) ($tS[0]['slug'] ?? '') === 'd');
+
 // 设父级持久化（模拟拖动改父级走 Entries::update）
 $entry = Entries::get($site, 'pc');
 $data = $entry['data'];

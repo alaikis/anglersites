@@ -172,6 +172,7 @@ final class Collections
             ['slug' => 'title', 'label' => '标题', 'type' => 'string', 'required' => 1, 'indexed' => 1],
             ['slug' => 'slug', 'label' => '路径', 'type' => 'slug', 'required' => 1, 'indexed' => 1],
             ['slug' => 'parent', 'label' => '父页面（slug）', 'type' => 'string', 'required' => 0, 'indexed' => 0],
+            ['slug' => 'sort', 'label' => '排序（同级）', 'type' => 'number', 'required' => 0, 'indexed' => 0],
             ['slug' => 'body', 'label' => '正文', 'type' => 'portableText', 'required' => 0, 'indexed' => 0],
         ], '/{slug}');
     }
@@ -688,6 +689,7 @@ final class Entries
         );
         $bySlug = [];
         $children = [];
+        $sortOf = [];
         foreach ($rows as $r) {
             $d = json_decode((string) ($r['draft_json'] ?? 'null'), true);
             if (!is_array($d)) {
@@ -696,9 +698,19 @@ final class Entries
             $p = trim((string) ($d['parent'] ?? ''));
             $r['_parent'] = $p;
             $r['_title'] = (string) ($d['title'] ?? $r['slug']);
+            $r['_sort'] = (int) ($d['sort'] ?? 0);
+            $sortOf[(string) $r['slug']] = $r['_sort'];
             $bySlug[(string) $r['slug']] = $r;
             $children[$p][] = (string) $r['slug'];
         }
+        // 同级按 sort（草稿优先），相同再按 slug
+        foreach ($children as $p => &$list) {
+            usort($list, static function (string $a, string $b) use ($sortOf): int {
+                $c = ($sortOf[$a] ?? 0) <=> ($sortOf[$b] ?? 0);
+                return $c !== 0 ? $c : strcmp($a, $b);
+            });
+        }
+        unset($list);
         $out = [];
         $seen = [];
         $walk = static function (string $parent, int $depth) use (&$walk, &$out, &$seen, $children, $bySlug): void {
