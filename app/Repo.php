@@ -635,49 +635,84 @@ final class Entries
         return $e;
     }
 
-    /** 后台列表：状态筛选（''/all、published、draft、trashed）+ 日期范围(更新日) + 分类(term) + 全文搜索 */
+    /** 后台列表：状态筛选（''/all、published、draft、trashed）+ 日期范围(更新日) + 分类(term) + 当前集合内全文搜索 */
     public static function adminList(string $siteId, array $collection, int $page = 1, int $per = 20, string $q = '', string $status = '', string $from = '', string $to = '', string $term = ''): array
     {
-        if (trim($q) !== '') {
-            // FTS 全站点搜索，返回匹配条目（不限 collection，因为是跨集合全文检索）
-            $fts = Search::entries($siteId, $q, $per * max(1, $page));
-            $total = count($fts);
-            $items = array_map([self::class, 'decorate'], array_slice($fts, 0, $per));
-            return ['total' => $total, 'page' => $page, 'per' => $per, 'items' => $items, 'search' => true];
-        }
-        $where = 'site_id = ? AND collection_id = ?';
-        $args = [$siteId, $collection['id']];
+        $page = max(1, $page);
+        $per = max(1, $per);
+        $q = trim($q);
         $status = trim($status);
+        $from = trim($from);
+        $to = trim($to);
+        $term = trim($term);
+        $where = self::entryFilterWhere($siteId, $collection, $status, $from, $to, $term, $args);
+        if ($q !== '') {
+            // 全文搜索限定在当前集合内，并与状态/日期/分类筛选叠加
+            if (Search::ftsAvailable() && !Search::hasCjk($q)) {
+                $match = Search::fts5Query($q);
+                if ($match !== '') {
+                    try {
+                        $sqlFrom = 'FROM entries_fts JOIN entries e ON e.id = entries_fts.id WHERE entries_fts MATCH ? AND ' . $where;
+                        $fargs = array_merge([$match], $args);
+                        $total = (int) Db::val("SELECT COUNT(*) {$sqlFrom}", $fargs);
+                        if ($total > 0) {
+                            $rows = Db::all(
+                                "SELECT e.* {$sqlFrom} ORDER BY bm25(entries_fts) LIMIT ? OFFSET ?",
+                                array_merge($fargs, [$per, ($page - 1) * $per])
+                            );
+                            return ['total' => $total, 'page' => $page, 'per' => $per, 'items' => array_map([self::class, 'decorate'], $rows), 'search' => true];
+                        }
+                        // FTS 0 命中仍走 LIKE 兜底（索引漏项/子串场景）
+                    } catch (Throwable) {
+                        // FTS 异常降级 LIKE
+                    }
+                }
+            }
+            $like = '%' . $q . '%';
+            $whereLike = $where . ' AND (e.slug LIKE ? OR e.data_json LIKE ? OR e.draft_json LIKE ?)';
+            $largs = array_merge($args, [$like, $like, $like]);
+            $total = (int) Db::val("SELECT COUNT(*) FROM entries e WHERE {$whereLike}", $largs);
+            $rows = Db::all(
+                "SELECT e.* FROM entries e WHERE {$whereLike} ORDER BY e.updated_at DESC LIMIT ? OFFSET ?",
+                array_merge($largs, [$per, ($page - 1) * $per])
+            );
+            return ['total' => $total, 'page' => $page, 'per' => $per, 'items' => array_map([self::class, 'decorate'], $rows), 'search' => true];
+        }
+        $total = (int) Db::val("SELECT COUNT(*) FROM entries e WHERE {$where}", $args);
+        $rows = Db::all(
+            "SELECT e.* FROM entries e WHERE {$where} ORDER BY e.updated_at DESC LIMIT ? OFFSET ?",
+            array_merge($args, [$per, ($page - 1) * $per])
+        );
+        return ['total' => $total, 'page' => $page, 'per' => $per, 'items' => array_map([self::class, 'decorate'], $rows), 'search' => false];
+    }
+
+    /** 后台列表公共筛选 SQL（条目别名 e）：状态/日期/分类，返回 where 片段并填充参数 */
+    private static function entryFilterWhere(string $siteId, array $collection, string $status, string $from, string $to, string $term, ?array &$args): string
+    {
+        $args = [$siteId, (string) $collection['id']];
+        $where = 'e.site_id = ? AND e.collection_id = ?';
         if ($status === 'trashed') {
-            $where .= " AND status = 'trashed'";
+            $where .= " AND e.status = 'trashed'";
         } elseif ($status === 'published' || $status === 'draft') {
-            $where .= ' AND status = ? AND deleted_at IS NULL';
+            $where .= ' AND e.status = ? AND e.deleted_at IS NULL';
             $args[] = $status;
         } else {
-            $where .= ' AND deleted_at IS NULL';
+            $where .= ' AND e.deleted_at IS NULL';
         }
-        $from = trim($from);
         if (preg_match('/^\d{4}-\d{2}-\d{2}$/', $from)) {
-            $where .= ' AND substr(updated_at, 1, 10) >= ?';
+            $where .= ' AND substr(e.updated_at, 1, 10) >= ?';
             $args[] = $from;
         }
-        $to = trim($to);
         if (preg_match('/^\d{4}-\d{2}-\d{2}$/', $to)) {
-            $where .= ' AND substr(updated_at, 1, 10) <= ?';
+            $where .= ' AND substr(e.updated_at, 1, 10) <= ?';
             $args[] = $to;
         }
-        $term = trim($term);
         if ($term !== '') {
-            $where .= ' AND id IN (SELECT entry_id FROM entry_terms WHERE site_id = ? AND term_id = ?)';
+            $where .= ' AND e.id IN (SELECT entry_id FROM entry_terms WHERE site_id = ? AND term_id = ?)';
             $args[] = $siteId;
             $args[] = $term;
         }
-        $total = (int) Db::val("SELECT COUNT(*) FROM entries WHERE {$where}", $args);
-        $rows = Db::all(
-            "SELECT * FROM entries WHERE {$where} ORDER BY updated_at DESC LIMIT ? OFFSET ?",
-            array_merge($args, [$per, max(0, ($page - 1) * $per)])
-        );
-        return ['total' => $total, 'page' => $page, 'per' => $per, 'items' => array_map([self::class, 'decorate'], $rows), 'search' => false];
+        return $where;
     }
 
     /** 各状态计数（列表顶部标签用）：all=已发布+草稿，另含回收站 */
@@ -727,13 +762,25 @@ final class Entries
     /**
      * 页面层级树：按 parent 关系 DFS 排序，返回带 _depth 的条目列表（父子相邻、子缩进）。
      * 只含未删除条目；孤立/成环节点归为根并追加到末尾。
+     * 支持与列表一致的筛选（q/status/from/to/term）：筛选后父级不在结果集的节点按根展示。
      * @return array<int,array<string,mixed>>
      */
-    public static function pageTree(string $siteId, array $collection): array
+    public static function pageTree(string $siteId, array $collection, string $q = '', string $status = '', string $from = '', string $to = '', string $term = ''): array
     {
+        $q = trim($q);
+        $where = self::entryFilterWhere($siteId, $collection, trim($status), trim($from), trim($to), trim($term), $args);
+        if ($q !== '') {
+            $hits = Search::entries($siteId, $q, 100000);
+            $ids = array_map(static fn(array $h): string => (string) $h['id'], $hits);
+            if ($ids === []) {
+                return [];
+            }
+            $where .= ' AND e.id IN (' . implode(',', array_fill(0, count($ids), '?')) . ')';
+            $args = array_merge($args, $ids);
+        }
         $rows = Db::all(
-            'SELECT * FROM entries WHERE site_id = ? AND collection_id = ? AND deleted_at IS NULL ORDER BY slug ASC',
-            [$siteId, $collection['id']]
+            "SELECT e.* FROM entries e WHERE {$where} ORDER BY e.slug ASC",
+            $args
         );
         $bySlug = [];
         $children = [];
@@ -1461,7 +1508,7 @@ final class Search
     }
 
     /** 是否含 CJK 字符（中日韩） */
-    private static function hasCjk(string $s): bool
+    public static function hasCjk(string $s): bool
     {
         return preg_match('/[\x{4e00}-\x{9fff}\x{3040}-\x{30ff}\x{ac00}-\x{d7af}]/u', $s) === 1;
     }

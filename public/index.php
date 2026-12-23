@@ -211,6 +211,8 @@ $r->post('/admin/s/{site}/collections/{id}', [Admin::class, 'collectionUpdate'])
 $r->post('/admin/s/{site}/home', [Admin::class, 'homeSet']);
 $r->post('/admin/s/{site}/home/clear', [Admin::class, 'homeClear']);
 $r->get('/admin/s/{site}/entries', [Admin::class, 'entries']);
+$r->get('/admin/s/{site}/posts', static fn(array $a) => Admin::entries($a + ['collection' => 'posts']));
+$r->get('/admin/s/{site}/pages', static fn(array $a) => Admin::entries($a + ['collection' => 'pages']));
 $r->get('/admin/s/{site}/entries/new', [Admin::class, 'entryNew']);
 $r->post('/admin/s/{site}/entries/new', [Admin::class, 'entryStore']);
 // 元素化编辑（命名槽位）：须先于 /entries/{id} 动态段注册，否则被其遮蔽

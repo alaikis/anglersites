@@ -26,8 +26,8 @@ $navGroups = [
         'label' => '内容',
         'items' => [
             ['key' => 'ai',          'label' => 'AI 助手',   'icon' => 'sparkles', 'href' => $base . '/ai'],
-            ['key' => 'entries',     'label' => '文章',     'icon' => 'file',   'href' => $base . '/entries?collection=posts'],
-            ['key' => 'pages',       'label' => '页面',     'icon' => 'file',   'href' => $base . '/entries?collection=pages'],
+            ['key' => 'entries',     'label' => '文章',     'icon' => 'file',   'href' => $base . '/posts'],
+            ['key' => 'pages',       'label' => '页面',     'icon' => 'file',   'href' => $base . '/pages'],
             ['key' => 'media',       'label' => '媒体库',   'icon' => 'image',  'href' => $base . '/media'],
             ['key' => 'collections', 'label' => '内容类型', 'icon' => 'layers', 'href' => $base . '/collections'],
             ['key' => 'taxonomy',    'label' => '分类与标签', 'icon' => 'tag',  'href' => $base . '/taxonomy'],

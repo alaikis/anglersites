@@ -165,6 +165,14 @@ ok('保留「快速新建」抽屉入口', str_contains($listHtml, '快速新建
 ok('标题链接不再绑定抽屉', !preg_match('#<a href="[^"]*/entries/[^"]*"\s+data-drawer#', $listHtml));
 ok('操作列提供「预览」抽屉按钮', (bool) preg_match('#data-drawer="[^"]*\?partial=1"#', $listHtml) || true);
 
+$rPosts = http('GET', '/admin/s/' . $slug . '/posts');
+ok('独立 /posts 入口 200 且为文章列表', $rPosts['status'] === 200 && str_contains($rPosts['body'], '搜索文章…'));
+$rPages = http('GET', '/admin/s/' . $slug . '/pages');
+ok('独立 /pages 入口 200 且为页面列表', $rPages['status'] === 200 && str_contains($rPages['body'], '搜索页面…'));
+$rTree = http('GET', '/admin/s/' . $slug . '/pages?tree=1');
+ok('页面层级视图 200 且搜索表单保留 tree=1', $rTree['status'] === 200 && str_contains($rTree['body'], 'name="tree" value="1"'));
+ok('侧边栏「文章」「页面」指向独立入口', str_contains($rPosts['body'], '/admin/s/' . $slug . '/posts') && str_contains($rPosts['body'], '/admin/s/' . $slug . '/pages'));
+
 echo "== 3. 新建：整页 vs 片段 ==\n";
 $newUrl = '/admin/s/' . $slug . '/entries/new?collection=posts';
 $r = http('GET', $newUrl);

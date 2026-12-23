@@ -883,7 +883,7 @@ final class Admin
         $c = self::ctx((string) $args['site'], 'entries');
         $sid = (string) $c['site']['id'];
         $collections = Collections::listOf($sid);
-        $want = (string) (Req::query('collection') ?? '');
+        $want = (string) ($args['collection'] ?? (Req::query('collection') ?? ''));
         $collection = null;
         foreach ($collections as $col) {
             if ($want === '' || $col['slug'] === $want || $col['id'] === $want) {
@@ -922,7 +922,7 @@ final class Admin
             }
         }
         $treeMode = (($collection['slug'] ?? '') === 'pages') && (string) (Req::query('tree') ?? '') === '1';
-        $pageTree = $treeMode ? Entries::pageTree($sid, $collection) : [];
+        $pageTree = $treeMode ? Entries::pageTree($sid, $collection, $q, $status, $from, $to, $term) : [];
         Res::html(Views::admin('entries', [
             'site' => $c['site'],
             'collection' => $collection,

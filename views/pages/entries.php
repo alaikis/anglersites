@@ -7,6 +7,7 @@ $home_id = $home_id ?? null;
 $from = (string) ($from ?? '');
 $to = (string) ($to ?? '');
 $term = (string) ($term ?? '');
+$q = (string) ($q ?? '');
 $termsMap = $termsMap ?? [];
 $termOptions = $termOptions ?? [];
 $parentMap = $parentMap ?? [];
@@ -14,6 +15,7 @@ $treeMode = $treeMode ?? false;
 $pageTree = $pageTree ?? [];
 
 $colSlug = (string) ($collection['slug'] ?? '');
+$listPath = $base . '/' . ($colSlug === 'pages' ? 'pages' : ($colSlug === 'posts' ? 'posts' : 'entries'));
 $items = (array) ($list['items'] ?? []);
 $total = (int) ($list['total'] ?? 0);
 // WordPress 式命名：posts=文章、pages=页面，其余用集合名
@@ -31,8 +33,14 @@ $tabs = [
     'draft'     => ['label' => '草稿',   'n' => (int) ($counts['draft'] ?? 0)],
     'trashed'   => ['label' => '回收站', 'n' => (int) ($counts['trashed'] ?? 0)],
 ];
-$tabHref = static function (string $s) use ($base, $colSlug): string {
-    return $base . '/entries?collection=' . rawurlencode($colSlug) . ($s === '' ? '' : '&status=' . rawurlencode($s));
+$tabHref = static function (string $s) use ($listPath, $colSlug, $treeMode, $q, $from, $to, $term): string {
+    $params = ['collection' => $colSlug];
+    if ($s !== '') { $params['status'] = $s; }
+    if ($treeMode) { $params['tree'] = '1'; }
+    foreach (['q' => $q, 'term' => $term, 'from' => $from, 'to' => $to] as $k => $v) {
+        if ((string) $v !== '') { $params[$k] = (string) $v; }
+    }
+    return $listPath . '?' . http_build_query($params);
 };
 
 // 每条内容挂了几个版本 —— 列表里直接看出来
@@ -57,7 +65,7 @@ foreach ($variants as $v) {
   </div>
   <div class="row" style="gap:var(--s2);flex-wrap:wrap">
     <?php if ($colSlug === 'pages'): ?>
-      <a class="btn btn-sm" href="<?= Str::h($base) ?>/entries?collection=pages<?= $treeMode ? '' : '&tree=1' ?>"><?= $treeMode ? '列表视图' : '层级视图' ?></a>
+      <a class="btn btn-sm" href="<?= Str::h($listPath) ?><?= $treeMode ? '' : '?tree=1' ?>"><?= $treeMode ? '列表视图' : '层级视图' ?></a>
     <?php endif; ?>
     <a class="btn" href="<?= Str::h($base) ?>/entries/new?collection=<?= Str::h($colSlug) ?>&amp;partial=1"
        data-drawer="<?= Str::h($base) ?>/entries/new?collection=<?= Str::h($colSlug) ?>&amp;partial=1"
@@ -76,8 +84,9 @@ foreach ($variants as $v) {
         </a>
       <?php endforeach; ?>
     </div>
-    <form method="get" action="<?= Str::h($base) ?>/entries" class="row" style="gap:6px;margin-left:auto;align-items:center;flex-wrap:wrap">
+    <form method="get" action="<?= Str::h($listPath) ?>" class="row" style="gap:6px;margin-left:auto;align-items:center;flex-wrap:wrap">
       <input type="hidden" name="collection" value="<?= Str::h($colSlug) ?>">
+      <?php if ($treeMode): ?><input type="hidden" name="tree" value="1"><?php endif; ?>
       <?php if ($status !== ''): ?><input type="hidden" name="status" value="<?= Str::h($status) ?>"><?php endif; ?>
       <?php if ($term !== ''): ?><input type="hidden" name="term" value="<?= Str::h($term) ?>"><?php endif; ?>
       <?php if ($from !== ''): ?><input type="hidden" name="from" value="<?= Str::h($from) ?>"><?php endif; ?>
@@ -87,10 +96,11 @@ foreach ($variants as $v) {
       <button type="button" class="btn btn-sm" onclick="(function(d){d.open=!d.open;})(document.getElementById('adv-filter'))">筛选 ▾</button>
     </form>
   </div>
-  <details id="adv-filter" style="border-top:1px solid var(--c-border)" <?= ($from !== '' || $to !== '' || $term !== '') ? 'open' : '' ?>>
+  <details id="adv-filter" style="border-top:1px solid var(--c-border)" <?= ($from !== '' || $to !== '' || $term !== '' || $q !== '') ? 'open' : '' ?>>
     <summary style="cursor:pointer;font-weight:600;font-size:13px;padding:8px 14px;list-style:none">高级筛选（分类 / 更新日期）</summary>
-    <form method="get" action="<?= Str::h($base) ?>/entries" class="row" style="gap:var(--s2);flex-wrap:wrap;align-items:center;padding:0 14px 12px">
+    <form method="get" action="<?= Str::h($listPath) ?>" class="row" style="gap:var(--s2);flex-wrap:wrap;align-items:center;padding:0 14px 12px">
       <input type="hidden" name="collection" value="<?= Str::h($colSlug) ?>">
+      <?php if ($treeMode): ?><input type="hidden" name="tree" value="1"><?php endif; ?>
       <?php if ($status !== ''): ?><input type="hidden" name="status" value="<?= Str::h($status) ?>"><?php endif; ?>
       <input type="hidden" name="q" value="<?= Str::h($q) ?>">
       <select name="term" style="width:auto">
@@ -103,7 +113,7 @@ foreach ($variants as $v) {
       <input type="date" name="to" value="<?= Str::h($to) ?>" style="width:auto" title="更新日 止">
       <button class="btn btn-sm btn-primary" type="submit">应用</button>
       <?php if ($from !== '' || $to !== '' || $term !== '' || $q !== ''): ?>
-        <a class="btn btn-sm" href="<?= Str::h($base) ?>/entries?collection=<?= Str::h($colSlug) ?><?= $status !== '' ? '&status=' . rawurlencode($status) : '' ?>">清除</a>
+        <a class="btn btn-sm" href="<?= Str::h($listPath) ?>?collection=<?= Str::h($colSlug) ?><?= $status !== '' ? '&status=' . rawurlencode($status) : '' ?>">清除</a>
       <?php endif; ?>
     </form>
   </details>
@@ -116,6 +126,9 @@ foreach ($variants as $v) {
     <span class="muted" style="font-size:12.5px">拖动某行到另一页＝设为其子页；拖到顶部「顶级」区＝设为顶级；点 ▾/▸ 折叠子页</span>
   </div>
   <div class="card-pad" style="overflow-x:auto">
+    <?php if (!$pageTree): ?>
+      <div class="empty">没有符合筛选条件的页面。</div>
+    <?php else: ?>
     <div id="ptree-top" class="muted" style="border:1px dashed var(--c-border);border-radius:8px;padding:8px 12px;margin-bottom:10px;text-align:center;font-size:12.5px">↑ 拖到这里设为「顶级页面」</div>
     <table style="width:100%">
       <tbody>
@@ -157,6 +170,7 @@ foreach ($variants as $v) {
       <?php endforeach; ?>
       </tbody>
     </table>
+    <?php endif; ?>
   </div>
 </div>
 <script>

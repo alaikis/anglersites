@@ -75,6 +75,22 @@ Entries::update($site, $pages, 'pa', $da, (int) $entryA['rev'], true);
 $tree3 = Entries::pageTree($site, $pages);
 ok('成环时仍返回全部 4 个（无死循环）', count($tree3) === 4);
 
+// 筛选：关键词 / 状态（与列表一致的筛选语义）
+$mk('q1', 'alpha', '');
+$mk('q2', 'alpha-child', 'alpha');
+$mk('q3', 'beta', '');
+$fq = Entries::pageTree($site, $pages, 'alpha');
+$fqSlugs = array_map(static fn($r) => (string) $r['slug'], $fq);
+ok('pageTree q=alpha 只留匹配项', $fqSlugs === ['alpha', 'alpha-child'], implode(',', $fqSlugs));
+$fqDepth = array_map(static fn($r) => (int) $r['_depth'], $fq);
+ok('pageTree q=alpha 保留父子深度 0,1', $fqDepth === [0, 1], implode(',', $fqDepth));
+Entries::publish($site, 'q3');
+$fs = Entries::pageTree($site, $pages, '', 'published');
+$fsSlugs = array_map(static fn($r) => (string) $r['slug'], $fs);
+ok('pageTree status=published 只返回已发布页', in_array('beta', $fsSlugs, true) && !in_array('alpha', $fsSlugs, true), implode(',', $fsSlugs));
+ok('pageTree q + status 无交集返回空', Entries::pageTree($site, $pages, 'alpha', 'published') === []);
+ok('pageTree q 无命中返回空', Entries::pageTree($site, $pages, 'no-such-keyword') === []);
+
 // 删除提升子页：trash 父页后子页 parent 清空
 $mk('pp', 'pp', '');
 $mk('cc', 'cc', 'pp');
