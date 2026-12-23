@@ -1386,6 +1386,90 @@ final class Admin
         Res::json(['ok' => true, 'moved' => true]);
     }
 
+    /** 拖拽插到同级具体位置：把某页面移到目标页同级、置于其 before/after（renumber sort）。POST /entries/{id}/reorder（JSON） */
+    public static function entryReorder(array $args): void
+    {
+        Auth::assertCsrf();
+        $c = self::ctx((string) $args['site'], 'entries');
+        $sid = (string) $c['site']['id'];
+        $entry = Db::one('SELECT * FROM entries WHERE id = ? AND site_id = ? AND deleted_at IS NULL', [(string) $args['id'], $sid]);
+        if ($entry === null) {
+            Res::json(['ok' => false, 'error' => '条目不存在'], 404);
+        }
+        $collection = Collections::get($sid, (string) $entry['collection_id']);
+        if (($collection['slug'] ?? '') !== 'pages') {
+            Res::json(['ok' => false, 'error' => '仅页面支持排序'], 422);
+        }
+        $in = Req::body();
+        $ref = trim((string) ($in['ref'] ?? ''));
+        $pos = (string) ($in['pos'] ?? 'before');
+        if (!in_array($pos, ['before', 'after'], true)) {
+            $pos = 'before';
+        }
+        $self = (string) $entry['slug'];
+        if ($ref === '' || $ref === $self) {
+            Res::json(['ok' => false, 'error' => '目标无效'], 422);
+        }
+        $rows = Db::all('SELECT * FROM entries WHERE site_id = ? AND collection_id = ? AND deleted_at IS NULL', [$sid, (string) $collection['id']]);
+        $parentOf = [];
+        $sortOf = [];
+        $idOf = [];
+        $revOf = [];
+        $dataOf = [];
+        foreach ($rows as $r) {
+            $slug = (string) $r['slug'];
+            $d = json_decode((string) ($r['draft_json'] ?? 'null'), true);
+            if (!is_array($d)) {
+                $d = json_decode((string) ($r['data_json'] ?? '{}'), true) ?: [];
+            }
+            $parentOf[$slug] = trim((string) ($d['parent'] ?? ''));
+            $sortOf[$slug] = (int) ($d['sort'] ?? 0);
+            $idOf[$slug] = (string) $r['id'];
+            $revOf[$slug] = (int) ($r['rev'] ?? 0);
+            $dataOf[$slug] = $d;
+        }
+        if (!isset($parentOf[$ref])) {
+            Res::json(['ok' => false, 'error' => '目标不存在'], 422);
+        }
+        $newParent = $parentOf[$ref];
+        $sibs = [];
+        foreach ($rows as $r) {
+            $s = (string) $r['slug'];
+            if ($s === $self) {
+                continue;
+            }
+            if (($parentOf[$s] ?? '') === $newParent) {
+                $sibs[] = $s;
+            }
+        }
+        usort($sibs, static fn($a, $b) => (($sortOf[$a] ?? 0) <=> ($sortOf[$b] ?? 0)) ?: strcmp($a, $b));
+        $ti = array_search($ref, $sibs, true);
+        if ($ti === false) {
+            Res::json(['ok' => false, 'error' => '目标不在同级'], 422);
+        }
+        $insertAt = $pos === 'before' ? $ti : $ti + 1;
+        array_splice($sibs, $insertAt, 0, [$self]);
+        foreach ($sibs as $i => $s) {
+            $d = $dataOf[$s];
+            $changed = false;
+            if ($s === $self && ($parentOf[$s] ?? '') !== $newParent) {
+                $d['parent'] = $newParent;
+                $changed = true;
+            }
+            if (($sortOf[$s] ?? 0) !== $i) {
+                $d['sort'] = $i;
+                $changed = true;
+            }
+            if ($changed) {
+                try {
+                    Entries::update($sid, $collection, $idOf[$s], $d, $revOf[$s], true);
+                } catch (\Throwable $e) {
+                }
+            }
+        }
+        Res::json(['ok' => true]);
+    }
+
     /* ---------------- 媒体 ---------------- */
 
     public static function media(array $args): void

@@ -567,10 +567,51 @@ final class Entries
 
     public static function trash(string $siteId, string $entryId): void
     {
+        $e = Db::one('SELECT * FROM entries WHERE id = ? AND site_id = ?', [$entryId, $siteId]);
+        if ($e !== null) {
+            $col = Db::one('SELECT * FROM collections WHERE id = ? AND site_id = ?', [(string) $e['collection_id'], $siteId]);
+            if ($col !== null) {
+                self::promoteChildren($siteId, $col, (string) $e['slug']);
+            }
+        }
         Db::update('entries', ['status' => 'trashed', 'deleted_at' => Str::now()], 'id = :id AND site_id = :sid', ['id' => $entryId, 'sid' => $siteId]);
         Audit::log('content.trash', $siteId, 'entry', $entryId);
         if (Search::ftsAvailable()) {
             Db::q('DELETE FROM entries_fts WHERE id = ?', [$entryId]);
+        }
+    }
+
+    /** 删除页面时把其直接子页提升为顶级（parent 清空），避免孤儿/断链。直接改 data_json/draft_json。 */
+    private static function promoteChildren(string $siteId, array $collection, string $parentSlug): void
+    {
+        if (($collection['slug'] ?? '') !== 'pages' || $parentSlug === '') {
+            return;
+        }
+        $rows = Db::all(
+            'SELECT * FROM entries WHERE site_id = ? AND collection_id = ? AND deleted_at IS NULL',
+            [$siteId, (string) $collection['id']]
+        );
+        foreach ($rows as $ch) {
+            $set = [];
+            foreach (['data_json', 'draft_json'] as $col) {
+                $raw = $ch[$col] ?? null;
+                if (!is_string($raw) || $raw === '' || $raw === 'null') {
+                    continue;
+                }
+                $d = json_decode($raw, true);
+                if (!is_array($d)) {
+                    continue;
+                }
+                if (trim((string) ($d['parent'] ?? '')) === $parentSlug) {
+                    $d['parent'] = '';
+                    $set[$col] = json_encode($d, JSON_UNESCAPED_UNICODE);
+                }
+            }
+            if ($set !== []) {
+                $set['rev'] = (int) ($ch['rev'] ?? 0) + 1;
+                $set['updated_at'] = Str::now();
+                Db::update('entries', $set, 'id = :id', ['id' => (string) $ch['id']]);
+            }
         }
     }
 
@@ -666,6 +707,13 @@ final class Entries
     /** 永久删除（含关联行，best-effort；不可恢复） */
     public static function forceDelete(string $siteId, string $entryId): void
     {
+        $e = Db::one('SELECT * FROM entries WHERE id = ? AND site_id = ?', [$entryId, $siteId]);
+        if ($e !== null) {
+            $col = Db::one('SELECT * FROM collections WHERE id = ? AND site_id = ?', [(string) $e['collection_id'], $siteId]);
+            if ($col !== null) {
+                self::promoteChildren($siteId, $col, (string) $e['slug']);
+            }
+        }
         foreach (['variants', 'entry_terms', 'entry_revisions'] as $tbl) {
             try {
                 Db::q('DELETE FROM ' . $tbl . ' WHERE entry_id = ?', [$entryId]);

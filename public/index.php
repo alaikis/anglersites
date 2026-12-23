@@ -226,6 +226,7 @@ $r->post('/admin/s/{site}/entries/{id}/restore', [Admin::class, 'entryRestore'])
 $r->post('/admin/s/{site}/entries/{id}/hard-delete', [Admin::class, 'entryForceDelete']);
 $r->post('/admin/s/{site}/entries/{id}/parent', [Admin::class, 'entrySetParent']);
 $r->post('/admin/s/{site}/entries/{id}/move', [Admin::class, 'entryMove']);
+$r->post('/admin/s/{site}/entries/{id}/reorder', [Admin::class, 'entryReorder']);
 $r->get('/admin/s/{site}/entries/{id}/variants', [Admin::class, 'entryVariants']);
 $r->get('/admin/s/{site}/entries/{id}/blocks', [Admin::class, 'entryBlocks']);
 $r->post('/admin/s/{site}/entries/{id}/blocks', [Admin::class, 'entryBlocksSave']);

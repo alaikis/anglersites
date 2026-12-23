@@ -189,9 +189,16 @@ foreach ($variants as $v) {
     var t=targetAt(e.clientX,e.clientY);
     if (!t) return;
     if (t.id==='ptree-top') { setParent(slug,''); return; }
-    var parent=t.getAttribute('data-slug');
-    if (parent && parent!==slug) setParent(slug,parent);
+    var target=t.getAttribute('data-slug');
+    if (!target || target===slug) return;
+    var rect=t.getBoundingClientRect();
+    var before = (e.clientY - rect.top) < rect.height * 0.3;
+    if (before) { reorder(slug, target, 'before'); } else { setParent(slug, target); }
   });
+  function reorder(slug, ref, pos){
+    var r = bySlug(slug); if (!r) return; var id = r.getAttribute('data-id');
+    post('/entries/' + encodeURIComponent(id) + '/reorder', {ref: ref, pos: pos}).then(function(d){ if (d && d.ok) { location.reload(); } else { alert((d && d.error) || '排序失败'); } }).catch(function(){ alert('网络错误'); });
+  }
 })();
 </script>
 <?php else: ?>

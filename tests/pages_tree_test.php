@@ -75,6 +75,20 @@ Entries::update($site, $pages, 'pa', $da, (int) $entryA['rev'], true);
 $tree3 = Entries::pageTree($site, $pages);
 ok('成环时仍返回全部 4 个（无死循环）', count($tree3) === 4);
 
+// 删除提升子页：trash 父页后子页 parent 清空
+$mk('pp', 'pp', '');
+$mk('cc', 'cc', 'pp');
+Entries::trash($site, 'pp');
+$rc = Entries::get($site, 'cc');
+ok('软删父页后子页提升为顶级', trim((string) ($rc['data']['parent'] ?? 'x')) === '');
+
+// 永久删除同样提升
+$mk('pp2', 'pp2', '');
+$mk('cc2', 'cc2', 'pp2');
+Entries::forceDelete($site, 'pp2');
+$rc2 = Entries::get($site, 'cc2');
+ok('永久删除父页后子页提升为顶级', trim((string) ($rc2['data']['parent'] ?? 'x')) === '');
+
 @unlink($tmp);
 echo "\n========================\nPASS {$pass} / FAIL {$fail}\n";
 if ($fail > 0) { foreach ($fails as $f) { fwrite(STDOUT, "  ✗ {$f}\n"); } exit(1); }
