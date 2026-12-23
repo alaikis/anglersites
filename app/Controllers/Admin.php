@@ -3502,6 +3502,8 @@ final class Admin
         // ?entry_preview={id} 让预览读到正在编辑的草稿（所见即所得），而非只读已发布内容。
         $previewPath = '/preview/' . rawurlencode((string) $c['site']['slug']) . $publicUrl . '?entry_preview=' . rawurlencode((string) $entry['id']);
         $entryTitle = (string) ($entry['data']['title'] ?? $entry['slug']);
+        $colSlugBack = (string) ($collection['slug'] ?? 'posts');
+        $editLabel = $colSlugBack === 'pages' ? '编辑页面' : '编辑文章';
         Res::html(Views::admin('elementor_editor', [
             'mode' => 'entry_blocks',
             'entity' => $entry,
@@ -3515,8 +3517,8 @@ final class Admin
             'configUrl' => $base . '/elementor/config',
             'previewUrl' => $previewPath,
             'revisionsUrl' => $base . '/elementor/revisions',
-            'backUrl' => $base . '/entries',
-            'title' => '编辑文章 · ' . $entryTitle,
+            'backUrl' => $base . '/entries?collection=' . rawurlencode($colSlugBack),
+            'title' => $editLabel . ' · ' . $entryTitle,
             'csrf' => Auth::csrf(),
             'canPublish' => true,
             'previewUrls' => ['desktop' => $previewPath, 'tablet' => $previewPath, 'mobile' => $previewPath, 'entry' => $previewPath],
