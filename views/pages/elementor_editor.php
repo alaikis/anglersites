@@ -31,6 +31,7 @@ $tokens = is_array($tokens ?? null)
     : (class_exists('DesignTokens') ? DesignTokens::resolve($siteId, $settings) : []);
 $rev = isset($rev) && is_numeric($rev) ? (int) $rev : 1;
 $saveUrl = isset($saveUrl) && is_string($saveUrl) ? $saveUrl : ($base !== '' ? $base . ($mode === 'entry_blocks' ? '/entries/' . rawurlencode((string) ($entity['id'] ?? '')) . '/blocks' : '') : '');
+$publishUrl = isset($publishUrl) && is_string($publishUrl) ? $publishUrl : ($base !== '' && $mode === 'entry_blocks' && (string) ($entity['id'] ?? '') !== '' ? $base . '/entries/' . rawurlencode((string) ($entity['id'] ?? '')) . '/publish' : '');
 $renderUrl = isset($renderUrl) && is_string($renderUrl) ? $renderUrl : ($base !== '' ? $base . '/elementor/render' : '');
 $configUrl = isset($configUrl) && is_string($configUrl) ? $configUrl : ($base !== '' ? $base . '/elementor/config' : '');
 $previewUrl = isset($previewUrl) && is_string($previewUrl) ? $previewUrl : '';
@@ -110,6 +111,7 @@ $elConfig = [
     'tokens' => $tokens,
     'rev' => $rev,
     'saveUrl' => $saveUrl,
+    'publishUrl' => $publishUrl,
     'renderUrl' => $renderUrl,
     'configUrl' => $configUrl,
     'previewUrl' => $previewUrl,

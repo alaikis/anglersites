@@ -1180,7 +1180,8 @@ final class Admin
         Entries::publish($sid, (string) $entry['id']);
         $after = Entries::get($sid, (string) $entry['id']);
         $accept = (string) Req::header('accept');
-        if (str_contains($accept, 'json') || Req::header('x-elementor') !== null) {
+        $ctype = (string) Req::header('content-type');
+        if (str_contains($accept, 'json') || str_contains($ctype, 'json') || Req::header('x-elementor') !== null) {
             Res::json(['ok' => true, 'status' => 'published', 'rev' => (int) $after['rev']]);
         }
         self::go((string) $c['site']['slug'], '/entries?collection=' . rawurlencode((string) Collections::get($sid, (string) $entry['collection_id'])['slug']), '已发布');
