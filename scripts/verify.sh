@@ -49,6 +49,10 @@ echo "-- 专项：response_test（响应池/资产/镜像/slug 路由）--"
 php tests/response_test.php "${BASE}" || FAIL=1
 echo "-- 专项：responses_collapse_test（本体/分身折叠与编辑页）--"
 php tests/responses_collapse_test.php "${BASE}" || FAIL=1
+echo "-- 专项：entry_variants_inline_test（内容列表变体内联分组展开）--"
+php tests/entry_variants_inline_test.php "${BASE}" || FAIL=1
+echo "-- 专项：page_tag_variant_test（[[page:x]] 认条目级变体）--"
+php tests/page_tag_variant_test.php || FAIL=1
 echo "-- 专项：doppel_test（影分身粘性/策略/熔断/来源分池）--"
 php tests/doppel_test.php "${BASE}" || FAIL=1
 echo "-- 专项：bot_test（机器判定档位/条件隔离/统计口径）--"

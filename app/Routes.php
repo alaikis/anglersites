@@ -192,7 +192,7 @@ final class Routes
         $parts = explode('/', trim($ref, '/'), 2);
         $colSlug = (string) ($parts[0] ?? '');
         $entrySlug = (string) ($parts[1] ?? '');
-        $col = Db::one('SELECT * FROM collections WHERE site_id = ? AND slug = ? AND deleted_at IS NULL', [$siteId, $colSlug]);
+        $col = Db::one('SELECT * FROM collections WHERE site_id = ? AND slug = ?', [$siteId, $colSlug]);
         $entry = $col === null ? null : Db::one(
             "SELECT * FROM entries WHERE site_id = ? AND collection_id = ? AND slug = ? AND status = 'published' AND deleted_at IS NULL",
             [$siteId, (string) $col['id'], $entrySlug]

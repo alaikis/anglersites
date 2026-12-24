@@ -523,15 +523,21 @@ final class TemplateTags
             return '';
         }
         try {
-            $col = Db::one("SELECT * FROM collections WHERE site_id = ? AND slug = 'pages' AND deleted_at IS NULL", [$siteId]);
+              $col = Db::one("SELECT * FROM collections WHERE site_id = ? AND slug = 'pages'", [$siteId]);
             if ($col === null) {
                 return '';
             }
-            $page = Entries::publicFind($siteId, $col, $slug);
-            if ($page === null) {
-                return '';
-            }
-            $html = Render::entryBody($page, $ctx, false);
+              $page = Entries::publicFind($siteId, $col, $slug);
+              if ($page === null) {
+                  return '';
+              }
+              // 条目级内容变体：[[page:x]] 引用的是「本体」，命中受众条件组时用变体内容替换
+              [$variant] = Variants::forEntry($siteId, (string) ($page['id'] ?? ''), $ctx);
+              if ($variant !== null) {
+                  Variants::bump((string) $variant['id']);
+                  $page = Variants::apply($page, $variant);
+              }
+              $html = Render::entryBody($page, $ctx, false);
             if (trim($html) === '') {
                 return '';
             }

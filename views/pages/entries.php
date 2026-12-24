@@ -54,6 +54,23 @@ foreach ($variants as $v) {
         $variantCount[$eid] = ($variantCount[$eid] ?? 0) + 1;
     }
 }
+// 内联展开用：按条目归组，再按受众条件组分组
+$soulIndex = [];
+foreach ($souls as $s) {
+    $soulIndex[(string) $s['id']] = $s;
+}
+$variantsByEntry = [];
+foreach ($variants as $v) {
+    if (!empty($v['deleted_at'])) {
+        continue;
+    }
+    $eid = (string) ($v['entry_id'] ?? '');
+    if ($eid !== '') {
+        $variantsByEntry[$eid][] = $v;
+    }
+}
+$targetLabels = ['entry' => '整篇', 'block' => '区块', 'tag' => '标签', 'field' => '字段', 'menu' => '菜单'];
+$colCount = 6 + ($colSlug === 'pages' ? 1 : 0);
 ?>
 <div class="page-head">
   <div>
@@ -279,6 +296,16 @@ foreach ($variants as $v) {
           $published = (string) ($e['status'] ?? '') === 'published';
           $pending = (string) ($e['draft_json'] ?? '') !== '' && (string) ($e['draft_json'] ?? '') !== (string) ($e['data_json'] ?? '');
           $vc = (int) ($variantCount[$eid] ?? 0);
+          $bySoul = [];
+          foreach ($variantsByEntry[$eid] ?? [] as $ev) {
+              $bySoul[(string) ($ev['soul_id'] ?? '')][] = $ev;
+          }
+          $ordered = [];
+          foreach ($souls as $s) {
+              $sk = (string) $s['id'];
+              if (isset($bySoul[$sk])) { $ordered[$sk] = $bySoul[$sk]; unset($bySoul[$sk]); }
+          }
+          foreach ($bySoul as $sk => $rows) { $ordered[(string) $sk] = $rows; }
       ?>
         <tr>
           <td><input type="checkbox" name="ids[]" value="<?= Str::h($eid) ?>" form="bulk-form"></td>
@@ -368,11 +395,67 @@ foreach ($variants as $v) {
                     <button class="btn btn-sm" type="submit">设首页</button>
                   </form>
                 <?php endif; ?>
-                <a class="btn btn-sm" href="<?= Str::h($base) ?>/entries/<?= Str::h($eid) ?>/variants"><?= $vc > 0 ? '变体 ' . $vc : '配变体' ?></a>
+                <?php if ($vc > 0): ?>
+                  <button class="btn btn-sm" type="button" data-ev-toggle="ev-<?= Str::h($eid) ?>"
+                          data-count="<?= $vc ?>" aria-expanded="false"
+                          aria-controls="ev-<?= Str::h($eid) ?>">变体 <?= $vc ?> ▾</button>
+                <?php else: ?>
+                  <a class="btn btn-sm" href="<?= Str::h($base) ?>/entries/<?= Str::h($eid) ?>/variants">配变体</a>
+                <?php endif; ?>
               </div>
             <?php endif; ?>
           </td>
         </tr>
+        <?php if ($ordered): ?>
+          <tr id="ev-<?= Str::h($eid) ?>" hidden>
+            <td colspan="<?= $colCount ?>" style="padding:0 var(--s4) var(--s3)">
+              <?php foreach ($ordered as $sk => $group): ?>
+                <details class="ev-group" open style="margin-top:var(--s2)">
+                  <summary class="muted" style="cursor:pointer;font-size:12px">
+                    受众条件组 <span class="mono"><?= Str::h($sk === '' ? '（无）' : (string) ($soulIndex[$sk]['name'] ?? $sk)) ?></span>
+                    · <?= count($group) ?> 个变体
+                  </summary>
+                  <table style="margin-top:var(--s2)">
+                    <thead>
+                    <tr>
+                      <th>变体名</th><th style="width:110px">作用</th><th style="width:70px">优先级</th>
+                      <th style="width:90px">状态</th><th style="width:70px">命中</th><th style="width:250px">操作</th>
+                    </tr>
+                    </thead>
+                    <tbody>
+                    <?php foreach ($group as $ev): $vid = (string) $ev['id']; $vt = (string) ($ev['target'] ?? 'entry'); $vref = (string) ($ev['target_ref'] ?? ''); ?>
+                      <tr>
+                        <td><?= Str::h((string) $ev['name']) ?></td>
+                        <td><?= Str::h($targetLabels[$vt] ?? $vt) ?><?= $vt !== 'entry' && $vref !== '' ? ' <span class="mono muted" style="font-size:11px">' . Str::h($vref) . '</span>' : '' ?></td>
+                        <td><?= (int) $ev['priority'] ?></td>
+                        <td><span class="badge <?= (string) $ev['status'] === 'active' ? 'badge-success' : 'badge-muted' ?>"><?= Str::h((string) $ev['status']) ?></span></td>
+                        <td><?= (int) ($ev['hit_count'] ?? 0) ?></td>
+                        <td>
+                          <div class="row" style="gap:var(--s2)">
+                            <?php if ($vt === 'block' && $vref !== ''): ?>
+                              <a class="btn btn-sm" href="<?= Str::h($base) ?>/entries/<?= Str::h($eid) ?>/blocks/variants/<?= Str::h($vid) ?>/edit">编辑</a>
+                            <?php endif; ?>
+                            <form method="post" action="<?= Str::h($base) ?>/variants/<?= Str::h($vid) ?>/toggle" style="margin:0">
+                              <input type="hidden" name="_csrf" value="<?= Str::h(Auth::csrf()) ?>">
+                              <button class="btn btn-sm" type="submit"><?= (string) $ev['status'] === 'active' ? '停用' : '启用' ?></button>
+                            </form>
+                            <form method="post" action="<?= Str::h($base) ?>/variants/<?= Str::h($vid) ?>/delete" style="margin:0"
+                                  onsubmit="return confirm('删除这个变体？')">
+                              <input type="hidden" name="_csrf" value="<?= Str::h(Auth::csrf()) ?>">
+                              <button class="btn btn-sm" type="submit">删除</button>
+                            </form>
+                            <a class="btn btn-sm" href="<?= Str::h($base) ?>/entries/<?= Str::h($eid) ?>/variants">变体页</a>
+                          </div>
+                        </td>
+                      </tr>
+                    <?php endforeach; ?>
+                    </tbody>
+                  </table>
+                </details>
+              <?php endforeach; ?>
+            </td>
+          </tr>
+        <?php endif; ?>
       <?php endforeach; ?>
       </tbody>
     </table>
@@ -385,4 +468,17 @@ function toggleAllEntries(src) {
   var on = src.checked;
   document.querySelectorAll('input[name="ids[]"]').forEach(function (c) { c.checked = on; });
 }
+(function () {
+  var btns = document.querySelectorAll('[data-ev-toggle]');
+  for (var i = 0; i < btns.length; i++) {
+    btns[i].addEventListener('click', function () {
+      var box = document.getElementById(this.getAttribute('data-ev-toggle'));
+      if (!box) { return; }
+      var open = box.hasAttribute('hidden');
+      if (open) { box.removeAttribute('hidden'); } else { box.setAttribute('hidden', ''); }
+      this.setAttribute('aria-expanded', open ? 'true' : 'false');
+      this.textContent = (open ? '收起变体 ' : '变体 ') + this.getAttribute('data-count') + (open ? ' ▴' : ' ▾');
+    });
+  }
+})();
 </script>
