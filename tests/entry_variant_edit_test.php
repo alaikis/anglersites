@@ -212,6 +212,8 @@ ok('保存指向变体 blocks', str_contains($edv['body'], '/variants/' . $vid .
 ok('画布带分身内容', str_contains($edv['body'], '分身正文 v2'));
 ok('顶栏标明正在编辑分身', str_contains($edv['body'], '分身：FB 分身 v2'));
 ok('顶栏有回到本体', str_contains($edv['body'], '回到本体'));
+$css = (string) file_get_contents($root . '/public/assets/elementor.css');
+ok('顶栏有独立层叠上下文（下拉不被画布盖住）', str_contains($css, '.el-topbar { position: relative; z-index: 60; }') && str_contains($css, '.el-topbar details[open] > div { z-index: 90; }'));
 $save = httpJson('POST', $base . '/admin/s/' . $slug . '/entries/' . $entryId . '/variants/' . $vid . '/blocks', $host, [
     '_csrf' => $csrf,
     '_rev' => 0,

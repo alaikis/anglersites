@@ -1092,3 +1092,7 @@ html.el-fullscreen-active .app-sidebar {
   transform: translateY(-1px);
 }
 .el-media-hover-btn[hidden] { display: none !important; }
+/* 顶栏「分身」下拉：给顶栏独立层叠上下文，避免被画布 / iframe 盖住 */
+.el-topbar { position: relative; z-index: 60; }
+.el-topbar details { position: relative; }
+.el-topbar details[open] > div { z-index: 90; }
