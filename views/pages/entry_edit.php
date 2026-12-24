@@ -45,6 +45,7 @@ $variants = is_array($variants ?? null) ? $variants : ['total' => 0, 'items' => 
         <?php if ((string) $vv['soul'] !== ''): ?><span class="muted" style="font-size:12px">受众：<?= Str::h((string) $vv['soul']) ?></span><?php endif; ?>
         <?php if (!$on): ?><span class="badge badge-muted">停用</span><?php endif; ?>
         <a class="btn btn-sm btn-primary" href="<?= Str::h((string) $vv['edit']) ?>">切换 / 编辑</a>
+        <a class="btn btn-sm" href="<?= Str::h($base . '/entries/' . rawurlencode((string) $entry['id']) . '?variant=' . rawurlencode($vid)) ?>">编辑器</a>
         <?php if ((string) $vv['preview'] !== ''): ?>
           <a class="btn btn-sm" target="_blank" rel="noopener" href="<?= Str::h((string) $vv['preview']) ?>">预览</a>
         <?php endif; ?>

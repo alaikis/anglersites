@@ -38,7 +38,8 @@ $previewUrl = isset($previewUrl) && is_string($previewUrl) ? $previewUrl : '';
 $revisionsUrl = isset($revisionsUrl) && is_string($revisionsUrl) ? $revisionsUrl : ($base !== '' ? $base . '/elementor/revisions' : '');
 $backUrl = isset($backUrl) && is_string($backUrl) ? $backUrl : ($base !== '' ? $base . '/page-designs' : '');
 $title = isset($title) && is_string($title) && $title !== '' ? $title : 'Elementor 编辑器';
-$variants = is_array($variants ?? null) ? $variants : ['total' => 0, 'items' => [], 'url' => '', 'direct' => ''];
+$variants = is_array($variants ?? null) ? $variants : ['total' => 0, 'items' => [], 'url' => '', 'direct' => '', 'entry' => '', 'new' => ''];
+$editVariant = is_array($editVariant ?? null) ? $editVariant : null;
 $csrf = isset($csrf) && is_string($csrf) ? $csrf : (class_exists('Auth') ? Auth::csrf() : '');
 $canPublish = !isset($canPublish) || (bool) $canPublish;
 $previewUrls = is_array($previewUrls ?? null) ? $previewUrls : [];
@@ -180,16 +181,38 @@ $metaStatus = $templateMeta !== null ? (string) ($templateMeta['status'] ?? 'dra
         <a class="el-back" href="<?= Str::h($backUrl) ?>" aria-label="返回列表">←</a>
       <?php endif; ?>
       <span class="el-title"><?= Str::h($title) ?></span>
+      <?php if ($editVariant !== null && (string) ($editVariant['id'] ?? '') !== ''): ?>
+        <span class="el-badge" style="background:#ffedd5;color:#9a3412;border-color:#fed7aa">分身：<?= Str::h((string) $editVariant['name']) ?></span>
+        <a class="el-icon-btn" href="<?= Str::h($base . '/entries/' . rawurlencode((string) ($entity['id'] ?? ''))) ?>" title="回到本体编辑">回到本体</a>
+      <?php endif; ?>
       <span class="el-badge"><?= Str::h($modeLabel) ?></span>
       <span class="el-badge el-badge-status" data-el-status-badge><?= Str::h($status === 'published' ? '已发布' : '草稿') ?></span>
       <span id="el-status" class="el-status" aria-live="polite">已保存</span>
       <?php if ($mode === 'entry_blocks' && $base !== '' && (string) ($entity['id'] ?? '') !== ''): ?>
         <a class="el-icon-btn" href="<?= Str::h($base . '/entries/' . rawurlencode((string) $entity['id']) . '?basic=1') ?>" title="标题 / 字段 / SEO">基础信息</a>
       <?php endif; ?>
-      <?php if (!empty($variants['total'])): ?>
-        <a class="el-icon-btn" href="<?= Str::h((string) ($variants['direct'] !== '' ? $variants['direct'] : $variants['url'])) ?>" title="切换 / 编辑分身（内容变体）">分身 <?= (int) $variants['total'] ?></a>
-      <?php elseif ($mode === 'entry_blocks' && $base !== '' && (string) ($entity['id'] ?? '') !== ''): ?>
-        <a class="el-icon-btn" href="<?= Str::h($base . '/entries/' . rawurlencode((string) $entity['id']) . '/variants/new') ?>" title="给这篇内容建一个分身（内容变体）">＋分身</a>
+      <?php if ($mode === 'entry_blocks' && $base !== '' && (string) ($entity['id'] ?? '') !== ''): ?>
+        <details style="position:relative">
+          <summary class="el-icon-btn" style="list-style:none;cursor:pointer;background:#fef3c7;color:#92400e;border-color:#fcd34d"
+                   title="本体 / 分身（内容变体）：可切换、新建、直接进编辑器">分身 <?= (int) ($variants['total'] ?? 0) ?> ▾</summary>
+          <div style="position:absolute;top:calc(100% + 6px);left:0;z-index:60;min-width:250px;background:#fff;border:1px solid #e5e7eb;border-radius:10px;box-shadow:0 10px 30px rgba(0,0,0,.14);padding:6px">
+            <a href="<?= Str::h((string) ($variants['entry'] ?? '')) ?>" style="display:block;padding:7px 10px;border-radius:6px;text-decoration:none;color:#111827;font-size:13px">
+              本体（当前） <span style="color:#9ca3af;font-size:11px">原始内容</span>
+            </a>
+            <?php foreach ((array) ($variants['items'] ?? []) as $vv): ?>
+              <a href="<?= Str::h((string) (($vv['editor'] ?? '') !== '' ? $vv['editor'] : ($vv['edit'] ?? ''))) ?>"
+                 style="display:block;padding:7px 10px;border-radius:6px;text-decoration:none;color:#111827;font-size:13px">
+                <span style="display:inline-block;padding:1px 6px;border-radius:999px;background:#ffedd5;color:#9a3412;font-size:10px;margin-right:6px">分身</span>
+                <?= Str::h((string) ($vv['name'] ?? '')) ?>
+                <?php if ((string) ($vv['soul'] ?? '') !== ''): ?><span style="color:#9ca3af;font-size:11px"> · <?= Str::h((string) $vv['soul']) ?></span><?php endif; ?>
+                <?php if ((string) ($vv['status'] ?? '') !== 'active'): ?><span style="color:#9ca3af;font-size:11px"> · 停用</span><?php endif; ?>
+              </a>
+            <?php endforeach; ?>
+            <div style="height:1px;background:#e5e7eb;margin:6px 4px"></div>
+            <a href="<?= Str::h((string) ($variants['new'] ?? '')) ?>" style="display:block;padding:7px 10px;border-radius:6px;text-decoration:none;color:#0f766e;font-size:13px;font-weight:600">＋ 新建分身</a>
+            <a href="<?= Str::h((string) ($variants['url'] ?? '')) ?>" style="display:block;padding:7px 10px;border-radius:6px;text-decoration:none;color:#6b7280;font-size:12px">管理变体</a>
+          </div>
+        </details>
       <?php endif; ?>
     </div>
     <div class="el-topbar-tools">

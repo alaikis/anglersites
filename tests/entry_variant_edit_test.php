@@ -106,7 +106,10 @@ $vid = (string) $v['id'];
 $ed = http2('GET', $base . '/admin/s/' . $slug . '/entries/' . $entryId, $host);
 ok('块编辑器可访问', $ed['status'] === 200, 'status=' . $ed['status']);
 ok('顶栏出现「分身 1」入口', str_contains($ed['body'], '分身 1'), '');
-ok('入口直达变体编辑', str_contains($ed['body'], '/variants/' . $vid . '/edit'));
+ok('顶栏下拉有管理变体入口', str_contains($ed['body'], '/variants'));
+ok('顶栏下拉有本体入口', str_contains($ed['body'], '本体（当前）'));
+ok('顶栏下拉可直接进分身编辑器', str_contains($ed['body'], '?variant=' . $vid));
+ok('顶栏下拉有新建分身', str_contains($ed['body'], '＋ 新建分身'));
 
 /* 2. 基础表单分身卡片 */
 $basic = http2('GET', $base . '/admin/s/' . $slug . '/entries/' . $entryId . '?basic=1', $host);
@@ -114,6 +117,8 @@ ok('基础表单可访问', $basic['status'] === 200, 'status=' . $basic['status
 ok('基础表单有分身卡片', str_contains($basic['body'], '分身 / 内容变体（1）'));
 ok('卡片有切换/编辑入口', str_contains($basic['body'], '切换 / 编辑'));
 ok('卡片有预览入口', str_contains($basic['body'], '/variants/' . $vid . '/preview'));
+ok('卡片有「编辑器」入口', str_contains($basic['body'], '?variant=' . $vid));
+ok('卡片直达变体字段编辑', str_contains($basic['body'], '/variants/' . $vid . '/edit'));
 
 /* 3. 变体编辑页回填 */
 $edit = http2('GET', $base . '/admin/s/' . $slug . '/entries/' . $entryId . '/variants/' . $vid . '/edit', $host);
@@ -205,6 +210,8 @@ ok('分身编辑器可访问', $edv['status'] === 200, 'status=' . $edv['status'
 ok('标题是「编辑分身」', str_contains($edv['body'], '编辑分身'));
 ok('保存指向变体 blocks', str_contains($edv['body'], '/variants/' . $vid . '/blocks'));
 ok('画布带分身内容', str_contains($edv['body'], '分身正文 v2'));
+ok('顶栏标明正在编辑分身', str_contains($edv['body'], '分身：FB 分身 v2'));
+ok('顶栏有回到本体', str_contains($edv['body'], '回到本体'));
 $save = httpJson('POST', $base . '/admin/s/' . $slug . '/entries/' . $entryId . '/variants/' . $vid . '/blocks', $host, [
     '_csrf' => $csrf,
     '_rev' => 0,

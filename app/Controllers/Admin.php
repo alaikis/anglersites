@@ -3629,7 +3629,7 @@ final class Admin
     {
         $url = '/admin/s/' . $siteSlug . '/entries/' . (string) ($entry['id'] ?? '') . '/variants';
         if ($entry === null) {
-            return ['total' => 0, 'items' => [], 'url' => $url, 'direct' => ''];
+            return ['total' => 0, 'items' => [], 'url' => $url, 'direct' => '', 'entry' => '', 'new' => ''];
         }
         $soulIndex = [];
         foreach (Souls::listOf($sid) as $s) {
@@ -3653,6 +3653,7 @@ final class Admin
                 'target' => $target,
                 'soul' => $soulIndex[(string) ($v['soul_id'] ?? '')] ?? '',
                 'edit' => $edit,
+                'editor' => $target === 'entry' ? '/admin/s/' . $siteSlug . '/entries/' . (string) $entry['id'] . '?variant=' . $vid : '',
                 'preview' => $target === 'entry'
                     ? '/admin/s/' . $siteSlug . '/entries/' . (string) $entry['id'] . '/variants/' . $vid . '/preview'
                     : '',
@@ -3663,6 +3664,8 @@ final class Admin
             'items' => $items,
             'url' => $url,
             'direct' => count($items) === 1 ? (string) $items[0]['edit'] : '',
+            'entry' => '/admin/s/' . $siteSlug . '/entries/' . (string) $entry['id'],
+            'new' => '/admin/s/' . $siteSlug . '/entries/' . (string) $entry['id'] . '/variants/new',
         ];
     }
 
@@ -3972,6 +3975,7 @@ final class Admin
         Res::html(Views::admin('elementor_editor', [
             'mode' => 'entry_blocks',
             'entity' => $entry,
+            'editVariant' => $editVariant !== null ? ['id' => (string) $editVariant['id'], 'name' => (string) $editVariant['name']] : null,
             'variants' => self::variantBar($sid, $entry, (string) $c['site']['slug']),
             'doc' => $doc,
             'settings' => [],
