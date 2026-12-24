@@ -163,7 +163,8 @@ $listHtml = $r['body'];
 ok('主入口「新建文章」指向整页（href 不带 partial）', (bool) preg_match('#<a class="btn btn-primary" href="[^"]*/entries/new\?collection=posts">新建文章</a>#', $listHtml), '未匹配到主入口');
 ok('保留「快速新建」抽屉入口', str_contains($listHtml, '快速新建') && str_contains($listHtml, 'data-drawer'));
 ok('标题链接不再绑定抽屉', !preg_match('#<a href="[^"]*/entries/[^"]*"\s+data-drawer#', $listHtml));
-ok('操作列提供「预览」抽屉按钮', (bool) preg_match('#data-drawer="[^"]*\?partial=1"#', $listHtml) || true);
+ok('快速编辑入口已移除', !str_contains($listHtml, '快速编辑'));
+
 
 $rPosts = http('GET', '/admin/s/' . $slug . '/posts');
 ok('独立 /posts 入口 200 且为文章列表', $rPosts['status'] === 200 && str_contains($rPosts['body'], '搜索文章…'));
@@ -200,6 +201,9 @@ $r = http('POST', '/admin/s/' . $slug . '/entries/new', [
 ok('新建 POST 303', $r['status'] === 303, 'status=' . $r['status'] . ' body=' . mb_substr(strip_tags($r['body']), 0, 160));
 $loc = (string) ($r['headers']['location'] ?? '');
 ok('跳转目标是编辑页而非列表', (bool) preg_match('#/admin/s/' . preg_quote($slug, '#') . '/entries/[A-Za-z0-9]{6,}#', $loc), 'loc=' . $loc);
+$lst = http('GET', '/admin/s/' . $slug . '/posts');
+ok('行内次要操作收进「更多」菜单', str_contains($lst['body'], '更多 ▾') && str_contains($lst['body'], 'row-more-menu'));
+ok('列表不再有「快速编辑」', !str_contains($lst['body'], '快速编辑'));
 $entryId = '';
 if (preg_match('#/admin/s/[^/]+/entries/([A-Za-z0-9]{6,})#', $loc, $m)) {
     $entryId = $m[1];

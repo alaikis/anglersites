@@ -202,7 +202,6 @@ $colCount = 6 + ($colSlug === 'pages' ? 1 : 0);
             <button type="button" class="btn btn-sm ptree-move" data-id="<?= Str::h($rid) ?>" data-dir="up" title="上移">↑</button>
             <button type="button" class="btn btn-sm ptree-move" data-id="<?= Str::h($rid) ?>" data-dir="down" title="下移">↓</button>
             <a class="btn btn-sm" href="<?= Str::h($base) ?>/entries/<?= Str::h($rid) ?>" title="块编辑器">编辑</a>
-            <a class="btn btn-sm" href="<?= Str::h($base) ?>/entries/<?= Str::h($rid) ?>?partial=1" data-drawer="<?= Str::h($base) ?>/entries/<?= Str::h($rid) ?>?partial=1" data-title="快速编辑">快速编辑</a>
           </td>
         </tr>
       <?php endforeach; ?>
@@ -380,56 +379,59 @@ $colCount = 6 + ($colSlug === 'pages' ? 1 : 0);
                 </form>
               </div>
             <?php else: ?>
-              <div class="row" style="gap:var(--s2);justify-content:flex-end;flex-wrap:wrap">
+              <div class="row" style="gap:var(--s2);justify-content:flex-end;flex-wrap:wrap;align-items:center">
                 <a class="btn btn-sm btn-primary" href="<?= Str::h($base) ?>/entries/<?= Str::h($eid) ?>" title="Elementor 式块编辑器">编辑</a>
-                <a class="btn btn-sm" href="<?= Str::h($base) ?>/entries/<?= Str::h($eid) ?>?partial=1"
-                   data-drawer="<?= Str::h($base) ?>/entries/<?= Str::h($eid) ?>?partial=1"
-                   data-title="快速编辑">快速编辑</a>
-                <?php if ($published): ?>
-                  <form method="post" action="<?= Str::h($base) ?>/entries/<?= Str::h($eid) ?>/unpublish">
-                    <input type="hidden" name="_csrf" value="<?= Str::h(Auth::csrf()) ?>">
-                    <input type="hidden" name="back" value="/entries?collection=<?= Str::h($colSlug) ?>">
-                    <button class="btn btn-sm" type="submit">转为草稿</button>
-                  </form>
-                <?php else: ?>
-                  <form method="post" action="<?= Str::h($base) ?>/entries/<?= Str::h($eid) ?>/publish">
-                    <input type="hidden" name="_csrf" value="<?= Str::h(Auth::csrf()) ?>">
-                    <input type="hidden" name="back" value="/entries?collection=<?= Str::h($colSlug) ?>">
-                    <button class="btn btn-sm btn-primary" type="submit">发布</button>
-                  </form>
-                <?php endif; ?>
-                <?php if ($pending): ?>
-                  <form method="post" action="<?= Str::h($base) ?>/entries/<?= Str::h($eid) ?>/publish">
-                    <input type="hidden" name="_csrf" value="<?= Str::h(Auth::csrf()) ?>">
-                    <input type="hidden" name="back" value="/entries?collection=<?= Str::h($colSlug) ?>">
-                    <button class="btn btn-sm btn-primary" type="submit" title="把这版改动发布上线">发布改动</button>
-                  </form>
-                <?php endif; ?>
-                <form method="post" action="<?= Str::h($base) ?>/entries/<?= Str::h($eid) ?>/delete">
-                  <input type="hidden" name="_csrf" value="<?= Str::h(Auth::csrf()) ?>">
-                  <button class="btn btn-sm" type="submit" onclick="return confirm('移到回收站？')">移到回收站</button>
-                </form>
-                <?php if ($isHome): ?>
-                  <form method="post" action="<?= Str::h($base) ?>/home/clear">
-                    <input type="hidden" name="_csrf" value="<?= Str::h(Auth::csrf()) ?>">
-                    <input type="hidden" name="back" value="/entries?collection=<?= Str::h($colSlug) ?>">
-                    <button class="btn btn-sm" type="submit">取消首页</button>
-                  </form>
-                <?php else: ?>
-                  <form method="post" action="<?= Str::h($base) ?>/home">
-                    <input type="hidden" name="_csrf" value="<?= Str::h(Auth::csrf()) ?>">
-                    <input type="hidden" name="entry_id" value="<?= Str::h($eid) ?>">
-                    <input type="hidden" name="back" value="/entries?collection=<?= Str::h($colSlug) ?>">
-                    <button class="btn btn-sm" type="submit">设首页</button>
-                  </form>
-                <?php endif; ?>
                 <?php if ($vc > 0): ?>
                   <button class="btn btn-sm" type="button" data-ev-toggle="ev-<?= Str::h($eid) ?>"
                           data-count="<?= $vc ?>" aria-expanded="false"
                           aria-controls="ev-<?= Str::h($eid) ?>">变体 <?= $vc ?> ▾</button>
-                <?php else: ?>
-                  <a class="btn btn-sm" href="<?= Str::h($base) ?>/entries/<?= Str::h($eid) ?>/variants">配变体</a>
                 <?php endif; ?>
+                <details class="row-more" style="position:relative">
+                  <summary class="btn btn-sm" style="list-style:none;cursor:pointer" title="更多操作">更多 ▾</summary>
+                  <div class="row-more-menu">
+                    <?php if ($pending): ?>
+                      <form method="post" action="<?= Str::h($base) ?>/entries/<?= Str::h($eid) ?>/publish">
+                        <input type="hidden" name="_csrf" value="<?= Str::h(Auth::csrf()) ?>">
+                        <input type="hidden" name="back" value="/entries?collection=<?= Str::h($colSlug) ?>">
+                        <button type="submit">发布改动</button>
+                      </form>
+                    <?php endif; ?>
+                    <?php if ($published): ?>
+                      <form method="post" action="<?= Str::h($base) ?>/entries/<?= Str::h($eid) ?>/unpublish">
+                        <input type="hidden" name="_csrf" value="<?= Str::h(Auth::csrf()) ?>">
+                        <input type="hidden" name="back" value="/entries?collection=<?= Str::h($colSlug) ?>">
+                        <button type="submit">转为草稿</button>
+                      </form>
+                    <?php else: ?>
+                      <form method="post" action="<?= Str::h($base) ?>/entries/<?= Str::h($eid) ?>/publish">
+                        <input type="hidden" name="_csrf" value="<?= Str::h(Auth::csrf()) ?>">
+                        <input type="hidden" name="back" value="/entries?collection=<?= Str::h($colSlug) ?>">
+                        <button type="submit">发布</button>
+                      </form>
+                    <?php endif; ?>
+                    <?php if ($isHome): ?>
+                      <form method="post" action="<?= Str::h($base) ?>/home/clear">
+                        <input type="hidden" name="_csrf" value="<?= Str::h(Auth::csrf()) ?>">
+                        <input type="hidden" name="back" value="/entries?collection=<?= Str::h($colSlug) ?>">
+                        <button type="submit">取消首页</button>
+                      </form>
+                    <?php elseif ($colSlug === 'pages'): ?>
+                      <form method="post" action="<?= Str::h($base) ?>/home">
+                        <input type="hidden" name="_csrf" value="<?= Str::h(Auth::csrf()) ?>">
+                        <input type="hidden" name="entry_id" value="<?= Str::h($eid) ?>">
+                        <input type="hidden" name="back" value="/entries?collection=<?= Str::h($colSlug) ?>">
+                        <button type="submit">设为首页</button>
+                      </form>
+                    <?php endif; ?>
+                    <form method="post" action="<?= Str::h($base) ?>/entries/<?= Str::h($eid) ?>/delete">
+                      <input type="hidden" name="_csrf" value="<?= Str::h(Auth::csrf()) ?>">
+                      <button type="submit" onclick="return confirm('移到回收站？')">移到回收站</button>
+                    </form>
+                    <form method="get" action="<?= Str::h($base) ?>/entries/<?= Str::h($eid) ?>/variants" style="margin:0">
+                      <button type="submit"><?= $vc > 0 ? '管理变体' : '配变体' ?></button>
+                    </form>
+                  </div>
+                </details>
               </div>
             <?php endif; ?>
           </td>

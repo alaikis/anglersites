@@ -917,3 +917,17 @@ body.blk-fullscreen .blk-fs-toolbar{display:flex}
 .blk-contact-form-title{margin:0 0 var(--s3);font-size:16px}
 .blk-shortcode{font-size:inherit}
 @media (max-width:560px){.blk-carousel-slide{flex-basis:85%;height:auto}.blk-image-box,.blk-icon-box{max-width:100%}}
+/* 列表行「更多」下拉：把次要操作收进菜单，行内只留 编辑 + 变体 */
+.row-more > summary { list-style: none; }
+.row-more > summary::-webkit-details-marker { display: none; }
+.row-more-menu {
+  position: absolute; right: 0; top: calc(100% + 6px); z-index: 60;
+  min-width: 190px; background: #fff; border: 1px solid var(--c-border);
+  border-radius: 10px; box-shadow: 0 10px 30px rgba(0, 0, 0, .14); padding: 6px; text-align: left;
+}
+.row-more-menu form { margin: 0; }
+.row-more-menu button {
+  display: block; width: 100%; text-align: left; border: 0; background: none;
+  padding: 7px 10px; border-radius: 6px; cursor: pointer; font-size: 13px; color: var(--c-text, #111827);
+}
+.row-more-menu button:hover { background: #f3f4f6; }
