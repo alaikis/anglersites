@@ -458,6 +458,18 @@ Meta（Facebook）一键接入：
 5. `ad_response_create` 创建兜底下载（`type=download`，`payload.asset_ref` 指向资产）与条件响应（`conditions` 用灵魂/变体同款条件语法）。
 6. 调权重/优先级/状态用 `ad_response_update`，用 `ad_response_list` 核对。
 
+## 5.14 本体 / 分身（响应）编辑规则（强制）
+
+响应血缘：`parent_id` 为空 = **本体**（原始响应）；非空 = **分身**（替身，沿用本体载荷、只覆盖差异字段）。后台列表用「本体/分身」徽章标明，并显示分身所属的本体。
+
+编辑任何响应前：
+1. 先调 `ad_response_edit_targets(slot)`，拿到 `origins`（本体）与 `doppelgangers`（分身）。
+2. 若 `has_doppelgangers = true`，**必须先让用户用单选（radio/select）确认**：编辑原体，还是哪一个分身（逐个列出名称）。
+3. 用户选定后，把所选 `id` 传给 `ad_response_update(id=...)`。**不得自行挑一个、不得批量猜**。
+4. 无分身时直接编辑本体即可。
+
+创建分身时 `ad_response_create` 的 `parent_id` 传所选本体 id；`ad_response_update` 的 `parent_id` 留空即改回本体。
+
 ## 6. 错误码
 
 - `UNAUTHENTICATED`：令牌没带上或已失效。
@@ -1295,6 +1307,12 @@ MD;
             [
                 'name' => 'ad_response_list',
                 'description' => '列出某响应槽下的条件响应与兜底响应',
+                'scope' => 'site:read',
+                'inputSchema' => $obj(['slot' => $str('响应槽 ref 或 ID')], ['slot']),
+            ],
+            [
+                'name' => 'ad_response_edit_targets',
+                'description' => '编辑响应前必读：列出该响应槽下的「本体」与所有「分身」，用于让用户用单选确认要编辑原体还是哪个分身。has_doppelgangers=true 时必须先让用户单选，再用所选 id 调 ad_response_update；不要自行挑一个',
                 'scope' => 'site:read',
                 'inputSchema' => $obj(['slot' => $str('响应槽 ref 或 ID')], ['slot']),
             ],
@@ -2558,6 +2576,35 @@ MD;
                     $out[] = self::shapeResponse($row);
                 }
                 return ['slot' => self::shapeSlot($slot), 'responses' => $out];
+
+            case 'ad_response_edit_targets':
+                $slot = self::resolveSlot($sid, (string) ($in['slot'] ?? ''));
+                $all = ResponsePool::listOf($sid, (string) $slot['id']);
+                $nameById = [];
+                foreach ($all as $r0) {
+                    $nameById[(string) $r0['id']] = (string) ($r0['name'] ?? '');
+                }
+                $origins = [];
+                $dopps = [];
+                foreach ($all as $r0) {
+                    $it = ['id' => (string) $r0['id'], 'name' => (string) ($r0['name'] ?? ''), 'type' => (string) ($r0['type'] ?? ''), 'status' => (string) ($r0['status'] ?? '')];
+                    if (empty($r0['parent_id'])) {
+                        $origins[] = $it;
+                    } else {
+                        $it['parent_id'] = (string) $r0['parent_id'];
+                        $it['parent_name'] = $nameById[(string) $r0['parent_id']] ?? '';
+                        $dopps[] = $it;
+                    }
+                }
+                return [
+                    'slot' => self::shapeSlot($slot),
+                    'origins' => $origins,
+                    'doppelgangers' => $dopps,
+                    'has_doppelgangers' => $dopps !== [],
+                    'note' => $dopps === []
+                        ? '无分身：直接编辑任意本体（ad_response_update 传 id）。'
+                        : '存在分身：请让用户用单选确认编辑原体还是哪个分身（列出 origins + doppelgangers），再调 ad_response_update 传所选 id；不要自行挑一个。',
+                ];
 
             case 'ad_response_create':
                 $slot = self::resolveSlot($sid, (string) ($in['slot'] ?? ''));

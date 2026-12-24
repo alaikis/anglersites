@@ -155,7 +155,10 @@ $payloadText = static function ($raw): string {
       </div>
 
       <div class="card" style="margin-bottom:var(--s4)">
-        <div style="padding:var(--s3) var(--s4);border-bottom:1px solid var(--c-border)"><b>响应条目</b></div>
+        <div style="padding:var(--s3) var(--s4);border-bottom:1px solid var(--c-border)">
+          <b>响应条目</b>
+          <div class="muted" style="font-size:12px;margin-top:4px">血缘：<span class="badge badge-success">本体</span> = 原始响应；<span class="badge badge-warn">分身</span> = 替身，沿用本体载荷、只覆盖差异字段；编辑分身只改它自己，不动本体。</div>
+        </div>
         <?php if (!$list): ?>
           <div class="empty"><p>这个槽还是空的。下面加第一条。</p></div>
         <?php else: ?>
@@ -176,7 +179,15 @@ $payloadText = static function ($raw): string {
                 </td>
                 <td><?= Str::h($types[(string) $r['type']] ?? (string) $r['type']) ?></td>
                 <td class="mono"><?= Str::h((string) ($r['group_key'] ?: '-')) ?></td>
-                <td><?= !empty($r['parent_id']) ? '<span class="badge badge-muted">替身</span>' : '<span class="muted" style="font-size:11.5px">本体</span>' ?></td>
+                <td>
+                  <?php if (!empty($r['parent_id'])): ?>
+                    <?php $pn = ''; foreach ($list as $r2) { if ((string) $r2['id'] === (string) $r['parent_id']) { $pn = (string) $r2['name']; break; } } ?>
+                    <span class="badge badge-warn">分身</span>
+                    <div class="muted" style="font-size:11px">← 本体：<?= Str::h($pn !== '' ? $pn : (string) $r['parent_id']) ?></div>
+                  <?php else: ?>
+                    <span class="badge badge-success">本体</span>
+                  <?php endif; ?>
+                </td>
                 <td><?= (int) $r['priority'] ?></td>
                 <td><?= (int) $r['weight'] ?><?= (int) $r['is_fallback'] === 1 ? ' <span class="badge badge-muted">兜底</span>' : '' ?></td>
                 <td><span class="badge badge-muted"><?= Str::h((string) $r['status']) ?></span></td>
@@ -214,7 +225,12 @@ $payloadText = static function ($raw): string {
               <?php foreach ($types as $k => $v): ?><option value="<?= Str::h($k) ?>"><?= Str::h($v) ?></option><?php endforeach; ?>
             </select>
             <input class="input mono" name="group_key" placeholder="分身池(可空)" style="width:120px" maxlength="32">
-            <input class="input mono" name="parent_id" placeholder="本体ID(替身才填)" style="width:150px">
+            <select class="input mono" name="parent_id" style="width:180px" title="作为分身时选择本体；选「无」即本体">
+              <option value="">无（作为本体）</option>
+              <?php foreach ($list as $r0): if (!empty($r0['parent_id'])) { continue; } ?>
+                <option value="<?= Str::h((string) $r0['id']) ?>">分身于：<?= Str::h((string) $r0['name']) ?></option>
+              <?php endforeach; ?>
+            </select>
             <input class="input" name="priority" type="number" value="100" style="width:90px" title="优先级">
             <input class="input" name="weight" type="number" value="100" style="width:90px" title="权重">
             <select class="input" name="status" style="width:100px">
