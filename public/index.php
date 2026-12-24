@@ -226,6 +226,7 @@ $r->get('/admin/s/{site}/entries/{id}/slots', [Admin::class, 'entrySlots']);
 $r->post('/admin/s/{site}/entries/{id}/slots', [Admin::class, 'entrySlotsSave']);
 $r->get('/admin/s/{site}/entries/{id}', [Admin::class, 'entryEdit']);
 $r->post('/admin/s/{site}/entries/bulk', [Admin::class, 'entriesBulk']);
+$r->post('/admin/s/{site}/entries/publish-dirty', [Admin::class, 'entriesPublishDirty']);
 $r->post('/admin/s/{site}/entries/{id}', [Admin::class, 'entryUpdate']);
 $r->post('/admin/s/{site}/entries/{id}/publish', [Admin::class, 'entryPublish']);
 $r->post('/admin/s/{site}/entries/{id}/unpublish', [Admin::class, 'entryUnpublish']);

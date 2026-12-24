@@ -939,6 +939,7 @@ final class Admin
             'treeMode' => $treeMode,
             'pageTree' => $pageTree,
             'counts' => Entries::statusCounts($sid, $collection),
+            'pendingCount' => Entries::dirtyCount($sid, $collection),
             'home_id' => Home::currentEntryId($sid),
             'variants' => Variants::listOf($sid),
             'souls' => Souls::listOf($sid),
@@ -1243,6 +1244,22 @@ final class Admin
     }
 
     /** 批量操作：trash / restore / publish / unpublish / delete */
+    /** 一键发布当前集合里所有「已发布但有改动」的条目 */
+    public static function entriesPublishDirty(array $args): void
+    {
+        Auth::assertCsrf();
+        $c = self::ctx((string) $args['site'], 'entries');
+        $sid = (string) $c['site']['id'];
+        $in = Req::body();
+        $colSlug = trim((string) ($in['collection'] ?? 'posts'));
+        $collection = Collections::get($sid, $colSlug);
+        $n = Entries::publishDirty($sid, $collection);
+        self::go(
+            (string) $c['site']['slug'],
+            '/entries?collection=' . rawurlencode($colSlug),
+            $n > 0 ? '已发布 ' . $n . ' 条改动' : '没有待发布的改动'
+        );
+    }
     public static function entriesBulk(array $args): void
     {
         Auth::assertCsrf();

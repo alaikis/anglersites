@@ -84,6 +84,14 @@ $colCount = 6 + ($colSlug === 'pages' ? 1 : 0);
     <?php if ($colSlug === 'pages'): ?>
       <a class="btn btn-sm" href="<?= Str::h($listPath) ?><?= $treeMode ? '' : '?tree=1' ?>"><?= $treeMode ? '列表视图' : '层级视图' ?></a>
     <?php endif; ?>
+    <?php if (!empty($pendingCount)): ?>
+      <form method="post" action="<?= Str::h($base) ?>/entries/publish-dirty" style="margin:0"
+            onsubmit="return confirm('把当前内容类型里所有「有未发布改动」的已发布条目一次性发布？')">
+        <input type="hidden" name="_csrf" value="<?= Str::h(Auth::csrf()) ?>">
+        <input type="hidden" name="collection" value="<?= Str::h($colSlug) ?>">
+        <button class="btn btn-sm btn-primary" type="submit">发布全部改动（<?= (int) $pendingCount ?>）</button>
+      </form>
+    <?php endif; ?>
     <a class="btn" href="<?= Str::h($base) ?>/entries/new?collection=<?= Str::h($colSlug) ?>&amp;partial=1"
        data-drawer="<?= Str::h($base) ?>/entries/new?collection=<?= Str::h($colSlug) ?>&amp;partial=1"
        data-title="快速新建">快速新建</a>
@@ -260,7 +268,7 @@ $colCount = 6 + ($colSlug === 'pages' ? 1 : 0);
         <option value="delete">永久删除</option>
       <?php else: ?>
         <option value="trash">移到回收站</option>
-        <option value="publish">发布</option>
+        <option value="publish">发布（含未发布改动）</option>
         <option value="unpublish">转为草稿</option>
       <?php endif; ?>
     </select>
@@ -375,6 +383,13 @@ $colCount = 6 + ($colSlug === 'pages' ? 1 : 0);
                     <input type="hidden" name="_csrf" value="<?= Str::h(Auth::csrf()) ?>">
                     <input type="hidden" name="back" value="/entries?collection=<?= Str::h($colSlug) ?>">
                     <button class="btn btn-sm btn-primary" type="submit">发布</button>
+                  </form>
+                <?php endif; ?>
+                <?php if ($pending): ?>
+                  <form method="post" action="<?= Str::h($base) ?>/entries/<?= Str::h($eid) ?>/publish">
+                    <input type="hidden" name="_csrf" value="<?= Str::h(Auth::csrf()) ?>">
+                    <input type="hidden" name="back" value="/entries?collection=<?= Str::h($colSlug) ?>">
+                    <button class="btn btn-sm btn-primary" type="submit" title="把这版改动发布上线">发布改动</button>
                   </form>
                 <?php endif; ?>
                 <form method="post" action="<?= Str::h($base) ?>/entries/<?= Str::h($eid) ?>/delete">
