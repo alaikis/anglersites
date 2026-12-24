@@ -84,12 +84,25 @@ $colCount = 6 + ($colSlug === 'pages' ? 1 : 0);
     <?php if ($colSlug === 'pages'): ?>
       <a class="btn btn-sm" href="<?= Str::h($listPath) ?><?= $treeMode ? '' : '?tree=1' ?>"><?= $treeMode ? '列表视图' : '层级视图' ?></a>
     <?php endif; ?>
-    <?php if (!empty($pendingCount)): ?>
+    <?php
+      $filterActive = $q !== '' || $from !== '' || $to !== '' || $term !== '' || ($status !== '' && $status !== 'all');
+      $btnCount = $filterActive ? (int) ($filteredPendingCount ?? 0) : (int) ($pendingCount ?? 0);
+    ?>
+    <?php if ($btnCount > 0): ?>
       <form method="post" action="<?= Str::h($base) ?>/entries/publish-dirty" style="margin:0"
-            onsubmit="return confirm('把当前内容类型里所有「有未发布改动」的已发布条目一次性发布？')">
+            onsubmit="return confirm('发布当前筛选里所有「有未发布改动」的已发布条目？')">
         <input type="hidden" name="_csrf" value="<?= Str::h(Auth::csrf()) ?>">
         <input type="hidden" name="collection" value="<?= Str::h($colSlug) ?>">
-        <button class="btn btn-sm btn-primary" type="submit">发布全部改动（<?= (int) $pendingCount ?>）</button>
+        <?php if ($filterActive): ?>
+          <input type="hidden" name="q" value="<?= Str::h($q) ?>">
+          <input type="hidden" name="status" value="<?= Str::h($status) ?>">
+          <input type="hidden" name="from" value="<?= Str::h($from) ?>">
+          <input type="hidden" name="to" value="<?= Str::h($to) ?>">
+          <input type="hidden" name="term" value="<?= Str::h($term) ?>">
+        <?php endif; ?>
+        <button class="btn btn-sm btn-primary" type="submit">
+          <?= $filterActive ? '发布当前筛选的改动' : '发布全部改动' ?>（<?= $btnCount ?>）
+        </button>
       </form>
     <?php endif; ?>
     <a class="btn" href="<?= Str::h($base) ?>/entries/new?collection=<?= Str::h($colSlug) ?>&amp;partial=1"

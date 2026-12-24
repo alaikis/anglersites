@@ -102,6 +102,19 @@ if (!preg_match('/name="_csrf"\s+value="([^"]+)"/', $list['body'], $m)) {
 }
 $csrf = $m[1];
 
+/* 2a. 只发布当前筛选结果 */
+$d = 'e-d-' . $stamp;
+$mk($d, 'd-' . $stamp, 'published', ['title' => 'D', 'body' => '<p>D</p>'], ['title' => 'alpha 专属', 'body' => '<p>alpha</p>']);
+$fl = http2('GET', $base . '/admin/s/' . $slug . '/posts?q=alpha', $host);
+ok('筛选后按钮变成「发布当前筛选的改动（1）」', str_contains($fl['body'], '发布当前筛选的改动（1）'), '');
+ok('筛选后不再显示「发布全部改动」', !str_contains($fl['body'], '发布全部改动（'));
+$fp = http2('POST', $base . '/admin/s/' . $slug . '/entries/publish-dirty', $host, http_build_query([
+    '_csrf' => $csrf, 'collection' => 'posts', 'q' => 'alpha',
+]));
+ok('按筛选发布返回跳转', in_array($fp['status'], [302, 303], true), 'status=' . $fp['status']);
+ok('筛选命中的条目已发布', str_contains((string) Db::val('SELECT data_json FROM entries WHERE id = ?', [$d]), 'alpha'));
+ok('筛选外的条目仍是待发布', Entries::dirtyCount($siteId, $posts) === 1);
+
 /* 2. 一键发布全部改动 */
 $one = http2('POST', $base . '/admin/s/' . $slug . '/entries/publish-dirty', $host, http_build_query(['_csrf' => $csrf, 'collection' => 'posts']));
 ok('一键发布返回跳转', in_array($one['status'], [302, 303], true), 'status=' . $one['status']);

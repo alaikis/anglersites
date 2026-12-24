@@ -940,6 +940,9 @@ final class Admin
             'pageTree' => $pageTree,
             'counts' => Entries::statusCounts($sid, $collection),
             'pendingCount' => Entries::dirtyCount($sid, $collection),
+            'filteredPendingCount' => Entries::dirtyCount($sid, $collection, [
+                'q' => $q, 'status' => $status, 'from' => $from, 'to' => $to, 'term' => $term,
+            ]),
             'home_id' => Home::currentEntryId($sid),
             'variants' => Variants::listOf($sid),
             'souls' => Souls::listOf($sid),
@@ -1253,11 +1256,19 @@ final class Admin
         $in = Req::body();
         $colSlug = trim((string) ($in['collection'] ?? 'posts'));
         $collection = Collections::get($sid, $colSlug);
-        $n = Entries::publishDirty($sid, $collection);
+        $filters = [
+            'q' => trim((string) ($in['q'] ?? '')),
+            'status' => trim((string) ($in['status'] ?? '')),
+            'from' => trim((string) ($in['from'] ?? '')),
+            'to' => trim((string) ($in['to'] ?? '')),
+            'term' => trim((string) ($in['term'] ?? '')),
+        ];
+        $filtered = implode('', $filters) !== '';
+        $n = Entries::publishDirty($sid, $collection, $filters);
         self::go(
             (string) $c['site']['slug'],
             '/entries?collection=' . rawurlencode($colSlug),
-            $n > 0 ? '已发布 ' . $n . ' 条改动' : '没有待发布的改动'
+            $n > 0 ? '已发布 ' . $n . ' 条改动' . ($filtered ? '（按当前筛选）' : '') : '没有待发布的改动'
         );
     }
     public static function entriesBulk(array $args): void

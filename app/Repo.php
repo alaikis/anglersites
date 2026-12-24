@@ -636,24 +636,18 @@ final class Entries
     }
 
     /** 后台列表：状态筛选（''/all、published、draft、trashed）+ 日期范围(更新日) + 分类(term) + 当前集合内全文搜索 */
-    /** 已发布但有未上线改动的条数（列表顶部「发布全部改动」用） */
-    public static function dirtyCount(string $siteId, array $collection): int
+    /** 已发布但有未上线改动的条数；可叠加列表筛选（q/status/from/to/term） */
+    public static function dirtyCount(string $siteId, array $collection, array $filters = []): int
     {
-        return (int) Db::val(
-            "SELECT COUNT(*) FROM entries WHERE site_id = ? AND collection_id = ? AND deleted_at IS NULL
-             AND status = 'published' AND draft_json IS NOT NULL AND draft_json <> '' AND draft_json <> data_json",
-            [$siteId, (string) ($collection['id'] ?? '')]
-        );
+        [$where, $args] = self::dirtyWhere($siteId, $collection, $filters);
+        return (int) Db::val("SELECT COUNT(*) FROM entries e WHERE {$where}", $args);
     }
 
-    /** 把当前集合里所有「已发布但有改动」的条目一次性发布，返回成功条数 */
-    public static function publishDirty(string $siteId, array $collection): int
+    /** 发布「已发布但有改动」的条目；给了筛选就只发当前筛选结果，返回成功条数 */
+    public static function publishDirty(string $siteId, array $collection, array $filters = []): int
     {
-        $rows = Db::all(
-            "SELECT id FROM entries WHERE site_id = ? AND collection_id = ? AND deleted_at IS NULL
-             AND status = 'published' AND draft_json IS NOT NULL AND draft_json <> '' AND draft_json <> data_json",
-            [$siteId, (string) ($collection['id'] ?? '')]
-        );
+        [$where, $args] = self::dirtyWhere($siteId, $collection, $filters);
+        $rows = Db::all("SELECT e.id FROM entries e WHERE {$where}", $args);
         $n = 0;
         foreach ($rows as $r) {
             try {
@@ -664,6 +658,29 @@ final class Entries
             }
         }
         return $n;
+    }
+
+    /** dirty 条目的 WHERE：复用列表筛选 + 已发布/有改动 */
+    private static function dirtyWhere(string $siteId, array $collection, array $f): array
+    {
+        $args = [];
+        $where = self::entryFilterWhere(
+            $siteId,
+            $collection,
+            (string) ($f['status'] ?? ''),
+            (string) ($f['from'] ?? ''),
+            (string) ($f['to'] ?? ''),
+            (string) ($f['term'] ?? ''),
+            $args
+        );
+        $where .= " AND e.status = 'published' AND e.draft_json IS NOT NULL AND e.draft_json <> '' AND e.draft_json <> e.data_json";
+        $q = trim((string) ($f['q'] ?? ''));
+        if ($q !== '') {
+            $like = '%' . $q . '%';
+            $where .= ' AND (e.slug LIKE ? OR e.data_json LIKE ? OR e.draft_json LIKE ?)';
+            array_push($args, $like, $like, $like);
+        }
+        return [$where, $args];
     }
     public static function adminList(string $siteId, array $collection, int $page = 1, int $per = 20, string $q = '', string $status = '', string $from = '', string $to = '', string $term = ''): array
     {
