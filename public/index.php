@@ -370,6 +370,8 @@ $r->post('/admin/s/{site}/responses/slots/{ref}/seed', [Admin::class, 'responseS
 $r->post('/admin/s/{site}/responses/slots/{ref}/groups/{key}/toggle', [Admin::class, 'responseGroupToggle']);
 $r->post('/admin/s/{site}/responses/slots/{ref}/groups/{key}/delete', [Admin::class, 'responseGroupDelete']);
 $r->post('/admin/s/{site}/responses', [Admin::class, 'responseCreate']);
+$r->get('/admin/s/{site}/responses/{id}/edit', [Admin::class, 'responseEdit']);
+$r->post('/admin/s/{site}/responses/{id}', [Admin::class, 'responseUpdate']);
 $r->post('/admin/s/{site}/responses/{id}/toggle', [Admin::class, 'responseToggle']);
 $r->post('/admin/s/{site}/responses/{id}/delete', [Admin::class, 'responseDelete']);
 

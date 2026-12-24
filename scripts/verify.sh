@@ -47,6 +47,8 @@ echo "-- 专项：entry_page_test --"
 php tests/entry_page_test.php "${BASE}" || FAIL=1
 echo "-- 专项：response_test（响应池/资产/镜像/slug 路由）--"
 php tests/response_test.php "${BASE}" || FAIL=1
+echo "-- 专项：responses_collapse_test（本体/分身折叠与编辑页）--"
+php tests/responses_collapse_test.php "${BASE}" || FAIL=1
 echo "-- 专项：doppel_test（影分身粘性/策略/熔断/来源分池）--"
 php tests/doppel_test.php "${BASE}" || FAIL=1
 echo "-- 专项：bot_test（机器判定档位/条件隔离/统计口径）--"

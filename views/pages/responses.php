@@ -162,16 +162,64 @@ $payloadText = static function ($raw): string {
         <?php if (!$list): ?>
           <div class="empty"><p>这个槽还是空的。下面加第一条。</p></div>
         <?php else: ?>
+          <?php
+          $idSet = [];
+          foreach ($list as $r) { $idSet[(string) $r['id']] = true; }
+          $origins = [];
+          $byParent = [];
+          $orphans = [];
+          foreach ($list as $r) {
+              $pid = (string) ($r['parent_id'] ?? '');
+              if ($pid === '') { $origins[] = $r; continue; }
+              if (isset($idSet[$pid])) { $byParent[$pid][] = $r; } else { $orphans[] = $r; }
+          }
+          $originCount = count($origins) + count($orphans);
+          $dvCount = count($list) - $originCount;
+          $groupTitle = static function (string $key) use ($groups): string {
+              if ($key === '') { return '未分组'; }
+              $g = $groups[$key] ?? null;
+              $name = $g !== null ? trim((string) ($g['name'] ?? '')) : '';
+              return $name === '' ? $key : $key . ' · ' . $name;
+          };
+          $groupOrder = static function (array $rows) use ($groups): array {
+              $buckets = [];
+              foreach ($rows as $r) { $buckets[(string) ($r['group_key'] ?? '')][] = $r; }
+              $ordered = [];
+              foreach ($groups as $k => $g) {
+                  $k = (string) $k;
+                  if (isset($buckets[$k])) { $ordered[$k] = $buckets[$k]; unset($buckets[$k]); }
+              }
+              foreach ($buckets as $k => $v) { $ordered[(string) $k] = $v; }
+              return $ordered;
+          };
+          $dvActions = static function (array $r) use ($base, $current): string {
+              $id = Str::h((string) $r['id']);
+              $active = (string) $r['status'] === 'active';
+              return '<div class="row" style="gap:var(--s2)">'
+                  . '<a class="btn btn-sm" target="_blank" rel="noopener" href="' . Str::h(ResponsePool::previewUrl($current, (string) $r['id'])) . '">预览</a>'
+                  . '<a class="btn btn-sm" href="' . Str::h($base) . '/responses/' . $id . '/edit">编辑</a>'
+                  . '<form method="post" action="' . Str::h($base) . '/responses/' . $id . '/toggle" style="margin:0">'
+                  . '<input type="hidden" name="_csrf" value="' . Str::h(Auth::csrf()) . '">'
+                  . '<button class="btn btn-sm" type="submit">' . ($active ? '停用' : '启用') . '</button></form>'
+                  . '<form method="post" action="' . Str::h($base) . '/responses/' . $id . '/delete" style="margin:0" onsubmit="return confirm(\'删除这个分身？\')">'
+                  . '<input type="hidden" name="_csrf" value="' . Str::h(Auth::csrf()) . '">'
+                  . '<button class="btn btn-sm" type="submit">删除</button></form>'
+                  . '</div>';
+          };
+          ?>
+          <div class="muted" style="padding:var(--s2) var(--s4);font-size:12px">
+            本体 <?= $originCount ?> 条 · 分身 <?= $dvCount ?> 条。默认只列本体，点「分身 N」按响应组展开查看与编辑。
+          </div>
           <table>
             <thead>
             <tr>
               <th>名称</th><th style="width:80px">类型</th><th style="width:80px">响应组</th><th style="width:60px">血缘</th>
               <th style="width:70px">优先级</th><th style="width:70px">权重</th>
-              <th style="width:90px">状态</th><th style="width:70px">命中</th><th style="width:230px">操作</th>
+              <th style="width:90px">状态</th><th style="width:70px">命中</th><th style="width:290px">操作</th>
             </tr>
             </thead>
             <tbody>
-            <?php foreach ($list as $r): ?>
+            <?php foreach ($origins as $r): $rid = (string) $r['id']; $kids = $byParent[$rid] ?? []; ?>
               <tr>
                 <td>
                   <div><?= Str::h((string) $r['name']) ?></div>
@@ -179,15 +227,7 @@ $payloadText = static function ($raw): string {
                 </td>
                 <td><?= Str::h($types[(string) $r['type']] ?? (string) $r['type']) ?></td>
                 <td class="mono"><?= Str::h((string) ($r['group_key'] ?: '-')) ?></td>
-                <td>
-                  <?php if (!empty($r['parent_id'])): ?>
-                    <?php $pn = ''; foreach ($list as $r2) { if ((string) $r2['id'] === (string) $r['parent_id']) { $pn = (string) $r2['name']; break; } } ?>
-                    <span class="badge badge-warn">分身</span>
-                    <div class="muted" style="font-size:11px">← 本体：<?= Str::h($pn !== '' ? $pn : (string) $r['parent_id']) ?></div>
-                  <?php else: ?>
-                    <span class="badge badge-success">本体</span>
-                  <?php endif; ?>
-                </td>
+                <td><span class="badge badge-success">本体</span></td>
                 <td><?= (int) $r['priority'] ?></td>
                 <td><?= (int) $r['weight'] ?><?= (int) $r['is_fallback'] === 1 ? ' <span class="badge badge-muted">兜底</span>' : '' ?></td>
                 <td><span class="badge badge-muted"><?= Str::h((string) $r['status']) ?></span></td>
@@ -195,22 +235,97 @@ $payloadText = static function ($raw): string {
                 <td>
                   <div class="row" style="gap:var(--s2)">
                     <a class="btn btn-sm" target="_blank" rel="noopener"
-                       href="<?= Str::h(ResponsePool::previewUrl($current, (string) $r['id'])) ?>">预览</a>
-                    <form method="post" action="<?= Str::h($base) ?>/responses/<?= Str::h((string) $r['id']) ?>/toggle" style="margin:0">
+                       href="<?= Str::h(ResponsePool::previewUrl($current, $rid)) ?>">预览</a>
+                    <a class="btn btn-sm" href="<?= Str::h($base) ?>/responses/<?= Str::h($rid) ?>/edit">编辑</a>
+                    <form method="post" action="<?= Str::h($base) ?>/responses/<?= Str::h($rid) ?>/toggle" style="margin:0">
                       <input type="hidden" name="_csrf" value="<?= Str::h(Auth::csrf()) ?>">
                       <button class="btn btn-sm" type="submit"><?= (string) $r['status'] === 'active' ? '停用' : '启用' ?></button>
                     </form>
-                    <form method="post" action="<?= Str::h($base) ?>/responses/<?= Str::h((string) $r['id']) ?>/delete" style="margin:0"
+                    <form method="post" action="<?= Str::h($base) ?>/responses/<?= Str::h($rid) ?>/delete" style="margin:0"
                           onsubmit="return confirm('删除这条响应？')">
                       <input type="hidden" name="_csrf" value="<?= Str::h(Auth::csrf()) ?>">
                       <button class="btn btn-sm" type="submit">删除</button>
                     </form>
+                    <?php if ($kids): ?>
+                      <button class="btn btn-sm" type="button" data-dv-toggle="dv-<?= Str::h($rid) ?>"
+                              data-count="<?= count($kids) ?>" aria-expanded="false"
+                              aria-controls="dv-<?= Str::h($rid) ?>">分身 <?= count($kids) ?> ▾</button>
+                    <?php endif; ?>
                   </div>
                 </td>
+              </tr>
+              <?php if ($kids): ?>
+                <tr id="dv-<?= Str::h($rid) ?>" hidden>
+                  <td colspan="9" style="padding:0 var(--s4) var(--s3);background:var(--c-bg-subtle,transparent)">
+                    <?php foreach ($groupOrder($kids) as $gk => $grows): ?>
+                      <details class="dv-group" open style="margin-top:var(--s2)">
+                        <summary class="muted" style="cursor:pointer;font-size:12px">
+                          响应组 <span class="mono"><?= Str::h($groupTitle($gk)) ?></span> · <?= count($grows) ?> 个分身
+                        </summary>
+                        <table style="margin-top:var(--s2)">
+                          <thead>
+                          <tr>
+                            <th>分身名称</th><th style="width:80px">类型</th><th style="width:70px">优先级</th>
+                            <th style="width:70px">权重</th><th style="width:90px">状态</th><th style="width:70px">命中</th>
+                            <th style="width:230px">操作</th>
+                          </tr>
+                          </thead>
+                          <tbody>
+                          <?php foreach ($grows as $d): ?>
+                            <tr>
+                              <td>
+                                <div><?= Str::h((string) $d['name']) ?></div>
+                                <div class="muted mono" style="font-size:11px"><?= Str::h($payloadText($d['payload_json'] ?? '')) ?></div>
+                              </td>
+                              <td><?= Str::h($types[(string) $d['type']] ?? (string) $d['type']) ?></td>
+                              <td><?= (int) $d['priority'] ?></td>
+                              <td><?= (int) $d['weight'] ?><?= (int) $d['is_fallback'] === 1 ? ' <span class="badge badge-muted">兜底</span>' : '' ?></td>
+                              <td><span class="badge badge-warn">分身</span> <span class="badge badge-muted"><?= Str::h((string) $d['status']) ?></span></td>
+                              <td><?= (int) $d['hit_count'] ?></td>
+                              <td><?= $dvActions($d) ?></td>
+                            </tr>
+                          <?php endforeach; ?>
+                          </tbody>
+                        </table>
+                      </details>
+                    <?php endforeach; ?>
+                  </td>
+                </tr>
+              <?php endif; ?>
+            <?php endforeach; ?>
+            <?php foreach ($orphans as $r): ?>
+              <tr>
+                <td>
+                  <div><?= Str::h((string) $r['name']) ?></div>
+                  <div class="muted mono" style="font-size:11px"><?= Str::h($payloadText($r['payload_json'] ?? '')) ?></div>
+                </td>
+                <td><?= Str::h($types[(string) $r['type']] ?? (string) $r['type']) ?></td>
+                <td class="mono"><?= Str::h((string) ($r['group_key'] ?: '-')) ?></td>
+                <td><span class="badge badge-warn">分身</span><div class="muted" style="font-size:11px">所属本体已删除</div></td>
+                <td><?= (int) $r['priority'] ?></td>
+                <td><?= (int) $r['weight'] ?></td>
+                <td><span class="badge badge-muted"><?= Str::h((string) $r['status']) ?></span></td>
+                <td><?= (int) $r['hit_count'] ?></td>
+                <td><?= $dvActions($r) ?></td>
               </tr>
             <?php endforeach; ?>
             </tbody>
           </table>
+          <script>
+          (function () {
+            var btns = document.querySelectorAll('[data-dv-toggle]');
+            for (var i = 0; i < btns.length; i++) {
+              btns[i].addEventListener('click', function () {
+                var box = document.getElementById(this.getAttribute('data-dv-toggle'));
+                if (!box) { return; }
+                var open = box.hasAttribute('hidden');
+                if (open) { box.removeAttribute('hidden'); } else { box.setAttribute('hidden', ''); }
+                this.setAttribute('aria-expanded', open ? 'true' : 'false');
+                this.textContent = (open ? '收起分身 ' : '分身 ') + this.getAttribute('data-count') + (open ? ' ▴' : ' ▾');
+              });
+            }
+          })();
+          </script>
         <?php endif; ?>
       </div>
 

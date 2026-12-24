@@ -2920,6 +2920,80 @@ final class Admin
         self::goResponses((string) $c['site']['slug'], $slotRef, '响应已保存', '');
     }
 
+    /** 响应编辑页：本体/分身共用一张表单，改哪个就只动哪个 */
+    public static function responseEdit(array $args): void
+    {
+        $c = self::ctx((string) $args['site'], 'responses');
+        $sid = (string) $c['site']['id'];
+        $row = ResponsePool::get($sid, (string) $args['id']);
+        if ($row === null) {
+            self::goResponses((string) $c['site']['slug'], '', '', '响应不存在');
+            return;
+        }
+        $slotId = (string) $row['slot_id'];
+        $origins = [];
+        $kidsCount = 0;
+        foreach (ResponsePool::listOf($sid, $slotId) as $r) {
+            $pid = (string) ($r['parent_id'] ?? '');
+            if ($pid === (string) $row['id']) {
+                $kidsCount++;
+            }
+            if ($pid === '') {
+                $origins[] = $r;
+            }
+        }
+        $conds = json_decode((string) ($row['conditions_json'] ?? '{"all":[]}'), true);
+        Res::html(Views::admin('response_edit', [
+            'site' => $c['site'],
+            'slot' => Db::one('SELECT * FROM response_slots WHERE id = ? AND site_id = ?', [$slotId, $sid]),
+            'row' => $row,
+            'origins' => $origins,
+            'groups' => ResponsePool::groups($slotId),
+            'kidsCount' => $kidsCount,
+            'condsText' => is_array($conds) ? Conditions::toText($conds) : '',
+        ], $c, '编辑响应'));
+    }
+
+    public static function responseUpdate(array $args): void
+    {
+        $c = self::ctx((string) $args['site'], 'responses');
+        Auth::assertCsrf();
+        $sid = (string) $c['site']['id'];
+        $row = ResponsePool::get($sid, (string) $args['id']);
+        if ($row === null) {
+            self::goResponses((string) $c['site']['slug'], '', '', '响应不存在');
+            return;
+        }
+        $slotRef = self::slotRefOf($sid, (string) $row['slot_id']);
+        $in = Req::body();
+        $data = [
+            'name' => (string) ($in['name'] ?? ''),
+            'status' => (string) ($in['status'] ?? 'active'),
+            'priority' => (int) ($in['priority'] ?? 100),
+            'weight' => (int) ($in['weight'] ?? 100),
+            'is_fallback' => (int) ($in['is_fallback'] ?? 0) === 1 ? 1 : 0,
+            'group_key' => (string) ($in['group_key'] ?? $in['group'] ?? $in['pool_key'] ?? ''),
+        ];
+        if (array_key_exists('parent_id', $in) || array_key_exists('origin_id', $in)) {
+            $data['parent_id'] = (string) ($in['parent_id'] ?? $in['origin_id'] ?? '');
+        }
+        try {
+            $payload = self::payloadFromForm($in);
+            if ($payload !== '') {
+                $data['payload_json'] = $payload;
+            }
+            if ($data['is_fallback'] !== 1) {
+                $conds = Conditions::fromRequest($in);
+                $data['conditions_json'] = json_encode($conds, JSON_UNESCAPED_UNICODE);
+            }
+            ResponsePool::update($sid, (string) $row['id'], $data);
+        } catch (HttpError | ConditionsException $e) {
+            self::goResponses((string) $c['site']['slug'], $slotRef, '', $e->getMessage());
+            return;
+        }
+        self::goResponses((string) $c['site']['slug'], $slotRef, '响应已更新', '');
+    }
+
     public static function responseToggle(array $args): void
     {
         $c = self::ctx((string) $args['site'], 'responses');
