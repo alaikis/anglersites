@@ -631,7 +631,7 @@ final class Analytics
     /** 访问日志里记「本体/分身 + 命中规则」的列（迁移 38） */
     public const VARIANT_COLUMNS = ['variant_id', 'variant_name', 'variant_role', 'variant_source', 'rule_key', 'rule_text'];
 
-    /** 明细保留 30 天 / 汇总 400 天，这里的窗口只读汇总表，查询成本恒定 */
+    /** 明细默认永久保留（统计页可配置保留期或手动清理）；汇总 400 天，这里的窗口只读汇总表，查询成本恒定 */
     public static function summary(string $siteId, int $days = 30): array
     {
         $from = self::fromDay($days);
@@ -1274,6 +1274,7 @@ final class Analytics
         if ($isBot) {
             return;
         }
+        self::autoPrune($siteId);
         $day = Str::day();
         $path = substr((string) ($in['path'] ?? '/'), 0, 500);
         Db::q(
@@ -1348,6 +1349,53 @@ final class Analytics
             'rule_key' => $soulId,
             'rule_text' => $rule,
         ];
+    }
+
+    /** 日志保留天数：0 = 永久（默认）；仅清明细，聚合表不动 */
+    public static function retentionDays(string $siteId): int
+    {
+        try {
+            $v = Settings::get($siteId, 'analytics_retention_days');
+        } catch (Throwable $e) {
+            return 0;
+        }
+        return max(0, min(3650, (int) ($v ?? 0)));
+    }
+
+    public static function setRetention(string $siteId, int $days): void
+    {
+        Settings::set($siteId, 'analytics_retention_days', max(0, min(3650, $days)));
+    }
+
+    /** 清理 N 天前的访问明细（analytics_events）；返回删除条数 */
+    public static function prune(string $siteId, int $days): int
+    {
+        $days = max(1, min(3650, $days));
+        $cutoff = gmdate('Y-m-d', time() - $days * 86400);
+        try {
+            $st = Db::q('DELETE FROM analytics_events WHERE site_id = ? AND day < ?', [$siteId, $cutoff]);
+            return (int) $st->rowCount();
+        } catch (Throwable $e) {
+            return 0;
+        }
+    }
+
+    /** 配了保留期就每天自动清一次（第一个请求触发），0=永久不清理 */
+    private static function autoPrune(string $siteId): void
+    {
+        try {
+            $days = self::retentionDays($siteId);
+            if ($days < 1) {
+                return;
+            }
+            if ((string) (Settings::get($siteId, 'analytics_pruned_day') ?? '') === Str::day()) {
+                return;
+            }
+            self::prune($siteId, $days);
+            Settings::set($siteId, 'analytics_pruned_day', Str::day());
+        } catch (Throwable $e) {
+            // 清理失败不影响写入
+        }
     }
 
     /**

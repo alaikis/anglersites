@@ -49,6 +49,8 @@ echo "-- 专项：response_test（响应池/资产/镜像/slug 路由）--"
 php tests/response_test.php "${BASE}" || FAIL=1
 echo "-- 专项：analytics_variant_log_test（访问日志记本体/分身与命中规则）--"
 php tests/analytics_variant_log_test.php "${BASE}" || FAIL=1
+echo "-- 专项：analytics_prune_test（日志保留期/手动清理/CSRF）--"
+php tests/analytics_prune_test.php "${BASE}" || FAIL=1
 echo "-- 专项：responses_collapse_test（本体/分身折叠与编辑页）--"
 php tests/responses_collapse_test.php "${BASE}" || FAIL=1
 echo "-- 专项：entry_variants_inline_test（内容列表变体内联分组展开）--"

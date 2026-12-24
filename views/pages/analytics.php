@@ -6,6 +6,7 @@
 $adAttribution = $adAttribution ?? ['by_campaign' => [], 'by_platform' => [], 'recent' => []];
 $offsite = $offsite ?? ['by_target' => [], 'daily' => [], 'total' => 0];
 $pageHeat = $pageHeat ?? ['pages' => []];
+$retentionDays = (int) ($retentionDays ?? 0);
 $maxPv = 1;
 foreach ($daily as $d) {
     $maxPv = max($maxPv, (int) $d['pv']);
@@ -399,7 +400,31 @@ $pfLabels = Analytics::platformLabelMap();
   <div class="card">
     <div class="card-head">
       <h2>详细访问日志</h2>
-      <span class="muted" style="font-size:12.5px">共 <?= (int) ($logTotal ?? 0) ?> 条 · 近 <?= (int) $days ?> 天 · 按时间倒序 · 机器访问高亮</span>
+      <span class="muted" style="font-size:12.5px">共 <?= (int) ($logTotal ?? 0) ?> 条 · 近 <?= (int) $days ?> 天 · 明细<?= $retentionDays > 0 ? '保留 ' . $retentionDays . ' 天' : '永久保留' ?> · 按时间倒序 · 机器访问高亮</span>
+    </div>
+    <div class="card-pad" style="border-bottom:1px solid var(--c-border);display:flex;gap:var(--s3);flex-wrap:wrap;align-items:center">
+      <form method="post" action="/admin/s/<?= Str::h($site['slug']) ?>/analytics/retention" class="row" style="gap:var(--s2);align-items:center;margin:0">
+        <input type="hidden" name="_csrf" value="<?= Str::h(Auth::csrf()) ?>">
+        <span class="muted" style="font-size:12.5px">日志保留</span>
+        <select name="retention_days" style="width:auto">
+          <option value="0" <?= $retentionDays === 0 ? 'selected' : '' ?>>永久保留</option>
+          <?php foreach ([30, 90, 180, 365, 730] as $rd): ?>
+            <option value="<?= $rd ?>" <?= $retentionDays === $rd ? 'selected' : '' ?>>保留 <?= $rd ?> 天</option>
+          <?php endforeach; ?>
+        </select>
+        <button class="btn btn-sm" type="submit">保存保留期</button>
+      </form>
+      <form method="post" action="/admin/s/<?= Str::h($site['slug']) ?>/analytics/prune" class="row" style="gap:var(--s2);align-items:center;margin:0"
+            onsubmit="return confirm('清理选定天数前的访问日志明细？不可恢复（聚合数据保留）。')">
+        <input type="hidden" name="_csrf" value="<?= Str::h(Auth::csrf()) ?>">
+        <select name="days" style="width:auto">
+          <?php foreach ([30, 90, 180, 365] as $pd): ?>
+            <option value="<?= $pd ?>"><?= $pd ?> 天前</option>
+          <?php endforeach; ?>
+        </select>
+        <button class="btn btn-sm" type="submit">立即清理</button>
+      </form>
+      <span class="muted" style="font-size:11.5px">默认永久保留；设了保留期后每天自动清一次明细，聚合不受影响。</span>
     </div>
     <div class="card-pad" style="border-bottom:1px solid var(--c-border)">
       <form method="get" action="/admin/s/<?= Str::h($site['slug']) ?>/analytics" class="row" style="gap:var(--s2);flex-wrap:wrap;align-items:center">

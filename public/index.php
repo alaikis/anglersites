@@ -279,6 +279,8 @@ $r->get('/admin/s/{site}/media', [Admin::class, 'media']);
 $r->post('/admin/s/{site}/media', [Admin::class, 'mediaUpload']);
 $r->post('/admin/s/{site}/media/{id}/trash', [Admin::class, 'mediaTrash']);
 $r->get('/admin/s/{site}/analytics', [Admin::class, 'analytics']);
+$r->post('/admin/s/{site}/analytics/retention', [Admin::class, 'analyticsRetention']);
+$r->post('/admin/s/{site}/analytics/prune', [Admin::class, 'analyticsPrune']);
 $r->get('/admin/s/{site}/domains', [Admin::class, 'domains']);
 $r->post('/admin/s/{site}/domains', [Admin::class, 'domainAdd']);
 $r->post('/admin/s/{site}/domains/{id}/primary', [Admin::class, 'domainPrimary']);

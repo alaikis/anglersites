@@ -1582,9 +1582,50 @@ final class Admin
             'adAttribution' => Analytics::adAttribution($sid, $days, 20),
             'offsite' => Analytics::offsiteClickStats($sid, $days, 20),
             'pageHeat' => Analytics::pageHeat($sid, null, $days),
-            'days' => $days,
-            'limit' => $limit,
-        ], $c, '访问统计'));
+              'days' => $days,
+              'limit' => $limit,
+              'retentionDays' => Analytics::retentionDays($sid),
+          ], $c, '访问统计'));
+      }
+
+    /** 保存访问日志保留期（0=永久；只清明细） */
+    public static function analyticsRetention(array $args): void
+    {
+        $c = self::ctx((string) $args['site'], 'analytics');
+        Auth::assertCsrf();
+        $in = Req::body();
+        $days = (int) ($in['retention_days'] ?? 0);
+        if (!in_array($days, [0, 30, 90, 180, 365, 730], true)) {
+            $days = 0;
+        }
+        Analytics::setRetention((string) $c['site']['id'], $days);
+        self::goAnalytics(
+            (string) $c['site']['slug'],
+            $days === 0 ? '已设为永久保留（不自动清理）' : '已设为保留 ' . $days . ' 天，每天自动清理一次明细'
+        );
+    }
+
+    /** 手动清理 N 天前的访问日志明细 */
+    public static function analyticsPrune(array $args): void
+    {
+        $c = self::ctx((string) $args['site'], 'analytics');
+        Auth::assertCsrf();
+        $in = Req::body();
+        $days = max(1, min(3650, (int) ($in['days'] ?? 90)));
+        $n = Analytics::prune((string) $c['site']['id'], $days);
+        self::goAnalytics((string) $c['site']['slug'], '已清理 ' . $n . ' 条 ' . $days . ' 天前的访问日志（聚合数据不受影响）');
+    }
+
+    private static function goAnalytics(string $siteSlug, string $ok = '', string $err = ''): void
+    {
+        $q = ['tab=log'];
+        if ($ok !== '') {
+            $q[] = 'ok=' . rawurlencode($ok);
+        }
+        if ($err !== '') {
+            $q[] = 'err=' . rawurlencode($err);
+        }
+        Res::redirect('/admin/s/' . rawurlencode($siteSlug) . '/analytics?' . implode('&', $q), 303);
     }
 
     /* ---------------- 域名 ---------------- */
