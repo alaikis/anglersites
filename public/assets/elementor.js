@@ -2002,9 +2002,11 @@
     if (fieldType === 'boolean') {
       return html + '<label class="el-check"><input type="checkbox"' + attrs + (value ? ' checked' : '') + '> 启用</label>';
     }
-    if (fieldType === 'textarea' || fieldType === 'richtext' || fieldType === 'html') {
+    if (fieldType === 'textarea' || fieldType === 'richtext' || fieldType === 'html' || fieldType === 'code') {
       var tv = value === undefined || value === null ? '' : String(value);
-      return html + '<textarea class="el-input" rows="4"' + attrs + '>' + escHtml(tv) + '</textarea>';
+      var rows = (fieldType === 'html' || fieldType === 'code') ? 8 : 4;
+      var mono = (fieldType === 'code') ? ' style="font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12px;line-height:1.5"' : '';
+      return html + '<textarea class="el-input" rows="' + rows + '"' + mono + attrs + '>' + escHtml(tv) + '</textarea>';
     }
     if (fieldType === 'number' || fieldType === 'range') {
       return html + '<input type="number" class="el-input"' + attrs + ' value="' + escAttr(value === undefined || value === null ? '' : value) + '"' + (field.min !== undefined ? ' min="' + escAttr(field.min) + '"' : '') + (field.max !== undefined ? ' max="' + escAttr(field.max) + '"' : '') + (field.step !== undefined ? ' step="' + escAttr(field.step) + '"' : '') + '>';

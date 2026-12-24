@@ -209,9 +209,11 @@ final class Blocks
                 'label' => '自定义 HTML',
                 'group' => '高级',
                 'icon' => 'html',
-                'desc' => '少量手写结构，按白名单净化',
+                'desc' => '可改源码；默认按白名单净化，勾选「原样输出」才放行 style/script',
                 'fields' => [
-                    ['key' => 'html', 'label' => 'HTML', 'type' => 'html', 'max' => 30000, 'required' => true],
+                    ['key' => 'html', 'label' => 'HTML 源码', 'type' => 'html', 'max' => 30000, 'required' => true],
+                    ['key' => 'js', 'label' => '自定义 JS（进阶，直接执行，包在 IIFE 里）', 'type' => 'code', 'max' => 20000],
+                    ['key' => 'allow_raw', 'label' => '原样输出（不套白名单，允许 style / script / 内联事件）', 'type' => 'boolean'],
                     ['key' => 'note', 'label' => '给自己留个备注', 'type' => 'text', 'max' => 120],
                 ],
             ],
@@ -643,10 +645,16 @@ final class Blocks
                 case 'textarea':
                     $out[$key] = self::clip(strip_tags((string) (is_scalar($val) ? $val : '')), (int) ($f['max'] ?? 2000));
                     break;
-                case 'richtext':
-                case 'html':
-                    $out[$key] = mb_substr(Render::sanitizeHtml((string) (is_scalar($val) ? $val : ''), true), 0, (int) ($f['max'] ?? 20000));
-                    break;
+                  case 'richtext':
+                  case 'html':
+                      $raw = (string) (is_scalar($val) ? $val : '');
+                      // 自定义 HTML 块显式勾了「原样输出」才跳过白名单（站点所有者自己写的代码）
+                      $loose = !empty($in['allow_raw']);
+                      $out[$key] = mb_substr($loose ? $raw : Render::sanitizeHtml($raw, true), 0, (int) ($f['max'] ?? 20000));
+                      break;
+                  case 'code':
+                      $out[$key] = mb_substr((string) (is_scalar($val) ? $val : ''), 0, (int) ($f['max'] ?? 20000));
+                      break;
                 case 'image':
                 case 'url':
                     $out[$key] = self::safeUrl((string) (is_scalar($val) ? $val : ''));
@@ -1790,7 +1798,12 @@ final class Blocks
                 return '<div class="blk blk-shortcode" data-blk="' . $id . '">' . $code . '</div>';
 
             case 'html':
-                return '<div class="blk blk-html" data-blk="' . $id . '">' . (string) ($d['html'] ?? '') . '</div>';
+                $htmlOut = '<div class="blk blk-html" data-blk="' . $id . '">' . (string) ($d['html'] ?? '') . '</div>';
+                $js = trim((string) ($d['js'] ?? ''));
+                if ($js !== '') {
+                    $htmlOut .= '<script>(function(){' . "\n" . $js . "\n" . '})();</script>';
+                }
+                return $htmlOut;
         }
         return '';
     }

@@ -1976,3 +1976,17 @@ final class Dicts
         return array_map(static fn(array $x): array => ['code' => $x[0], 'label' => $x[1], 'name' => $x[2], 'symbol' => $x[3], 'sort' => 0], $rows);
     }
 }
+/* 扩展运行时按需加载：测试/CLI 只 require app/*.php 时也能用 Hooks */
+spl_autoload_register(static function (string $class): void {
+    $map = [
+        'Hooks' => 'Plugins/Hooks.php',
+        'PluginManager' => 'Plugins/PluginManager.php',
+        'PluginManifest' => 'Plugins/PluginManifest.php',
+    ];
+    if (isset($map[$class])) {
+        $f = __DIR__ . '/' . $map[$class];
+        if (is_file($f)) {
+            require_once $f;
+        }
+    }
+});
