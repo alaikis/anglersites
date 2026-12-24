@@ -31,6 +31,7 @@ $fields = array_values(array_filter((array) ($collection['fields'] ?? []), stati
   </div>
   <div class="row" style="gap:8px">
     <?php if (!$isNew): ?>
+      <a class="btn btn-sm btn-primary" href="<?= Str::h($base . '/entries/' . $eid . '?variant=' . $vid) ?>">用编辑器打开</a>
       <a class="btn btn-sm" target="_blank" rel="noopener" href="<?= Str::h($base . '/entries/' . $eid . '/variants/' . $vid . '/preview') ?>">预览分身</a>
     <?php endif; ?>
     <a class="btn btn-sm" href="<?= Str::h($back) ?>">管理变体</a>

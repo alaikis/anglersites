@@ -241,6 +241,7 @@ $r->post('/admin/s/{site}/entries/{id}/variants/new', [Admin::class, 'entryVaria
 $r->get('/admin/s/{site}/entries/{id}/variants/{vid}/edit', [Admin::class, 'entryVariantEdit']);
 $r->post('/admin/s/{site}/entries/{id}/variants/{vid}/edit', [Admin::class, 'entryVariantEditSave']);
 $r->get('/admin/s/{site}/entries/{id}/variants/{vid}/preview', [Admin::class, 'entryVariantPreview']);
+$r->post('/admin/s/{site}/entries/{id}/variants/{vid}/blocks', [Admin::class, 'entryVariantBlocksSave']);
 $r->get('/admin/s/{site}/entries/{id}/blocks', [Admin::class, 'entryBlocks']);
 $r->post('/admin/s/{site}/entries/{id}/blocks', [Admin::class, 'entryBlocksSave']);
 $r->get('/admin/s/{site}/blocks/variants/preview', [Admin::class, 'blockVarPreview']);

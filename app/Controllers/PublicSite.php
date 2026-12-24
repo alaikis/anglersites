@@ -377,6 +377,17 @@ final class PublicSite
         // $ctx 已在 404 判定前计算（上下文一次只算一次）。
         if ($entry) {
             [$variant, $from] = Variants::forEntry($siteId, (string) $entry['id'], $ctx);
+            // 预览模式：签名里指定了 variant 就强制用这个分身（不看条件），方便看分身效果
+            if (self::$previewBuild) {
+                $forcedVid = trim((string) (Preview::overrides()['variant'] ?? ''));
+                if ($forcedVid !== '') {
+                    $forced = Variants::get($siteId, $forcedVid);
+                    if ($forced !== null && (string) ($forced['entry_id'] ?? '') === (string) $entry['id']) {
+                        $variant = $forced;
+                        $from = 'variant';
+                    }
+                }
+            }
             if ($variant !== null) {
                 Variants::bump((string) $variant['id']);
                 $entry = Variants::apply($entry, $variant);

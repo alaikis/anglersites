@@ -127,6 +127,9 @@ final class Preview
         if ($geo !== '') {
             $parts[] = '地区 ' . $geo;
         }
+        if (!empty($o['variant'])) {
+            $parts[] = '分身预览';
+        }
         if (!empty($o['device'])) {
             $parts[] = '设备 ' . (string) $o['device'];
         }
@@ -288,6 +291,9 @@ final class Preview
         ])));
         if ($geo !== '') {
             $parts[] = '地区 ' . $geo;
+        }
+        if (!empty($o['variant'])) {
+            $parts[] = '分身预览';
         }
         if (!empty($o['device'])) {
             $parts[] = '设备 ' . (string) $o['device'];

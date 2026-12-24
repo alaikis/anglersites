@@ -36,6 +36,21 @@ function http2(string $m, string $url, array $h = [], ?string $body = null): arr
     if ($body !== null) { $opts['http']['content'] = $body; }
     $res = @file_get_contents($url, false, stream_context_create($opts));
     $status = 0;
+    $headers = [];
+    foreach ($http_response_header ?? [] as $line) {
+        if (preg_match('#^HTTP/\S+\s+(\d{3})#', $line, $mm)) { $status = (int) $mm[1]; continue; }
+        if (str_contains($line, ':')) { [$k, $v] = explode(':', $line, 2); $headers[strtolower(trim($k))][] = trim($v); }
+    }
+    return ['status' => $status, 'body' => is_string($res) ? $res : '', 'headers' => $headers];
+}
+function httpJson(string $m, string $url, array $h, array $payload): array
+{
+    $body = (string) json_encode($payload, JSON_UNESCAPED_UNICODE);
+    $h[] = 'Content-Type: application/json';
+    $h[] = 'Content-Length: ' . strlen($body);
+    $opts = ['http' => ['method' => $m, 'header' => implode("\r\n", $h), 'ignore_errors' => true, 'follow_location' => 0, 'timeout' => 20, 'content' => $body]];
+    $res = @file_get_contents($url, false, stream_context_create($opts));
+    $status = 0;
     foreach ($http_response_header ?? [] as $line) {
         if (preg_match('#^HTTP/\S+\s+(\d{3})#', $line, $mm)) { $status = (int) $mm[1]; }
     }
@@ -131,11 +146,16 @@ $pl = json_decode((string) ($cur['payload_json'] ?? '{}'), true) ?: [];
 ok('留空的 title 不再覆盖', !array_key_exists('title', $pl), json_encode($pl, JSON_UNESCAPED_UNICODE));
 ok('body 已更新', (string) ($pl['body'] ?? '') === '<p>分身正文 v2</p>');
 
-/* 5. 预览 */
+/* 5. 预览（走真实渲染通道） */
 $pv = http2('GET', $base . '/admin/s/' . $slug . '/entries/' . $entryId . '/variants/' . $vid . '/preview', $host);
-ok('预览可访问', $pv['status'] === 200, 'status=' . $pv['status']);
-ok('预览显示分身正文', str_contains($pv['body'], '分身正文 v2'));
-ok('预览标明是分身', str_contains($pv['body'], '分身预览'));
+ok('预览跳转到渲染通道', in_array($pv['status'], [302, 303], true), 'status=' . $pv['status']);
+$loc = (string) ($pv['headers']['location'][0] ?? '');
+ok('跳转带签名', str_contains($loc, '/preview/') && str_contains($loc, '__pv='), 'loc=' . $loc);
+$pv2 = http2('GET', $base . $loc, $host);
+ok('预览页可访问', $pv2['status'] === 200, 'status=' . $pv2['status']);
+ok('预览页带主题样式', str_contains($pv2['body'], 'app.css') || str_contains($pv2['body'], '<style'));
+ok('预览显示分身正文', str_contains($pv2['body'], '分身正文 v2'));
+ok('预览条标明分身', str_contains($pv2['body'], '分身预览'));
 
 /* 6. CSRF */
 $bad = http2('POST', $base . '/admin/s/' . $slug . '/entries/' . $entryId . '/variants/' . $vid . '/edit', $host, http_build_query(['name' => 'x']));
@@ -178,6 +198,25 @@ ok('空名称被拒（跳回新建页）', in_array($missingName['status'], [302
 ok('空名称没有建出变体', count(Variants::listOf($siteId, $entryId)) === 2);
 $noCsrf = http2('POST', $base . '/admin/s/' . $slug . '/entries/' . $entryId . '/variants/new', $host, http_build_query(['name' => 'x']));
 ok('创建需要 CSRF', in_array($noCsrf['status'], [400, 403], true), 'status=' . $noCsrf['status']);
+
+/* 8. 编辑器以分身身份打开 / 保存 */
+$edv = http2('GET', $base . '/admin/s/' . $slug . '/entries/' . $entryId . '?variant=' . $vid, $host);
+ok('分身编辑器可访问', $edv['status'] === 200, 'status=' . $edv['status']);
+ok('标题是「编辑分身」', str_contains($edv['body'], '编辑分身'));
+ok('保存指向变体 blocks', str_contains($edv['body'], '/variants/' . $vid . '/blocks'));
+ok('画布带分身内容', str_contains($edv['body'], '分身正文 v2'));
+$save = httpJson('POST', $base . '/admin/s/' . $slug . '/entries/' . $entryId . '/variants/' . $vid . '/blocks', $host, [
+    '_csrf' => $csrf,
+    '_rev' => 0,
+    'blocks' => [['id' => 'blk_1', 'type' => 'html', 'data' => ['html' => '<p>编辑器改</p>']]],
+]);
+ok('编辑器保存返回 JSON', $save['status'] === 200 && str_contains($save['body'], '"ok":true'), 'status=' . $save['status'] . ' body=' . substr($save['body'], 0, 160));
+$after = Variants::get($siteId, $vid);
+$ap = json_decode((string) ($after['payload_json'] ?? '{}'), true) ?: [];
+ok('保存写回变体 body', str_contains((string) ($ap['body'] ?? ''), '编辑器改'));
+ok('保存写回 _blocks', is_array($ap['_blocks'] ?? null) && count($ap['_blocks']) === 1);
+$originAfter = Entries::get($siteId, $entryId);
+ok('本体未被分身编辑器改动', str_contains((string) ($originAfter['data']['body'] ?? ''), '本体'));
 fwrite(STDOUT, "\n========================\nPASS {$pass} / FAIL {$fail}\n");
 if ($fail > 0) { foreach ($failures as $f) { fwrite(STDOUT, "  ✗ {$f}\n"); } exit(1); }
 exit(0);

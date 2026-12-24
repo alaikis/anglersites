@@ -3841,6 +3841,42 @@ final class Admin
         Res::redirect($back . '?ok=' . rawurlencode('分身已保存（下一次受众命中生效）'), 303);
     }
 
+    /** 编辑器以分身身份保存：把块文档写回变体内容（payload body + _blocks） */
+    public static function entryVariantBlocksSave(array $args): void
+    {
+        try {
+            $c = self::elementorCtx((string) $args['site']);
+            Auth::assertCsrf();
+        } catch (HttpError $e) {
+            self::jsonHttpError($e);
+        }
+        $sid = (string) $c['site']['id'];
+        $entry = Entries::get($sid, (string) $args['id']);
+        $v = Variants::get($sid, (string) $args['vid']);
+        if ($entry === null || $v === null || (string) $v['entry_id'] !== (string) $entry['id']) {
+            self::jsonError('变体不存在', 404, 'NOT_FOUND');
+        }
+        $in = Req::body();
+        if (!array_key_exists('doc', $in) && !array_key_exists('blocks', $in) && !array_key_exists('blocks_json', $in)) {
+            self::jsonError('缺少 doc 或 blocks', 422, 'DOC_REQUIRED');
+        }
+        try {
+            [$blocks] = self::entryBlocksFromPayload($in, true);
+        } catch (HttpError $e) {
+            self::jsonHttpError($e);
+        }
+        $html = Blocks::renderDocument($blocks, Context::collect($c['site']), $sid, (string) $entry['id']);
+        $payload = json_decode((string) ($v['payload_json'] ?? '{}'), true);
+        $payload = is_array($payload) ? $payload : [];
+        $payload['body'] = $html;
+        $payload['_blocks'] = $blocks;
+        try {
+            Variants::update($sid, (string) $v['id'], ['payload_json' => $payload]);
+        } catch (HttpError | ConditionsException $e) {
+            self::jsonError($e->getMessage(), $e->status ?? 422, 'SAVE_FAILED');
+        }
+        self::jsonOk(['ok' => true, 'blocks' => count($blocks), 'updated_at' => Str::now()]);
+    }
     /** 分身预览：把变体套到本体上渲染正文（仅整篇变体） */
     public static function entryVariantPreview(array $args): void
     {
@@ -3852,16 +3888,17 @@ final class Admin
             Res::html('<!doctype html><meta charset="utf-8"><p>变体不存在</p>', 404);
             return;
         }
-        $merged = Variants::apply($entry, $v);
-        $ctx = Context::collect($c['site']);
-        $body = Render::entryBody($merged, $ctx, false);
-        $title = (string) ($merged['data']['title'] ?? $entry['slug']);
-        Res::html('<!doctype html><html lang="zh-CN"><head><meta charset="utf-8">'
-            . '<meta name="viewport" content="width=device-width,initial-scale=1"><title>预览 · ' . Str::h($title) . '</title></head>'
-            . '<body style="margin:0;background:#fff">'
-            . '<div style="position:sticky;top:0;z-index:9;padding:8px 14px;background:#111827;color:#fff;font:13px/1.5 system-ui">'
-            . '分身预览：' . Str::h((string) $v['name']) . ' · 实际前台效果以受众命中为准</div>'
-            . '<main style="max-width:960px;margin:0 auto;padding:16px">' . $body . '</main></body></html>');
+        // 走真实渲染通道：/preview/{site}{publicUrl} + 签名 overrides 强制这个分身，
+        // 主题 CSS / 模板 / 布局都和线上一致，不再拼裸 HTML。
+        $collection = Collections::get($sid, (string) $entry['collection_id']);
+        $publicUrl = '/post/' . rawurlencode((string) $entry['slug']);
+        $pat = (string) ($collection['url_pattern'] ?? '');
+        if ($pat !== '' && str_contains($pat, '{slug}')) {
+            $publicUrl = str_replace('{slug}', rawurlencode((string) $entry['slug']), $pat);
+        } elseif ((string) ($collection['slug'] ?? '') === 'pages') {
+            $publicUrl = '/p/' . rawurlencode((string) $entry['slug']);
+        }
+        Res::redirect(Preview::urlFor($c['site'], $publicUrl, ['variant' => (string) $v['id']]), 303);
     }
     public static function entryBlocks(array $args): void
     {
@@ -3873,9 +3910,30 @@ final class Admin
             return;
         }
         $collection = Collections::get($sid, (string) $entry['collection_id']);
-        $blocks = Blocks::documentOf($entry);
+        // ?variant={vid}：以这个分身的身份打开编辑器（内容来自变体覆盖，保存写回变体）
+        $variantId = trim((string) (Req::query('variant') ?? ''));
+        $editVariant = null;
+        if ($variantId !== '') {
+            $v = Variants::get($sid, $variantId);
+            if ($v !== null && (string) $v['entry_id'] === (string) $entry['id'] && (string) ($v['target'] ?? 'entry') === 'entry') {
+                $editVariant = $v;
+            }
+        }
+        $working = $entry;
+        $blocks = [];
+        if ($editVariant !== null) {
+            $payload = json_decode((string) ($editVariant['payload_json'] ?? '{}'), true);
+            $payload = is_array($payload) ? $payload : [];
+            $working['data'] = array_merge((array) $entry['data'], $payload);
+            $working['draft'] = [];
+            if (is_array($payload['_blocks'] ?? null)) {
+                $blocks = $payload['_blocks'];
+            }
+        } else {
+            $blocks = Blocks::documentOf($entry);
+        }
         if ($blocks === []) {
-            $legacy = self::legacyEntryBlocks($entry, $collection);
+            $legacy = self::legacyEntryBlocks($working, $collection);
             if ($legacy === null) {
                 // 旧版 body 无法无损转成块（如含 variant-slot）：回落基础字段表单，避免空白画布
                 self::renderEntryEdit($c, $collection, $entry, $entry['draft'] ?: $entry['data'], null);
@@ -3895,10 +3953,22 @@ final class Admin
         // 画布预览 iframe 走受控 /preview/{site_slug}{publicUrl}：带登录态 + 明确站点上下文，
         // 避免直接打公网 /post/{slug} 在非同主域/租户/域名未绑定时命中错站或 404 导致「预览错乱」。
         // ?entry_preview={id} 让预览读到正在编辑的草稿（所见即所得），而非只读已发布内容。
-        $previewPath = '/preview/' . rawurlencode((string) $c['site']['slug']) . $publicUrl . '?entry_preview=' . rawurlencode((string) $entry['id']);
-        $entryTitle = (string) ($entry['data']['title'] ?? $entry['slug']);
+        $previewPath = $editVariant !== null
+            ? Preview::urlFor($c['site'], $publicUrl, ['variant' => (string) $editVariant['id']])
+            : '/preview/' . rawurlencode((string) $c['site']['slug']) . $publicUrl . '?entry_preview=' . rawurlencode((string) $entry['id']);
+        $entryTitle = (string) ($working['data']['title'] ?? $entry['slug']);
         $colSlugBack = (string) ($collection['slug'] ?? 'posts');
         $editLabel = $colSlugBack === 'pages' ? '编辑页面' : '编辑文章';
+        if ($editVariant !== null) {
+            $editLabel = '编辑分身';
+            $entryTitle = (string) $editVariant['name'];
+        }
+        $saveUrl = $editVariant !== null
+            ? $base . '/entries/' . rawurlencode((string) $entry['id']) . '/variants/' . rawurlencode((string) $editVariant['id']) . '/blocks'
+            : $base . '/entries/' . rawurlencode((string) $entry['id']) . '/blocks';
+        $backUrl = $editVariant !== null
+            ? $base . '/entries/' . rawurlencode((string) $entry['id']) . '/variants/' . rawurlencode((string) $editVariant['id']) . '/edit'
+            : $base . '/entries?collection=' . rawurlencode($colSlugBack);
         Res::html(Views::admin('elementor_editor', [
             'mode' => 'entry_blocks',
             'entity' => $entry,
@@ -3907,16 +3977,16 @@ final class Admin
             'settings' => [],
             'tokens' => DesignTokens::resolve($sid, []),
             'rev' => (int) $entry['rev'],
-            'saveUrl' => $base . '/entries/' . rawurlencode((string) $entry['id']) . '/blocks',
-            'publishUrl' => $base . '/entries/' . rawurlencode((string) $entry['id']) . '/publish',
+            'saveUrl' => $saveUrl,
+            'publishUrl' => $editVariant !== null ? '' : $base . '/entries/' . rawurlencode((string) $entry['id']) . '/publish',
             'renderUrl' => $base . '/elementor/render',
             'configUrl' => $base . '/elementor/config',
             'previewUrl' => $previewPath,
             'revisionsUrl' => $base . '/elementor/revisions',
-            'backUrl' => $base . '/entries?collection=' . rawurlencode($colSlugBack),
+            'backUrl' => $backUrl,
             'title' => $editLabel . ' · ' . $entryTitle,
             'csrf' => Auth::csrf(),
-            'canPublish' => true,
+            'canPublish' => $editVariant === null,
             'previewUrls' => ['desktop' => $previewPath, 'tablet' => $previewPath, 'mobile' => $previewPath, 'entry' => $previewPath],
             'context' => ['entry_id' => (string) $entry['id']],
             'site' => $c['site'],
