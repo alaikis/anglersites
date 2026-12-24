@@ -510,10 +510,11 @@ MD;
 
     public static function publicDefinitions(): array
     {
+        $defs = Hooks::filter('mcp.tools', self::definitions(), []);
         return array_map(static function (array $t): array {
             unset($t['scope']);
             return $t;
-        }, self::definitions());
+        }, $defs);
     }
 
     /** 工具定义：名称、说明、入参 schema、所需权限 */
@@ -1538,7 +1539,7 @@ MD;
         $in = (array) ($params['arguments'] ?? []);
 
         $def = null;
-        foreach (self::definitions() as $t) {
+        foreach (Hooks::filter('mcp.tools', self::definitions(), []) as $t) {
             if ($t['name'] === $name) {
                 $def = $t;
                 break;
@@ -1550,6 +1551,16 @@ MD;
 
         $c = self::auth((string) $def['scope']);
         $sid = $c['site_id'];
+        // 扩展点：扩展可以接管自己声明的工具；返回 null 表示不处理
+        $pluginOut = Hooks::filter('mcp.call', null, ['name' => $name, 'args' => $in, 'site_id' => $sid, 'site' => $c['site']]);
+        if ($pluginOut !== null) {
+            $data = is_array($pluginOut) ? $pluginOut : ['result' => $pluginOut];
+            return [
+                'content' => [['type' => 'text', 'text' => json_encode($data, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_PRETTY_PRINT) ?: '{}']],
+                'structuredContent' => $data,
+                'isError' => false,
+            ];
+        }
         $data = self::dispatch($name, $in, $sid, $c['site']);
 
         return [

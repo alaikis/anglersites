@@ -51,6 +51,8 @@ echo "-- 专项：analytics_variant_log_test（访问日志记本体/分身与�
 php tests/analytics_variant_log_test.php "${BASE}" || FAIL=1
 echo "-- 专项：analytics_prune_test（日志保留期/手动清理/CSRF）--"
 php tests/analytics_prune_test.php "${BASE}" || FAIL=1
+echo "-- 专项：plugins_test（扩展：Hooks/清单/启停/前台扩展点）--"
+php tests/plugins_test.php "${BASE}" || FAIL=1
 echo "-- 专项：responses_collapse_test（本体/分身折叠与编辑页）--"
 php tests/responses_collapse_test.php "${BASE}" || FAIL=1
 echo "-- 专项：entry_variants_inline_test（内容列表变体内联分组展开）--"

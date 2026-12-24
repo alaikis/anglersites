@@ -1616,6 +1616,41 @@ final class Admin
         self::goAnalytics((string) $c['site']['slug'], '已清理 ' . $n . ' 条 ' . $days . ' 天前的访问日志（聚合数据不受影响）');
     }
 
+    /* ---------------- 扩展（插件） ---------------- */
+
+    public static function plugins(array $args): void
+    {
+        $c = self::ctx((string) $args['site'], 'plugins');
+        $root = self::appRoot();
+        Res::html(Views::admin('plugins', [
+            'site' => $c['site'],
+            'plugins' => PluginManager::scan($root),
+            'appVersion' => PluginManager::appVersion($root),
+        ], $c, '扩展'));
+    }
+
+    public static function pluginToggle(array $args): void
+    {
+        $c = self::ctx((string) $args['site'], 'plugins');
+        Auth::assertCsrf();
+        $in = Req::body();
+        $id = trim((string) ($in['id'] ?? ''));
+        $on = (string) ($in['enabled'] ?? '0') === '1';
+        $url = '/admin/s/' . rawurlencode((string) $c['site']['slug']) . '/plugins';
+        try {
+            PluginManager::setEnabled(self::appRoot(), $id, $on);
+        } catch (HttpError $e) {
+            Res::redirect($url . '?err=' . rawurlencode($e->getMessage()), 303);
+            return;
+        }
+        Res::redirect($url . '?ok=' . rawurlencode(($on ? '已启用 ' : '已停用 ') . $id . '，下一次请求生效'), 303);
+    }
+
+    /** 应用根目录：CLI / 测试里 APP_ROOT 可能没定义 */
+    private static function appRoot(): string
+    {
+        return defined('APP_ROOT') ? (string) APP_ROOT : dirname(__DIR__, 2);
+    }
     private static function goAnalytics(string $siteSlug, string $ok = '', string $err = ''): void
     {
         $q = ['tab=log'];

@@ -61,6 +61,9 @@ require $root . '/app/Controllers/AuthPages.php';
 require $root . '/app/Controllers/PublicSite.php';
 require $root . '/app/Controllers/Landing.php';
 require $root . '/app/Controllers/Mcp.php';
+require $root . '/app/Plugins/Hooks.php';
+require $root . '/app/Plugins/PluginManifest.php';
+require $root . '/app/Plugins/PluginManager.php';
 
 if (!defined('APP_ROOT')) {
     define('APP_ROOT', $root);
@@ -83,6 +86,9 @@ Db::init($dbPath);
 // 开启后每个请求最多做一次轻量签名比对（60 秒闸门 + 文件锁），发现新迁移自动应用，失败只记日志不拦请求。
 Migrator::autoApply();
 
+// 第三方扩展：只加载后台启用且版本满足的扩展（入口里用 Hooks::on 注册扩展点）
+PluginManager::boot($root);
+
 $method = Req::method();
 $path = Req::path();
 $startedAt = microtime(true);
@@ -96,8 +102,8 @@ set_exception_handler(static function (Throwable $e): void {
         Res::err($e->errorCode, $e->getMessage(), $e->status);
     }
     Log::error($e->getMessage(), ['file' => $e->getFile() . ':' . $e->getLine()]);
-    $rid = \App\Str::shortuuid();
-    \App\Log::warn('unhandled-500', ['request_id' => $rid, 'msg' => $e->getMessage(), 'at' => $e->getFile() . ':' . $e->getLine()]);
+    $rid = Str::shortuuid();
+    Log::warn('unhandled-500', ['request_id' => $rid, 'msg' => $e->getMessage(), 'at' => $e->getFile() . ':' . $e->getLine()]);
     if (str_starts_with(Req::path(), '/admin/') || str_contains(Req::header('accept'), 'text/html')) {
         http_response_code(500);
         header('X-Request-Id: ' . $rid);
@@ -281,6 +287,8 @@ $r->post('/admin/s/{site}/media/{id}/trash', [Admin::class, 'mediaTrash']);
 $r->get('/admin/s/{site}/analytics', [Admin::class, 'analytics']);
 $r->post('/admin/s/{site}/analytics/retention', [Admin::class, 'analyticsRetention']);
 $r->post('/admin/s/{site}/analytics/prune', [Admin::class, 'analyticsPrune']);
+$r->get('/admin/s/{site}/plugins', [Admin::class, 'plugins']);
+$r->post('/admin/s/{site}/plugins/toggle', [Admin::class, 'pluginToggle']);
 $r->get('/admin/s/{site}/domains', [Admin::class, 'domains']);
 $r->post('/admin/s/{site}/domains', [Admin::class, 'domainAdd']);
 $r->post('/admin/s/{site}/domains/{id}/primary', [Admin::class, 'domainPrimary']);

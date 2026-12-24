@@ -1259,6 +1259,9 @@ final class Analytics
                 ? mb_substr((string) $meta[$vk], 0, 255)
                 : null;
         }
+        // 扩展点：访问事件（只能改 analytics_events 已有列，未知键会被裁掉）
+        $row = (array) Hooks::filter('analytics.event', $row, ['site_id' => $siteId]);
+        $row = array_intersect_key($row, array_flip(Db::columns('analytics_events')));
         try {
             Db::insert('analytics_events', $row);
         } catch (Throwable $e) {

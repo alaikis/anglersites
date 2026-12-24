@@ -239,7 +239,10 @@ final class PublicSite
                     . ($tokenCss !== '' ? '<style>' . $tokenCss . '</style>' : '')
                     . '<link rel="stylesheet" href="' . Str::asset('/assets/app.css') . '">'
                     . '</head><body>' . $bodyHtml . '</body></html>';
-                return ['status' => 200, 'html' => $html];
+                // 扩展点：整页 HTML（最后一个参数里的 site/entry/path 供扩展判断）
+        $html = (string) Hooks::filter('page.html', $html, ['site' => $site, 'entry' => $entry ?? null, 'path' => $path]);
+
+        return ['status' => 200, 'html' => $html];
             }
             return self::notFoundResponse($site, $lang, '页面不存在。', null, true, $template === null);
         } elseif ($path === '/' || $path === '') {
@@ -553,6 +556,9 @@ final class PublicSite
             'path' => $path,
         ]);
 
+        // 扩展点：整页 HTML（最后一个参数里的 site/entry/path 供扩展判断）
+        $html = (string) Hooks::filter('page.html', $html, ['site' => $site, 'entry' => $entry ?? null, 'path' => $path]);
+
         return ['status' => 200, 'html' => $html];
     }
 
@@ -684,7 +690,10 @@ final class PublicSite
                     . ($archTokensCss !== '' ? '<style>' . $archTokensCss . '</style>' : '')
                     . '<link rel="stylesheet" href="' . Str::asset('/assets/app.css') . '">'
                     . '</head><body>' . $inner . '</body></html>';
-                return ['status' => 200, 'html' => $html];
+                // 扩展点：整页 HTML（最后一个参数里的 site/entry/path 供扩展判断）
+        $html = (string) Hooks::filter('page.html', $html, ['site' => $site, 'entry' => $entry ?? null, 'path' => $path]);
+
+        return ['status' => 200, 'html' => $html];
             }
         }
 

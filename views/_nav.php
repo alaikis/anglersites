@@ -69,7 +69,14 @@ $navGroups = [
             ['key' => 'access',   'label' => '访问控制',   'icon' => 'key',      'href' => $base . '/access'],
             ['key' => 'tokens',   'label' => 'API 令牌',   'icon' => 'key',      'href' => $base . '/settings#tokens'],
             ['key' => 'docs',     'label' => '使用文档',   'icon' => 'book',     'href' => $base . '/docs'],
+            ['key' => 'plugins',  'label' => '扩展',       'icon' => 'sparkles', 'href' => $base . '/plugins'],
             ['key' => 'mcp',      'label' => 'MCP 端点',   'icon' => 'terminal', 'href' => '/mcp', 'external' => true],
         ],
     ],
 ];
+
+// 扩展点：第三方扩展可追加导航项（结构与内置项相同：key/label/icon/href）
+if (class_exists('Hooks')) {
+    $navGroups = Hooks::filter('admin.nav.items', $navGroups, ['site' => $site]);
+    $navTop = Hooks::filter('admin.nav.top', $navTop, ['site' => $site]);
+}
