@@ -28,7 +28,10 @@ $variants = is_array($variants ?? null) ? $variants : ['total' => 0, 'items' => 
 <div class="card" style="margin-bottom:var(--s3)">
   <div class="card-head">
     <h2>分身 / 内容变体（<?= (int) $variants['total'] ?>）</h2>
-    <a class="btn btn-sm" href="<?= Str::h((string) $variants['url']) ?>">管理变体</a>
+    <div class="row" style="gap:8px">
+      <a class="btn btn-sm btn-primary" href="<?= Str::h($base . '/entries/' . rawurlencode((string) $entry['id']) . '/variants/new') ?>">＋ 新建分身</a>
+      <a class="btn btn-sm" href="<?= Str::h((string) $variants['url']) ?>">管理变体</a>
+    </div>
   </div>
   <div class="card-pad" style="display:flex;gap:8px;flex-wrap:wrap">
     <div class="row" style="gap:8px;align-items:center;padding:6px 10px;border:1px solid var(--c-border);border-radius:8px">

@@ -188,6 +188,8 @@ $metaStatus = $templateMeta !== null ? (string) ($templateMeta['status'] ?? 'dra
       <?php endif; ?>
       <?php if (!empty($variants['total'])): ?>
         <a class="el-icon-btn" href="<?= Str::h((string) ($variants['direct'] !== '' ? $variants['direct'] : $variants['url'])) ?>" title="切换 / 编辑分身（内容变体）">分身 <?= (int) $variants['total'] ?></a>
+      <?php elseif ($mode === 'entry_blocks' && $base !== '' && (string) ($entity['id'] ?? '') !== ''): ?>
+        <a class="el-icon-btn" href="<?= Str::h($base . '/entries/' . rawurlencode((string) $entity['id']) . '/variants/new') ?>" title="给这篇内容建一个分身（内容变体）">＋分身</a>
       <?php endif; ?>
     </div>
     <div class="el-topbar-tools">

@@ -3666,6 +3666,91 @@ final class Admin
         ];
     }
 
+    /** 新建内容变体（target=entry）：从编辑页直接建分身 */
+    public static function entryVariantNew(array $args): void
+    {
+        $c = self::ctx((string) $args['site'], 'entries');
+        $sid = (string) $c['site']['id'];
+        $entry = Entries::get($sid, (string) $args['id']);
+        if ($entry === null) {
+            self::goEntries((string) $c['site']['slug'], '', '', '内容不存在');
+            return;
+        }
+        Res::html(Views::admin('entry_variant_edit', [
+            'site' => $c['site'],
+            'collection' => Collections::get($sid, (string) $entry['collection_id']),
+            'entry' => $entry,
+            'variant' => null,
+            'payload' => [],
+            'souls' => Souls::listOf($sid),
+            'condsText' => '',
+        ], $c, '新建分身'));
+    }
+
+    public static function entryVariantCreate(array $args): void
+    {
+        $c = self::ctx((string) $args['site'], 'entries');
+        Auth::assertCsrf();
+        $sid = (string) $c['site']['id'];
+        $entry = Entries::get($sid, (string) $args['id']);
+        $newUrl = '/admin/s/' . rawurlencode((string) $c['site']['slug']) . '/entries/' . rawurlencode((string) ($entry['id'] ?? '')) . '/variants/new';
+        if ($entry === null) {
+            self::goEntries((string) $c['site']['slug'], '', '', '内容不存在');
+            return;
+        }
+        $collection = Collections::get($sid, (string) $entry['collection_id']);
+        $in = Req::body();
+        $payload = [];
+        foreach ((array) ($collection['fields'] ?? []) as $f) {
+            $slug = (string) ($f['slug'] ?? '');
+            if ($slug === '' || !array_key_exists('pv_' . $slug, $in)) {
+                continue;
+            }
+            $val = trim((string) $in['pv_' . $slug]);
+            if ($val !== '') {
+                $payload[$slug] = $val;
+            }
+        }
+        $adv = trim((string) ($in['payload_json'] ?? ''));
+        if ($adv !== '') {
+            $decoded = json_decode($adv, true);
+            if (!is_array($decoded)) {
+                Res::redirect($newUrl . '?err=' . rawurlencode('高级 JSON 不是合法对象'), 303);
+                return;
+            }
+            $payload = $decoded;
+        }
+        $data = [
+            'entry_id' => (string) $entry['id'],
+            'collection_id' => (string) $entry['collection_id'],
+            'target' => 'entry',
+            'name' => (string) ($in['name'] ?? ''),
+            'priority' => (int) ($in['priority'] ?? 100),
+            'status' => (string) ($in['status'] ?? 'active'),
+            'soul_id' => (string) ($in['soul_id'] ?? ''),
+            'payload_json' => $payload,
+            'conditions_json' => ['all' => []],
+        ];
+        if ((string) ($in['soul_id'] ?? '') === '' && trim((string) ($in['conditions_text'] ?? '')) !== '') {
+            try {
+                $data['conditions_json'] = Conditions::fromRequest($in);
+            } catch (HttpError | ConditionsException $e) {
+                Res::redirect($newUrl . '?err=' . rawurlencode($e->getMessage()), 303);
+                return;
+            }
+        }
+        try {
+            $v = Variants::create($sid, $data);
+        } catch (HttpError | ConditionsException $e) {
+            Res::redirect($newUrl . '?err=' . rawurlencode($e->getMessage()), 303);
+            return;
+        }
+        Res::redirect(
+            '/admin/s/' . rawurlencode((string) $c['site']['slug']) . '/entries/' . rawurlencode((string) $entry['id'])
+            . '/variants/' . rawurlencode((string) $v['id']) . '/edit?ok=' . rawurlencode('分身已创建，可继续改内容'),
+            303
+        );
+    }
     /** 编辑内容变体的内容（target=entry：覆盖整篇字段） */
     public static function entryVariantEdit(array $args): void
     {

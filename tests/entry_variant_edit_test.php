@@ -141,6 +141,43 @@ ok('预览标明是分身', str_contains($pv['body'], '分身预览'));
 $bad = http2('POST', $base . '/admin/s/' . $slug . '/entries/' . $entryId . '/variants/' . $vid . '/edit', $host, http_build_query(['name' => 'x']));
 ok('保存需要 CSRF', in_array($bad['status'], [400, 403], true), 'status=' . $bad['status']);
 
+/* 7. 新建分身 */
+$basic2 = http2('GET', $base . '/admin/s/' . $slug . '/entries/' . $entryId . '?basic=1', $host);
+ok('基础表单有「新建分身」入口', str_contains($basic2['body'], '＋ 新建分身'));
+$newPage = http2('GET', $base . '/admin/s/' . $slug . '/entries/' . $entryId . '/variants/new', $host);
+ok('新建页可访问', $newPage['status'] === 200, 'status=' . $newPage['status']);
+ok('新建页标题正确', str_contains($newPage['body'], '新建分身') && str_contains($newPage['body'], '创建分身 →'));
+if (!preg_match('/name="_csrf"\s+value="([^"]+)"/', $newPage['body'], $m2)) {
+    fwrite(STDOUT, "FAIL  新建页取不到 CSRF\n");
+    exit(1);
+}
+$csrf2 = $m2[1];
+$create = http2('POST', $base . '/admin/s/' . $slug . '/entries/' . $entryId . '/variants/new', $host, http_build_query([
+    '_csrf' => $csrf2,
+    'name' => '西语分身',
+    'status' => 'active',
+    'priority' => '150',
+    'soul_id' => '',
+    'conditions_text' => 'language = es',
+    'pv_title' => '西语标题',
+    'pv_body' => '<p>西语正文</p>',
+]));
+ok('创建返回跳转', in_array($create['status'], [302, 303], true), 'status=' . $create['status']);
+$all = Variants::listOf($siteId, $entryId);
+ok('变体数量 +1', count($all) === 2, 'n=' . count($all));
+$created = null;
+foreach ($all as $x) { if ((string) $x['name'] === '西语分身') { $created = $x; } }
+ok('新分身落库', $created !== null);
+ok('新分身按条件命中（无受众组）', $created !== null && str_contains((string) $created['conditions_json'], 'es'));
+ok('新分身内容已保存', $created !== null && str_contains((string) $created['payload_json'], '西语正文'));
+
+$missingName = http2('POST', $base . '/admin/s/' . $slug . '/entries/' . $entryId . '/variants/new', $host, http_build_query([
+    '_csrf' => $csrf2, 'name' => '', 'pv_body' => '<p>x</p>',
+]));
+ok('空名称被拒（跳回新建页）', in_array($missingName['status'], [302, 303], true));
+ok('空名称没有建出变体', count(Variants::listOf($siteId, $entryId)) === 2);
+$noCsrf = http2('POST', $base . '/admin/s/' . $slug . '/entries/' . $entryId . '/variants/new', $host, http_build_query(['name' => 'x']));
+ok('创建需要 CSRF', in_array($noCsrf['status'], [400, 403], true), 'status=' . $noCsrf['status']);
 fwrite(STDOUT, "\n========================\nPASS {$pass} / FAIL {$fail}\n");
 if ($fail > 0) { foreach ($failures as $f) { fwrite(STDOUT, "  ✗ {$f}\n"); } exit(1); }
 exit(0);
