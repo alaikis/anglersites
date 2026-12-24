@@ -1,0 +1,146 @@
+<?php
+/**
+ * 编辑页的分身入口 + 内容变体编辑/预览
+ * php tests/entry_variant_edit_test.php [base_url]
+ */
+declare(strict_types=1);
+
+$root = dirname(__DIR__);
+foreach (['Support', 'Repo', 'Compliance', 'Context', 'Conditions', 'Souls', 'Variants', 'Auth'] as $f) {
+    require $root . '/app/' . $f . '.php';
+}
+Env::load($root . '/.env');
+$dbPath = Env::dbPath();
+if (!str_starts_with($dbPath, '/') && !preg_match('#^[A-Za-z]:[\\\\/]#', $dbPath)) {
+    $dbPath = $root . '/' . ltrim($dbPath, './');
+}
+Db::init($dbPath);
+
+$base = rtrim($argv[1] ?? 'http://127.0.0.1:8100', '/');
+$pass = 0; $fail = 0; $failures = [];
+function ok(string $n, bool $c, string $d = ''): void
+{
+    global $pass, $fail, $failures;
+    if ($c) { $pass++; fwrite(STDOUT, "PASS  {$n}\n"); return; }
+    $fail++; $failures[] = $n . ($d !== '' ? ' | ' . $d : '');
+    fwrite(STDOUT, "FAIL  {$n}" . ($d !== '' ? "  {$d}" : '') . "\n");
+}
+function http2(string $m, string $url, array $h = [], ?string $body = null): array
+{
+    $hh = $h;
+    if ($body !== null) {
+        $hh[] = 'Content-Type: application/x-www-form-urlencoded';
+        $hh[] = 'Content-Length: ' . strlen($body);
+    }
+    $opts = ['http' => ['method' => $m, 'header' => implode("\r\n", $hh), 'ignore_errors' => true, 'follow_location' => 0, 'timeout' => 20]];
+    if ($body !== null) { $opts['http']['content'] = $body; }
+    $res = @file_get_contents($url, false, stream_context_create($opts));
+    $status = 0;
+    foreach ($http_response_header ?? [] as $line) {
+        if (preg_match('#^HTTP/\S+\s+(\d{3})#', $line, $mm)) { $status = (int) $mm[1]; }
+    }
+    return ['status' => $status, 'body' => is_string($res) ? $res : ''];
+}
+
+$stamp = substr((string) time(), -6) . Str::rand(3);
+$ownerId = (string) Db::val("SELECT id FROM users WHERE role = 'owner' ORDER BY created_at ASC LIMIT 1");
+if ($ownerId === '') {
+    $ownerId = Str::ulid();
+    Db::insert('users', [
+        'id' => $ownerId, 'email' => 'ev-' . $stamp . '@example.test',
+        'password_hash' => password_hash('x', PASSWORD_DEFAULT), 'name' => 'ev tester',
+        'role' => 'owner', 'status' => 'active', 'created_at' => Str::now(),
+    ]);
+}
+$siteId = Str::ulid();
+$slug = 'ev-' . $stamp;
+$domain = $slug . '.test';
+Db::insert('sites', [
+    'id' => $siteId, 'owner_id' => $ownerId, 'slug' => $slug, 'name' => '分身编辑站',
+    'locale' => 'zh-CN', 'status' => 'active', 'quota_media_bytes' => 1048576,
+    'rating' => Rating::GENERAL, 'deployment_mode' => Deployment::SAAS_SHARED, 'geo_mode' => GeoPolicy::OFF,
+    'created_at' => Str::now(), 'updated_at' => Str::now(),
+]);
+Db::insert('domains', [
+    'id' => Str::ulid(), 'site_id' => $siteId, 'hostname' => $domain, 'role' => 'primary',
+    'is_primary' => 1, 'cf_status' => 'active', 'ssl_status' => 'active', 'created_at' => Str::now(),
+]);
+Db::insert('site_members', ['site_id' => $siteId, 'user_id' => $ownerId, 'role' => 'owner', 'created_at' => Str::now()]);
+$pages = Collections::create($siteId, 'pages', '页面', 'collection', [
+    ['slug' => 'title', 'label' => '标题', 'type' => 'string', 'required' => 1, 'indexed' => 1],
+    ['slug' => 'body', 'label' => '正文', 'type' => 'html', 'required' => 0, 'indexed' => 0],
+], '/{slug}');
+$entryId = 'e-' . $stamp;
+Db::insert('entries', [
+    'id' => $entryId, 'site_id' => $siteId, 'collection_id' => (string) $pages['id'], 'slug' => 'p-' . strtolower($stamp),
+    'status' => 'published', 'data_json' => json_encode(['title' => '本体标题', 'body' => '<p>本体</p>'], JSON_UNESCAPED_UNICODE),
+    'draft_json' => null, 'rev' => 1, 'created_at' => Str::now(), 'updated_at' => Str::now(), 'deleted_at' => null,
+]);
+$soul = Souls::create($siteId, ['name' => 'FB 受众', 'conditions_json' => ['all' => [['field' => 'query.fbclid', 'op' => 'exists']]]]);
+$v = Variants::create($siteId, [
+    'entry_id' => $entryId, 'collection_id' => (string) $pages['id'], 'target' => 'entry',
+    'name' => 'FB 分身', 'soul_id' => (string) $soul['id'],
+    'payload_json' => ['title' => '分身标题', 'body' => '<p>分身正文</p>'],
+    'conditions_json' => ['all' => []], 'priority' => 200, 'status' => 'active',
+]);
+$session = 'ac_session=' . Auth::startSession($ownerId);
+$host = ['Host: ' . $domain, 'Cookie: ' . $session];
+$vid = (string) $v['id'];
+
+/* 1. 块编辑器顶栏 */
+$ed = http2('GET', $base . '/admin/s/' . $slug . '/entries/' . $entryId, $host);
+ok('块编辑器可访问', $ed['status'] === 200, 'status=' . $ed['status']);
+ok('顶栏出现「分身 1」入口', str_contains($ed['body'], '分身 1'), '');
+ok('入口直达变体编辑', str_contains($ed['body'], '/variants/' . $vid . '/edit'));
+
+/* 2. 基础表单分身卡片 */
+$basic = http2('GET', $base . '/admin/s/' . $slug . '/entries/' . $entryId . '?basic=1', $host);
+ok('基础表单可访问', $basic['status'] === 200, 'status=' . $basic['status']);
+ok('基础表单有分身卡片', str_contains($basic['body'], '分身 / 内容变体（1）'));
+ok('卡片有切换/编辑入口', str_contains($basic['body'], '切换 / 编辑'));
+ok('卡片有预览入口', str_contains($basic['body'], '/variants/' . $vid . '/preview'));
+
+/* 3. 变体编辑页回填 */
+$edit = http2('GET', $base . '/admin/s/' . $slug . '/entries/' . $entryId . '/variants/' . $vid . '/edit', $host);
+ok('变体编辑页可访问', $edit['status'] === 200, 'status=' . $edit['status']);
+ok('回填分身名称', str_contains($edit['body'], 'value="FB 分身"'));
+ok('回填分身标题', str_contains($edit['body'], 'value="分身标题"'));
+ok('回填分身正文', str_contains($edit['body'], '&lt;p&gt;分身正文&lt;/p&gt;'));
+ok('回填受众条件组', str_contains($edit['body'], (string) $soul['id']));
+if (!preg_match('/name="_csrf"\s+value="([^"]+)"/', $edit['body'], $mm)) {
+    fwrite(STDOUT, "FAIL  取不到 CSRF\n");
+    exit(1);
+}
+$csrf = $mm[1];
+
+/* 4. 保存：改名 + 只覆盖 body（title 留空 = 沿用本体） */
+$post = http2('POST', $base . '/admin/s/' . $slug . '/entries/' . $entryId . '/variants/' . $vid . '/edit', $host, http_build_query([
+    '_csrf' => $csrf,
+    'name' => 'FB 分身 v2',
+    'status' => 'active',
+    'priority' => '300',
+    'soul_id' => (string) $soul['id'],
+    'pv_title' => '',
+    'pv_body' => '<p>分身正文 v2</p>',
+]));
+ok('保存返回跳转', in_array($post['status'], [302, 303], true), 'status=' . $post['status']);
+$cur = Variants::get($siteId, $vid);
+ok('名称已更新', (string) ($cur['name'] ?? '') === 'FB 分身 v2');
+ok('优先级已更新', (int) ($cur['priority'] ?? 0) === 300);
+$pl = json_decode((string) ($cur['payload_json'] ?? '{}'), true) ?: [];
+ok('留空的 title 不再覆盖', !array_key_exists('title', $pl), json_encode($pl, JSON_UNESCAPED_UNICODE));
+ok('body 已更新', (string) ($pl['body'] ?? '') === '<p>分身正文 v2</p>');
+
+/* 5. 预览 */
+$pv = http2('GET', $base . '/admin/s/' . $slug . '/entries/' . $entryId . '/variants/' . $vid . '/preview', $host);
+ok('预览可访问', $pv['status'] === 200, 'status=' . $pv['status']);
+ok('预览显示分身正文', str_contains($pv['body'], '分身正文 v2'));
+ok('预览标明是分身', str_contains($pv['body'], '分身预览'));
+
+/* 6. CSRF */
+$bad = http2('POST', $base . '/admin/s/' . $slug . '/entries/' . $entryId . '/variants/' . $vid . '/edit', $host, http_build_query(['name' => 'x']));
+ok('保存需要 CSRF', in_array($bad['status'], [400, 403], true), 'status=' . $bad['status']);
+
+fwrite(STDOUT, "\n========================\nPASS {$pass} / FAIL {$fail}\n");
+if ($fail > 0) { foreach ($failures as $f) { fwrite(STDOUT, "  ✗ {$f}\n"); } exit(1); }
+exit(0);

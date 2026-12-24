@@ -1034,6 +1034,9 @@ final class Admin
     private static function renderEntryEdit(array $c, array $collection, ?array $entry, array $values, ?string $error, int $status = 200): void
     {
         $data = self::entryFormData($c['site'], $collection, $entry, $values, $error);
+        $data['variants'] = $entry !== null
+            ? self::variantBar((string) $c['site']['id'], $entry, (string) $c['site']['slug'])
+            : ['total' => 0, 'items' => [], 'url' => '', 'direct' => ''];
         if (self::wantsPartial()) {
             Res::html(Views::render('partial/entry_form', array_merge($data, [
                 'partial' => true,
@@ -3619,6 +3622,162 @@ final class Admin
      * ============================================================ */
 
     /** 页面编辑器：块列表 + 组件库 + 该条目的组件分身 */
+    /* ---------------- 内容变体（分身）：编辑页入口 ---------------- */
+
+    /** 编辑页/变体页共用的「本体 + 分身」清单 */
+    private static function variantBar(string $sid, ?array $entry, string $siteSlug): array
+    {
+        $url = '/admin/s/' . $siteSlug . '/entries/' . (string) ($entry['id'] ?? '') . '/variants';
+        if ($entry === null) {
+            return ['total' => 0, 'items' => [], 'url' => $url, 'direct' => ''];
+        }
+        $soulIndex = [];
+        foreach (Souls::listOf($sid) as $s) {
+            $soulIndex[(string) $s['id']] = (string) $s['name'];
+        }
+        $items = [];
+        foreach (Variants::listOf($sid, (string) $entry['id']) as $v) {
+            $vid = (string) $v['id'];
+            $target = (string) ($v['target'] ?? 'entry');
+            $ref = (string) ($v['target_ref'] ?? '');
+            $edit = $url;
+            if ($target === 'entry') {
+                $edit = '/admin/s/' . $siteSlug . '/entries/' . (string) $entry['id'] . '/variants/' . $vid . '/edit';
+            } elseif ($target === 'block' && $ref !== '') {
+                $edit = '/admin/s/' . $siteSlug . '/entries/' . (string) $entry['id'] . '/blocks/variants/' . $vid . '/edit';
+            }
+            $items[] = [
+                'id' => $vid,
+                'name' => (string) $v['name'],
+                'status' => (string) $v['status'],
+                'target' => $target,
+                'soul' => $soulIndex[(string) ($v['soul_id'] ?? '')] ?? '',
+                'edit' => $edit,
+                'preview' => $target === 'entry'
+                    ? '/admin/s/' . $siteSlug . '/entries/' . (string) $entry['id'] . '/variants/' . $vid . '/preview'
+                    : '',
+            ];
+        }
+        return [
+            'total' => count($items),
+            'items' => $items,
+            'url' => $url,
+            'direct' => count($items) === 1 ? (string) $items[0]['edit'] : '',
+        ];
+    }
+
+    /** 编辑内容变体的内容（target=entry：覆盖整篇字段） */
+    public static function entryVariantEdit(array $args): void
+    {
+        $c = self::ctx((string) $args['site'], 'entries');
+        $sid = (string) $c['site']['id'];
+        $entry = Entries::get($sid, (string) $args['id']);
+        $v = Variants::get($sid, (string) $args['vid']);
+        if ($entry === null || $v === null || (string) $v['entry_id'] !== (string) $entry['id']) {
+            self::goEntries((string) $c['site']['slug'], '', '', '变体不存在');
+            return;
+        }
+        if ((string) ($v['target'] ?? 'entry') !== 'entry') {
+            Res::redirect('/admin/s/' . rawurlencode((string) $c['site']['slug']) . '/entries/' . rawurlencode((string) $entry['id']) . '/variants', 303);
+            return;
+        }
+        $collection = Collections::get($sid, (string) $entry['collection_id']);
+        $payload = json_decode((string) ($v['payload_json'] ?? '{}'), true);
+        Res::html(Views::admin('entry_variant_edit', [
+            'site' => $c['site'],
+            'collection' => $collection,
+            'entry' => $entry,
+            'variant' => $v,
+            'payload' => is_array($payload) ? $payload : [],
+            'souls' => Souls::listOf($sid),
+            'condsText' => Conditions::toText(Variants::conditions($v)),
+        ], $c, '编辑分身'));
+    }
+
+    public static function entryVariantEditSave(array $args): void
+    {
+        $c = self::ctx((string) $args['site'], 'entries');
+        Auth::assertCsrf();
+        $sid = (string) $c['site']['id'];
+        $entry = Entries::get($sid, (string) $args['id']);
+        $v = Variants::get($sid, (string) $args['vid']);
+        $back = '/admin/s/' . rawurlencode((string) $c['site']['slug']) . '/entries/' . rawurlencode((string) ($entry['id'] ?? '')) . '/variants/' . rawurlencode((string) ($v['id'] ?? '')) . '/edit';
+        if ($entry === null || $v === null || (string) $v['entry_id'] !== (string) $entry['id']) {
+            self::goEntries((string) $c['site']['slug'], '', '', '变体不存在');
+            return;
+        }
+        $in = Req::body();
+        $collection = Collections::get($sid, (string) $entry['collection_id']);
+        $payload = json_decode((string) ($v['payload_json'] ?? '{}'), true);
+        $payload = is_array($payload) ? $payload : [];
+        // 字段留空 = 不覆盖（沿用本体）；填了 = 该字段用分身的内容
+        foreach ((array) ($collection['fields'] ?? []) as $f) {
+            $slug = (string) ($f['slug'] ?? '');
+            if ($slug === '' || !array_key_exists('pv_' . $slug, $in)) {
+                continue;
+            }
+            $val = trim((string) $in['pv_' . $slug]);
+            if ($val === '') {
+                unset($payload[$slug]);
+            } else {
+                $payload[$slug] = $val;
+            }
+        }
+        $adv = trim((string) ($in['payload_json'] ?? ''));
+        if ($adv !== '') {
+            $decoded = json_decode($adv, true);
+            if (!is_array($decoded)) {
+                Res::redirect($back . '?err=' . rawurlencode('高级 JSON 不是合法对象'), 303);
+                return;
+            }
+            $payload = $decoded;
+        }
+        $data = [
+            'name' => (string) ($in['name'] ?? ''),
+            'priority' => (int) ($in['priority'] ?? 100),
+            'status' => (string) ($in['status'] ?? 'active'),
+            'soul_id' => (string) ($in['soul_id'] ?? ''),
+            'payload_json' => json_encode($payload, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
+        ];
+        if ((string) ($in['soul_id'] ?? '') === '' && trim((string) ($in['conditions_text'] ?? '')) !== '') {
+            try {
+                $data['conditions_json'] = json_encode(Conditions::fromRequest($in), JSON_UNESCAPED_UNICODE);
+            } catch (HttpError | ConditionsException $e) {
+                Res::redirect($back . '?err=' . rawurlencode($e->getMessage()), 303);
+                return;
+            }
+        }
+        try {
+            Variants::update($sid, (string) $v['id'], $data);
+        } catch (HttpError $e) {
+            Res::redirect($back . '?err=' . rawurlencode($e->getMessage()), 303);
+            return;
+        }
+        Res::redirect($back . '?ok=' . rawurlencode('分身已保存（下一次受众命中生效）'), 303);
+    }
+
+    /** 分身预览：把变体套到本体上渲染正文（仅整篇变体） */
+    public static function entryVariantPreview(array $args): void
+    {
+        $c = self::ctx((string) $args['site'], 'entries');
+        $sid = (string) $c['site']['id'];
+        $entry = Entries::get($sid, (string) $args['id']);
+        $v = Variants::get($sid, (string) $args['vid']);
+        if ($entry === null || $v === null || (string) $v['entry_id'] !== (string) $entry['id']) {
+            Res::html('<!doctype html><meta charset="utf-8"><p>变体不存在</p>', 404);
+            return;
+        }
+        $merged = Variants::apply($entry, $v);
+        $ctx = Context::collect($c['site']);
+        $body = Render::entryBody($merged, $ctx, false);
+        $title = (string) ($merged['data']['title'] ?? $entry['slug']);
+        Res::html('<!doctype html><html lang="zh-CN"><head><meta charset="utf-8">'
+            . '<meta name="viewport" content="width=device-width,initial-scale=1"><title>预览 · ' . Str::h($title) . '</title></head>'
+            . '<body style="margin:0;background:#fff">'
+            . '<div style="position:sticky;top:0;z-index:9;padding:8px 14px;background:#111827;color:#fff;font:13px/1.5 system-ui">'
+            . '分身预览：' . Str::h((string) $v['name']) . ' · 实际前台效果以受众命中为准</div>'
+            . '<main style="max-width:960px;margin:0 auto;padding:16px">' . $body . '</main></body></html>');
+    }
     public static function entryBlocks(array $args): void
     {
         $c = self::ctx((string) $args['site'], 'entries');
@@ -3658,6 +3817,7 @@ final class Admin
         Res::html(Views::admin('elementor_editor', [
             'mode' => 'entry_blocks',
             'entity' => $entry,
+            'variants' => self::variantBar($sid, $entry, (string) $c['site']['slug']),
             'doc' => $doc,
             'settings' => [],
             'tokens' => DesignTokens::resolve($sid, []),

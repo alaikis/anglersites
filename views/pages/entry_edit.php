@@ -10,6 +10,7 @@ $entryTitle = $isNew
 $rev = $isNew ? 0 : (int) $entry['rev'];
 $bodyValue = (isset($values['body']) && is_string($values['body'])) ? ltrim($values['body']) : '';
 $hideBodyHtml = !$isNew && $bodyValue !== '' && str_starts_with($bodyValue, '<');
+$variants = is_array($variants ?? null) ? $variants : ['total' => 0, 'items' => [], 'url' => '', 'direct' => ''];
 ?>
 <div class="page-head" style="margin-bottom:var(--s3);align-items:center">
   <div class="row" style="gap:var(--s2);align-items:center">
@@ -23,6 +24,36 @@ $hideBodyHtml = !$isNew && $bodyValue !== '' && str_starts_with($bodyValue, '<')
   </div>
 </div>
 
+<?php if (!$isNew && !empty($variants['total'])): ?>
+<div class="card" style="margin-bottom:var(--s3)">
+  <div class="card-head">
+    <h2>分身 / 内容变体（<?= (int) $variants['total'] ?>）</h2>
+    <a class="btn btn-sm" href="<?= Str::h((string) $variants['url']) ?>">管理变体</a>
+  </div>
+  <div class="card-pad" style="display:flex;gap:8px;flex-wrap:wrap">
+    <div class="row" style="gap:8px;align-items:center;padding:6px 10px;border:1px solid var(--c-border);border-radius:8px">
+      <span class="badge badge-success">本体</span>
+      <span style="font-size:13px"><?= Str::h((string) ($entry['data']['title'] ?? $entry['slug'])) ?></span>
+    </div>
+    <?php foreach ($variants['items'] as $vv): $vid = (string) $vv['id']; $on = (string) $vv['status'] === 'active'; ?>
+      <div class="row" style="gap:8px;align-items:center;padding:6px 10px;border:1px solid var(--c-border);border-radius:8px">
+        <span class="badge badge-warn">分身</span>
+        <span style="font-size:13px"><?= Str::h((string) $vv['name']) ?></span>
+        <?php if ((string) $vv['soul'] !== ''): ?><span class="muted" style="font-size:12px">受众：<?= Str::h((string) $vv['soul']) ?></span><?php endif; ?>
+        <?php if (!$on): ?><span class="badge badge-muted">停用</span><?php endif; ?>
+        <a class="btn btn-sm btn-primary" href="<?= Str::h((string) $vv['edit']) ?>">切换 / 编辑</a>
+        <?php if ((string) $vv['preview'] !== ''): ?>
+          <a class="btn btn-sm" target="_blank" rel="noopener" href="<?= Str::h((string) $vv['preview']) ?>">预览</a>
+        <?php endif; ?>
+        <form method="post" action="<?= Str::h($base) ?>/variants/<?= Str::h($vid) ?>/toggle" style="margin:0">
+          <input type="hidden" name="_csrf" value="<?= Str::h(Auth::csrf()) ?>">
+          <button class="btn btn-sm" type="submit"><?= $on ? '停用' : '启用' ?></button>
+        </form>
+      </div>
+    <?php endforeach; ?>
+  </div>
+</div>
+<?php endif; ?>
 <div class="entry-edit">
   <div class="edit-main">
     <?php if (!$isNew && $hideBodyHtml): ?>

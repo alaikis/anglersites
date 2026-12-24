@@ -57,6 +57,8 @@ echo "-- 专项：responses_collapse_test（本体/分身折叠与编辑页）--
 php tests/responses_collapse_test.php "${BASE}" || FAIL=1
 echo "-- 专项：entry_variants_inline_test（内容列表变体内联分组展开）--"
 php tests/entry_variants_inline_test.php "${BASE}" || FAIL=1
+echo "-- 专项：entry_variant_edit_test（编辑页分身入口/变体编辑/预览）--"
+php tests/entry_variant_edit_test.php "${BASE}" || FAIL=1
 echo "-- 专项：page_tag_variant_test（[[page:x]] 认条目级变体）--"
 php tests/page_tag_variant_test.php || FAIL=1
 echo "-- 专项：doppel_test（影分身粘性/策略/熔断/来源分池）--"

@@ -38,6 +38,7 @@ $previewUrl = isset($previewUrl) && is_string($previewUrl) ? $previewUrl : '';
 $revisionsUrl = isset($revisionsUrl) && is_string($revisionsUrl) ? $revisionsUrl : ($base !== '' ? $base . '/elementor/revisions' : '');
 $backUrl = isset($backUrl) && is_string($backUrl) ? $backUrl : ($base !== '' ? $base . '/page-designs' : '');
 $title = isset($title) && is_string($title) && $title !== '' ? $title : 'Elementor 编辑器';
+$variants = is_array($variants ?? null) ? $variants : ['total' => 0, 'items' => [], 'url' => '', 'direct' => ''];
 $csrf = isset($csrf) && is_string($csrf) ? $csrf : (class_exists('Auth') ? Auth::csrf() : '');
 $canPublish = !isset($canPublish) || (bool) $canPublish;
 $previewUrls = is_array($previewUrls ?? null) ? $previewUrls : [];
@@ -184,6 +185,9 @@ $metaStatus = $templateMeta !== null ? (string) ($templateMeta['status'] ?? 'dra
       <span id="el-status" class="el-status" aria-live="polite">已保存</span>
       <?php if ($mode === 'entry_blocks' && $base !== '' && (string) ($entity['id'] ?? '') !== ''): ?>
         <a class="el-icon-btn" href="<?= Str::h($base . '/entries/' . rawurlencode((string) $entity['id']) . '?basic=1') ?>" title="标题 / 字段 / SEO">基础信息</a>
+      <?php endif; ?>
+      <?php if (!empty($variants['total'])): ?>
+        <a class="el-icon-btn" href="<?= Str::h((string) ($variants['direct'] !== '' ? $variants['direct'] : $variants['url'])) ?>" title="切换 / 编辑分身（内容变体）">分身 <?= (int) $variants['total'] ?></a>
       <?php endif; ?>
     </div>
     <div class="el-topbar-tools">
