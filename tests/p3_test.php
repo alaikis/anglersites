@@ -239,7 +239,7 @@ $r = http('POST', $A . '/souls', [
     ],
 ]);
 ok('灵魂保存成功', isRedirect($r), 'status=' . $r['status'] . ' ' . ($r['headers']['location'] ?? ''));
-$row = $pdo2->query("SELECT conditions_json FROM variant_souls WHERE name LIKE '西语访客 " . $stamp . "%' LIMIT 1")->fetch(PDO::FETCH_ASSOC);
+$row = $pdo2->query("SELECT conditions_json FROM audience_groups WHERE name LIKE '西语访客 " . $stamp . "%' LIMIT 1")->fetch(PDO::FETCH_ASSOC);
 $conds = $row ? json_decode((string) $row['conditions_json'], true) : null;
 ok('灵魂条件落成了结构化 DSL', is_array($conds) && count((array) ($conds['all'] ?? [])) === 2, json_encode($conds, JSON_UNESCAPED_UNICODE));
 
@@ -255,7 +255,7 @@ $r = http('POST', $A . '/souls', [
         'status' => 'active',
     ],
 ]);
-$bad = $pdo2->query("SELECT COUNT(*) FROM variant_souls WHERE name = '越界条件 " . $stamp . "'")->fetchColumn();
+$bad = $pdo2->query("SELECT COUNT(*) FROM audience_groups WHERE name = '越界条件 " . $stamp . "'")->fetchColumn();
 ok('机器判定字段被条件层拒绝', (int) $bad === 0, 'count=' . $bad);
 
 fwrite(STDOUT, "\n==== P3 结果：{$pass} 通过 / {$fail} 失败 ====\n");

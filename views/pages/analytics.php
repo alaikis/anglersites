@@ -163,10 +163,10 @@ $pfLabels = Analytics::platformLabelMap();
   <div class="card" style="margin-bottom:var(--s4)">
     <div class="card-head">
       <h2>站外下载效果</h2>
-      <span class="muted" style="font-size:12.5px">响应池 /dl 下载与跳转的站外目标 · 近 <?= (int) $days ?> 天 · 共 <?= (int) $offsite['total'] ?> 次</span>
+      <span class="muted" style="font-size:12.5px">动态响应 /dl 下载与跳转的站外目标 · 近 <?= (int) $days ?> 天 · 共 <?= (int) $offsite['total'] ?> 次</span>
     </div>
     <?php if (empty($offsite['by_target'])): ?>
-      <div class="card-pad"><div class="empty"><p>暂无站外目标点击记录。响应池里的站外下载 / 跳转发生后，这里会按目标地址出数。</p></div></div>
+      <div class="card-pad"><div class="empty"><p>暂无站外目标点击记录。动态响应里的站外下载 / 跳转发生后，这里会按目标地址出数。</p></div></div>
     <?php else: ?>
       <div class="card-pad" style="overflow-x:auto">
         <table style="min-width:760px">

@@ -579,7 +579,7 @@ final class ElementRenderer
                 }
                 try {
                     $soul = Db::one(
-                        'SELECT conditions_json FROM variant_souls WHERE site_id = ? AND (id = ? OR name = ?) AND deleted_at IS NULL AND status = "active" LIMIT 1',
+                        'SELECT conditions_json FROM audience_groups WHERE site_id = ? AND (id = ? OR name = ?) AND deleted_at IS NULL AND status = "active" LIMIT 1',
                         [$this->siteId, $soulName, $soulName]
                     );
                 } catch (Throwable) {

@@ -437,7 +437,7 @@ final class TemplateTags
     /**
      * when="device=mobile" / when="country!=CN; language in zh-CN,en"
      * 支持每一条前加 ! 取反（如 when="!soul:fb-ad-target"），
-     * 支持灵魂引用 soul:名称（取活动灵魂条件命中判定）。
+     * 支持受众条件组引用 soul:名称（取活动组条件命中判定）。
      */
     private static function when(string $expr, array $ctx, array $site = []): bool
     {

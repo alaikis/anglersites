@@ -71,9 +71,9 @@ return (static function (string $active): array {
             ],
         ],
         'souls' => [
-            'what' => '灵魂池 = 把一组访客条件存起来反复用，内容里的分身直接引用它，不用每条都重写。',
+            'what' => '受众条件组 = 把一组访客条件存起来反复用，内容变体直接引用它，不用每条都重写。',
             'next' => [
-                ['label' => '去文章挂分身', 'path' => '/entries'],
+                ['label' => '去文章挂内容变体', 'path' => '/entries'],
             ],
         ],
         'routes' => [

@@ -103,7 +103,7 @@ $stamp = (string) time() . substr((string) random_int(1000, 9999), 0, 2);
 $host = 'doppel-' . $stamp . '.test';
 
 // ---------------------------------------------------------------- 1. 结构
-foreach (['response_slots', 'response_groups', 'responses', 'doppel_sticky'] as $t) {
+foreach (['response_slots', 'response_groups', 'responses', 'response_sticky'] as $t) {
     ok('存在表 ' . $t, Db::one("SELECT name FROM sqlite_master WHERE type='table' AND name = ?", [$t]) !== null);
 }
 $rcols = Db::columns('responses');
@@ -197,9 +197,9 @@ ok('新访客独立绑定', Doppelganger::recall((string) $sSticky['id'], $dfid2
 ok('两个访客的绑定互不覆盖', Doppelganger::recall((string) $sSticky['id'], $dfid) === (string) $v1['id']);
 
 // 预览不写绑定
-$before = (int) Db::val('SELECT COUNT(*) FROM doppel_sticky WHERE slot_id = ?', [(string) $sSticky['id']]);
+$before = (int) Db::val('SELECT COUNT(*) FROM response_sticky WHERE slot_id = ?', [(string) $sSticky['id']]);
 ResponsePool::resolve($siteId, (string) $sSticky['id'], dzctx(['dfid' => str_repeat('d4', 16)]), false);
-$after = (int) Db::val('SELECT COUNT(*) FROM doppel_sticky WHERE slot_id = ?', [(string) $sSticky['id']]);
+$after = (int) Db::val('SELECT COUNT(*) FROM response_sticky WHERE slot_id = ?', [(string) $sSticky['id']]);
 ok('预览模式不产生绑定', $before === $after);
 
 // ------------------------------------------------------- 4. 降级链（种子）
@@ -438,7 +438,7 @@ $tmpKey2 = str_repeat('f6', 16);
 ResponsePool::remove($siteId, (string) $t2['id']);
 ok('分身删除时自动解绑', Doppelganger::recall((string) $tmpSlot['id'], $tmpKey2) === null);
 
-Db::q('UPDATE doppel_sticky SET updated_at = ? WHERE slot_id = ?', ['2020-01-01 00:00:00', (string) $tmpSlot['id']]);
+Db::q('UPDATE response_sticky SET updated_at = ? WHERE slot_id = ?', ['2020-01-01 00:00:00', (string) $tmpSlot['id']]);
 $pruned = Doppelganger::prune(90);
 ok('过期绑定能被清理', $pruned >= 0);
 ok('清理后旧绑定已消失', Doppelganger::recall((string) $tmpSlot['id'], $tmpKey2) === null);

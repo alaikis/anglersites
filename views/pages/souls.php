@@ -43,7 +43,7 @@ foreach ($variants as $v) {
 ?>
 <div class="page-head">
   <div>
-    <h1 style="margin:0 0 var(--s2)">受众 · 条件组</h1>
+    <h1 style="margin:0 0 var(--s2)">受众条件组</h1>
     <div class="sub">
       受众只描述「对谁生效」，本身不带内容。一个受众可以被多条内容的版本反复引用，
       改一次条件，所有引用它的版本跟着变
@@ -51,14 +51,14 @@ foreach ($variants as $v) {
   </div>
   <div class="row" style="gap:var(--s2);flex-wrap:wrap">
     <a class="btn btn-sm" href="<?= Str::h($base) ?>/entries">返回内容列表</a>
-    <a class="btn btn-sm" href="<?= Str::h($base) ?>/responses">响应池</a>
+    <a class="btn btn-sm" href="<?= Str::h($base) ?>/responses">动态响应</a>
   </div>
 </div>
 
 <div class="card" id="souls" style="margin-top:var(--s4)">
-  <h2 style="margin:0 0 var(--s2)">已有受众（<?= count($souls) ?>）</h2>
+  <h2 style="margin:0 0 var(--s2)">已有受众条件组（<?= count($souls) ?>）</h2>
   <?php if (!$souls): ?>
-    <div class="empty">还没有受众。下面填一张表就能加一个。</div>
+    <div class="empty">还没有受众条件组。下面填一张表就能加一个。</div>
   <?php else: ?>
     <table style="width:100%">
       <thead>
@@ -95,7 +95,7 @@ foreach ($variants as $v) {
                 <button class="btn btn-sm" type="submit"<?= ($active && $cnt > 0) ? ' title="暂停后引用它的 ' . $cnt . ' 个版本会立刻下线，不再换内容"' : '' ?>><?= $active ? '暂停' : '启用' ?></button>
               </form>
               <form method="post" action="<?= Str::h($base) ?>/souls/<?= Str::h($sid) ?>/delete"
-                    onsubmit="return confirm('删除这个受众？引用它的版本会立刻下线（不再换内容），也不会退回用它们自己填的条件。')">
+                    onsubmit="return confirm('删除这个受众条件组？引用它的版本会立刻下线（不再换内容），也不会退回用它们自己填的条件。')">
                 <input type="hidden" name="_csrf" value="<?= Str::h(Auth::csrf()) ?>">
                 <input type="hidden" name="back" value="<?= Str::h($back) ?>">
                 <button class="btn btn-sm" type="submit"<?= $cnt > 0 ? ' disabled title="还有 ' . $cnt . ' 个版本引用着，先解绑再删"' : '' ?>>删除</button>
@@ -110,7 +110,7 @@ foreach ($variants as $v) {
 </div>
 
 <div class="card" id="soul-new" style="margin-top:var(--s3)">
-  <h2 style="margin:0 0 var(--s2)">新建受众</h2>
+  <h2 style="margin:0 0 var(--s2)">新建受众条件组</h2>
   <div class="sub">多行之间是「同时满足」；同一行多个值用逗号隔开。机器判定字段（是否爬虫、风险分）不能当条件用。</div>
 
   <form method="post" action="<?= Str::h($base) ?>/souls" style="margin-top:var(--s3)">
@@ -155,7 +155,7 @@ foreach ($variants as $v) {
     </details>
 
     <div class="row" style="margin-top:var(--s4)">
-      <button class="btn btn-primary" type="submit">保存受众</button>
+      <button class="btn btn-primary" type="submit">保存受众条件组</button>
     </div>
   </form>
 </div>

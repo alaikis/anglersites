@@ -126,6 +126,22 @@ mcp:
    - 备选鉴权：HTTP Basic（请求头 `Authorization: Basic <base64(邮箱:密码)>`），可用 `?site=<slug>` 指定该账号下的站点，否则取账号第一个站点；Basic 凭据拥有全部权限。
 3. 连上后先调 `site_info` 核对站点，再按下面流程干活。
 
+## 0.1 术语表（全站统一口径，按这张表说话）
+
+| 概念 | 统一叫法 | 英文 / 标识 | 旧称（只在读旧数据时兼容） |
+| --- | --- | --- | --- |
+| 投放位 | 投放位 | slot（`response_slots`，`/r/{ref}`） | 响应槽 / 槽 |
+| 响应组 | 响应组 | group（`response_groups`，`group_key`） | 分身池 / 池子 |
+| 响应 | 响应 | response（`responses`） | 条目 |
+| 本体 | 本体 | origin（`parent_id` 为空，别名 `origin_id`） | 原体 |
+| 分身 | 分身 | derivative（`parent_id` 非空） | 替身 / 影分身 |
+| 受众条件组 | 受众条件组 | audience group（`audience_groups`，参数 `soul_id` / `audience_group_id`） | 灵魂 / 受众池 / 条件组 |
+| 内容变体 | 内容变体 | variant（`variants`） | 版本 / 条目级分身 |
+
+规则：
+- 对用户只说这张表的中文叫法；`slot / group / response / origin / derivative / audience group / variant` 是唯一英文标识。
+- 兼容别名只用于读旧数据、接旧调用：`soul` = audience group，`doppelganger` / `替身` = derivative，`pool` / `分身池` = group，`原体` = 本体。新代码和新文案不得再用旧称。
+
 ## 1. MCP 客户端配置
 
 ```json
@@ -455,20 +471,20 @@ Meta（Facebook）一键接入：
 2. `asset_create` 创建资产（`media_id` + `kind=apk|image|video|file`）。
 3. 需要多地址分发时 `asset_mirror_add`。
 4. `ad_slot_create` 创建响应槽（`/r/{ref}`）。
-5. `ad_response_create` 创建兜底下载（`type=download`，`payload.asset_ref` 指向资产）与条件响应（`conditions` 用灵魂/变体同款条件语法）。
+5. `ad_response_create` 创建兜底下载（`type=download`，`payload.asset_ref` 指向资产）与条件响应（`conditions` 用受众条件组/内容变体同款条件语法）。
 6. 调权重/优先级/状态用 `ad_response_update`，用 `ad_response_list` 核对。
 
 ## 5.14 本体 / 分身（响应）编辑规则（强制）
 
-响应血缘：`parent_id` 为空 = **本体**（原始响应）；非空 = **分身**（替身，沿用本体载荷、只覆盖差异字段）。后台列表用「本体/分身」徽章标明，并显示分身所属的本体。
+响应血缘：`parent_id` 为空 = **本体**（origin，原始响应）；非空 = **分身**（derivative，沿用本体载荷、只覆盖差异字段）。后台列表用「本体/分身」徽章标明，并显示分身所属的本体。`parent_id` 的别名是 `origin_id`，`role` 可传 `origin` / `derivative`。
 
 编辑任何响应前：
-1. 先调 `ad_response_edit_targets(slot)`，拿到 `origins`（本体）与 `doppelgangers`（分身）。
-2. 若 `has_doppelgangers = true`，**必须先让用户用单选（radio/select）确认**：编辑原体，还是哪一个分身（逐个列出名称）。
+1. 先调 `ad_response_edit_targets(slot)`，拿到 `origins`（本体）与 `derivatives`（分身；兼容旧字段名 `doppelgangers`）。
+2. 若 `has_doppelgangers = true`（或 `derivatives` 非空），**必须先让用户用单选（radio/select）确认**：编辑本体，还是哪一个分身（逐个列出名称）。
 3. 用户选定后，把所选 `id` 传给 `ad_response_update(id=...)`。**不得自行挑一个、不得批量猜**。
 4. 无分身时直接编辑本体即可。
 
-创建分身时 `ad_response_create` 的 `parent_id` 传所选本体 id；`ad_response_update` 的 `parent_id` 留空即改回本体。
+创建分身时 `ad_response_create` 的 `parent_id`（或 `origin_id`）传所选本体 id；`ad_response_update` 的 `parent_id` 传空串即改回本体。`group_key`（响应组）的别名是 `group` / `pool_key`。
 
 ## 6. 错误码
 
@@ -755,7 +771,7 @@ MD;
             /* ---- 受众条件组（souls） ---- */
             [
                 'name' => 'souls_list',
-                'description' => '列出站点全部受众条件组（灵魂）：名称、条件摘要、状态、被引用数',
+                'description' => '列出站点全部受众条件组（audience group）：名称、条件摘要、状态、被引用数',
                 'scope' => 'content:read',
                 'inputSchema' => $obj(),
             ],
@@ -763,7 +779,7 @@ MD;
                 'name' => 'soul_get',
                 'description' => '按 ID 取单个受众条件组（含完整条件 JSON 与引用它的变体列表）',
                 'scope' => 'content:read',
-                'inputSchema' => $obj(['id' => $str('灵魂 ID')], ['id']),
+                'inputSchema' => $obj(['id' => $str('受众条件组 ID（别名 audience_group_id）'), 'audience_group_id' => $str('别名：同 id（可选）')], []),
             ],
             [
                 'name' => 'soul_create',
@@ -781,7 +797,8 @@ MD;
                 'description' => '更新受众条件组（名称 / 条件 / 状态 / 备注）',
                 'scope' => 'content:write',
                 'inputSchema' => $obj([
-                    'id' => $str('灵魂 ID'),
+                    'id' => $str('受众条件组 ID（别名 audience_group_id）'),
+                    'audience_group_id' => $str('别名：同 id（可选）'),
                     'name' => $str('新名称（可选）'),
                     'conditions' => ['type' => 'object', 'description' => '新条件表达式（可选）'],
                     'note' => $str('新备注（可选）'),
@@ -792,13 +809,13 @@ MD;
                 'name' => 'soul_toggle',
                 'description' => '切换受众条件组启用/暂停状态',
                 'scope' => 'content:write',
-                'inputSchema' => $obj(['id' => $str('灵魂 ID')], ['id']),
+                'inputSchema' => $obj(['id' => $str('受众条件组 ID（别名 audience_group_id）'), 'audience_group_id' => $str('别名：同 id（可选）')], []),
             ],
             [
                 'name' => 'soul_delete',
                 'description' => '删除受众条件组；若仍被变体引用则拒绝（先解除引用）',
                 'scope' => 'content:write',
-                'inputSchema' => $obj(['id' => $str('灵魂 ID')], ['id']),
+                'inputSchema' => $obj(['id' => $str('受众条件组 ID（别名 audience_group_id）'), 'audience_group_id' => $str('别名：同 id（可选）')], []),
             ],
             /* ---- 变体（variants） ---- */
             [
@@ -812,21 +829,21 @@ MD;
             ],
             [
                 'name' => 'variant_get',
-                'description' => '按 ID 取单个变体（含条件 / 内容载荷 / 灵魂引用 / 命中计数）',
+                'description' => '按 ID 取单个变体（含条件 / 内容载荷 / 受众条件组引用 / 命中计数）',
                 'scope' => 'content:read',
                 'inputSchema' => $obj(['id' => $str('变体 ID')], ['id']),
             ],
             [
                 'name' => 'variant_create',
-                'description' => '新建变体。target=entry 需 entry_id；target=block/tag/field/menu 需 target_ref。soul_id 引用受众组（引用后自身条件被灵魂接管）',
+                'description' => '新建变体。target=entry 需 entry_id；target=block/tag/field/menu 需 target_ref。soul_id（别名 audience_group_id）引用受众条件组（引用后自身条件由组接管）',
                 'scope' => 'content:write',
                 'inputSchema' => $obj([
                     'name' => $str('变体名称'),
                     'target' => ['type' => 'string', 'description' => '目标类型', 'enum' => ['entry', 'block', 'tag', 'field', 'menu'], 'default' => 'entry'],
                     'entry_id' => $str('条目 ID（target=entry 必填）'),
                     'target_ref' => $str('目标 ref（target=block/tag/field/menu 必填）'),
-                    'soul_id' => $str('引用的受众组 ID（可选，引用后条件由灵魂接管）'),
-                    'conditions' => ['type' => 'object', 'description' => '条件表达式（未引用灵魂时生效）'],
+                    'soul_id' => $str('引用的受众条件组 ID（可选；别名 audience_group_id，引用后条件由组接管）'),
+                    'conditions' => ['type' => 'object', 'description' => '条件表达式（未引用受众条件组时生效）'],
                     'payload' => ['type' => 'object', 'description' => '内容载荷（覆盖哪些字段）'],
                     'priority' => ['type' => 'integer', 'description' => '优先级（默认 100，数值越大越优先）'],
                     'status' => ['type' => 'string', 'description' => 'draft/active/paused（默认 draft）', 'enum' => ['draft', 'active', 'paused']],
@@ -835,7 +852,7 @@ MD;
             ],
             [
                 'name' => 'variant_update',
-                'description' => '更新变体（名称 / 条件 / 内容 / 优先级 / 状态 / 灵魂引用）',
+                'description' => '更新变体（名称 / 条件 / 内容 / 优先级 / 状态 / 受众条件组引用）',
                 'scope' => 'content:write',
                 'inputSchema' => $obj([
                     'id' => $str('变体 ID'),
@@ -844,7 +861,7 @@ MD;
                     'payload' => ['type' => 'object', 'description' => '新内容载荷（可选）'],
                     'priority' => ['type' => 'integer', 'description' => '新优先级（可选）'],
                     'status' => ['type' => 'string', 'description' => 'draft/active/paused（可选）', 'enum' => ['draft', 'active', 'paused']],
-                    'soul_id' => ['type' => 'string', 'description' => '改引用的受众组（可选，传 null 解绑）'],
+                    'soul_id' => ['type' => 'string', 'description' => '改引用的受众条件组（可选；别名 audience_group_id，传 null 解绑）'],
                 ], ['id']),
             ],
             [
@@ -961,7 +978,7 @@ MD;
                 'inputSchema' => $obj(['id' => $str('留言 ID')], ['id']),
             ],
             /* ---- Elementor 编辑器体系：模板库/主题模板/导入导出/整页设计/条目块 ---- */
-            /* ---- 媒体 / 广告 / 响应池快配 ---- */
+            /* ---- 媒体 / 广告 / 动态响应快配 ---- */
             [
                 'name' => 'media_list',
                 'description' => '列出站点媒体库（可按语言过滤），返回可引用地址 /media/{id}',
@@ -1243,7 +1260,7 @@ MD;
             ],
             [
                 'name' => 'asset_create',
-                'description' => '创建资产；可用 media_id 引用站内媒体或 external_url 引用外链，用于响应池下载/素材分发',
+                'description' => '创建资产；可用 media_id 引用站内媒体或 external_url 引用外链，用于动态响应下载/素材分发',
                 'scope' => 'site:write',
                 'inputSchema' => $obj([
                     'ref' => $str('资产 ref（缺省自动生成）'),
@@ -1289,39 +1306,39 @@ MD;
             ],
             [
                 'name' => 'ad_slot_list',
-                'description' => '列出广告响应槽（response_slots）',
+                'description' => '列出投放位（response_slots）',
                 'scope' => 'site:read',
                 'inputSchema' => $obj(),
             ],
             [
                 'name' => 'ad_slot_create',
-                'description' => '创建响应槽，用于 /r/{ref} 广告/下载分发',
+                'description' => '创建投放位，用于 /r/{ref} 广告/下载分发',
                 'scope' => 'site:write',
                 'inputSchema' => $obj([
-                    'ref' => $str('响应槽 ref（缺省自动生成）'),
-                    'name' => $str('响应槽名称（必填）'),
+                    'ref' => $str('投放位 ref（缺省自动生成）'),
+                    'name' => $str('投放位名称（必填）'),
                     'status' => ['type' => 'string', 'description' => 'active / paused', 'enum' => ['active', 'paused']],
                     'note' => $str('备注'),
                 ], ['name']),
             ],
             [
                 'name' => 'ad_response_list',
-                'description' => '列出某响应槽下的条件响应与兜底响应',
+                'description' => '列出某投放位下的条件响应与兜底响应',
                 'scope' => 'site:read',
-                'inputSchema' => $obj(['slot' => $str('响应槽 ref 或 ID')], ['slot']),
+                'inputSchema' => $obj(['slot' => $str('投放位 ref 或 ID（别名 slot_ref）')], ['slot']),
             ],
             [
                 'name' => 'ad_response_edit_targets',
-                'description' => '编辑响应前必读：列出该响应槽下的「本体」与所有「分身」，用于让用户用单选确认要编辑原体还是哪个分身。has_doppelgangers=true 时必须先让用户单选，再用所选 id 调 ad_response_update；不要自行挑一个',
+                'description' => '编辑响应前必读：列出该投放位下的「本体」与所有「分身」，用于让用户用单选确认要编辑本体还是哪个分身。has_doppelgangers=true（或 derivatives 非空）时必须先让用户单选，再用所选 id 调 ad_response_update；不要自行挑一个',
                 'scope' => 'site:read',
-                'inputSchema' => $obj(['slot' => $str('响应槽 ref 或 ID')], ['slot']),
+                'inputSchema' => $obj(['slot' => $str('投放位 ref 或 ID（别名 slot_ref）')], ['slot']),
             ],
             [
                 'name' => 'ad_response_create',
                 'description' => '创建广告响应；download 的 payload.asset_ref 指向资产，可配条件/权重/兜底，实现广告快速配置',
                 'scope' => 'site:write',
                 'inputSchema' => $obj([
-                    'slot' => $str('响应槽 ref 或 ID（必填）'),
+                    'slot' => $str('投放位 ref 或 ID（必填；别名 slot_ref）'),
                     'type' => ['type' => 'string', 'description' => 'download / html / image / video / redirect', 'enum' => ['download', 'html', 'image', 'video', 'redirect']],
                     'name' => $str('响应名称（必填）'),
                     'payload' => ['type' => 'object', 'description' => '响应载荷；download 常用 {"asset_ref":"apk-main"}', 'additionalProperties' => true],
@@ -1329,9 +1346,9 @@ MD;
                     'is_fallback' => $bool('是否兜底响应'),
                     'weight' => ['type' => 'integer', 'description' => '权重 1-1000'],
                     'priority' => ['type' => 'integer', 'description' => '优先级'],
-                    'group_key' => $str('响应分组 key'),
+                    'group_key' => $str('响应组 key（别名 group / pool_key）'),
                     'status' => ['type' => 'string', 'description' => 'draft / active / paused', 'enum' => ['draft', 'active', 'paused']],
-                    'parent_id' => $str('分身本体响应 ID（可选）'),
+                    'parent_id' => $str('所属本体响应 ID（可选，留空=本体；别名 origin_id）'),
                 ], ['slot', 'type', 'name']),
             ],
             [
@@ -1346,9 +1363,9 @@ MD;
                     'is_fallback' => $bool('是否兜底响应'),
                     'weight' => ['type' => 'integer'],
                     'priority' => ['type' => 'integer'],
-                    'group_key' => $str('响应分组 key'),
+                    'group_key' => $str('响应组 key（别名 group / pool_key）'),
                     'status' => ['type' => 'string', 'enum' => ['draft', 'active', 'paused']],
-                    'parent_id' => $str('分身本体响应 ID'),
+                    'parent_id' => $str('所属本体响应 ID（别名 origin_id；留空=改回本体）'),
                 ], ['id']),
             ],
             [
@@ -1801,6 +1818,7 @@ MD;
                     $usage = Souls::usageOf($sid, (string) $s['id']);
                     $out[] = [
                         'id' => (string) $s['id'],
+                        'audience_group_id' => (string) $s['id'],
                         'name' => (string) $s['name'],
                         'status' => (string) $s['status'],
                         'note' => (string) ($s['note'] ?? ''),
@@ -1812,13 +1830,14 @@ MD;
                 return ['souls' => $out];
 
             case 'soul_get':
-                $s = Souls::get($sid, (string) ($in['id'] ?? ''));
+                $s = Souls::get($sid, self::argStr($in, 'id', ['audience_group_id', 'audience_id', 'soul_id'], '受众条件组 '));
                 if ($s === null) {
                     throw new HttpError('受众不存在', 404);
                 }
                 $usage = Souls::usageOf($sid, (string) $s['id']);
                 return [
                     'id' => (string) $s['id'],
+                    'audience_group_id' => (string) $s['id'],
                     'name' => (string) $s['name'],
                     'status' => (string) $s['status'],
                     'note' => (string) ($s['note'] ?? ''),
@@ -1841,6 +1860,7 @@ MD;
                 ]);
                 return ['ok' => true, 'soul' => [
                     'id' => (string) $s['id'],
+                    'audience_group_id' => (string) $s['id'],
                     'name' => (string) $s['name'],
                     'status' => (string) $s['status'],
                     'summary' => Souls::summary($s),
@@ -1852,20 +1872,21 @@ MD;
                 if (isset($in['conditions'])) { $data['conditions_json'] = $in['conditions']; }
                 if (isset($in['note'])) { $data['note'] = (string) $in['note']; }
                 if (isset($in['status'])) { $data['status'] = (string) $in['status']; }
-                $s = Souls::update($sid, (string) ($in['id'] ?? ''), $data);
+                $s = Souls::update($sid, self::argStr($in, 'id', ['audience_group_id', 'audience_id', 'soul_id'], '受众条件组 '), $data);
                 return ['ok' => true, 'soul' => [
                     'id' => (string) $s['id'],
+                    'audience_group_id' => (string) $s['id'],
                     'name' => (string) $s['name'],
                     'status' => (string) $s['status'],
                     'summary' => Souls::summary($s),
                 ]];
 
             case 'soul_toggle':
-                $s = Souls::toggle($sid, (string) ($in['id'] ?? ''));
+                $s = Souls::toggle($sid, self::argStr($in, 'id', ['audience_group_id', 'audience_id', 'soul_id'], '受众条件组 '));
                 return ['ok' => true, 'status' => (string) $s['status']];
 
             case 'soul_delete':
-                Souls::remove($sid, (string) ($in['id'] ?? ''));
+                Souls::remove($sid, self::argStr($in, 'id', ['audience_group_id', 'audience_id', 'soul_id'], '受众条件组 '));
                 return ['ok' => true];
 
             /* ---- 变体（variants） ---- */
@@ -1884,6 +1905,7 @@ MD;
                         'priority' => (int) $v['priority'],
                         'is_fallback' => (int) $v['is_fallback'] === 1,
                         'soul_id' => $v['soul_id'] ?? null,
+                        'audience_group_id' => $v['soul_id'] ?? null,
                         'hit_count' => (int) $v['hit_count'],
                         'conditions' => json_decode((string) ($v['conditions_json'] ?? '{}'), true),
                         'payload' => json_decode((string) ($v['payload_json'] ?? '{}'), true),
@@ -1906,6 +1928,7 @@ MD;
                     'priority' => (int) $v['priority'],
                     'is_fallback' => (int) $v['is_fallback'] === 1,
                     'soul_id' => $v['soul_id'] ?? null,
+                    'audience_group_id' => $v['soul_id'] ?? null,
                     'hit_count' => (int) $v['hit_count'],
                     'conditions' => json_decode((string) ($v['conditions_json'] ?? '{}'), true),
                     'payload' => json_decode((string) ($v['payload_json'] ?? '{}'), true),
@@ -1917,7 +1940,7 @@ MD;
                     'target' => (string) ($in['target'] ?? 'entry'),
                     'entry_id' => $in['entry_id'] ?? null,
                     'target_ref' => $in['target_ref'] ?? null,
-                    'soul_id' => $in['soul_id'] ?? null,
+                    'soul_id' => self::arg($in, 'soul_id', ['audience_group_id', 'audience_id']),
                     'conditions_json' => $in['conditions'] ?? ['all' => []],
                     'payload_json' => $in['payload'] ?? new stdClass(),
                     'priority' => (int) ($in['priority'] ?? 100),
@@ -1940,7 +1963,9 @@ MD;
                 if (isset($in['payload'])) { $data['payload_json'] = $in['payload']; }
                 if (isset($in['priority'])) { $data['priority'] = (int) $in['priority']; }
                 if (isset($in['status'])) { $data['status'] = (string) $in['status']; }
-                if (array_key_exists('soul_id', $in)) { $data['soul_id'] = $in['soul_id'] !== null ? (string) $in['soul_id'] : ''; }
+                $hasSoulIn = array_key_exists('soul_id', $in) || array_key_exists('audience_group_id', $in) || array_key_exists('audience_id', $in);
+                $soulIn = self::arg($in, 'soul_id', ['audience_group_id', 'audience_id']);
+                if ($hasSoulIn) { $data['soul_id'] = $soulIn !== null ? (string) $soulIn : ''; }
                 $v = Variants::update($sid, (string) ($in['id'] ?? ''), $data);
                 return ['ok' => true, 'variant' => [
                     'id' => (string) $v['id'],
@@ -2570,7 +2595,7 @@ MD;
                 return ['ok' => true, 'slot' => self::shapeSlot($row)];
 
             case 'ad_response_list':
-                $slot = self::resolveSlot($sid, (string) ($in['slot'] ?? ''));
+                $slot = self::resolveSlot($sid, self::argStr($in, 'slot', ['slot_ref', 'ref'], '投放位 '));
                 $out = [];
                 foreach (ResponsePool::listOf($sid, (string) $slot['id']) as $row) {
                     $out[] = self::shapeResponse($row);
@@ -2578,7 +2603,7 @@ MD;
                 return ['slot' => self::shapeSlot($slot), 'responses' => $out];
 
             case 'ad_response_edit_targets':
-                $slot = self::resolveSlot($sid, (string) ($in['slot'] ?? ''));
+                $slot = self::resolveSlot($sid, self::argStr($in, 'slot', ['slot_ref', 'ref'], '投放位 '));
                 $all = ResponsePool::listOf($sid, (string) $slot['id']);
                 $nameById = [];
                 foreach ($all as $r0) {
@@ -2589,9 +2614,12 @@ MD;
                 foreach ($all as $r0) {
                     $it = ['id' => (string) $r0['id'], 'name' => (string) ($r0['name'] ?? ''), 'type' => (string) ($r0['type'] ?? ''), 'status' => (string) ($r0['status'] ?? '')];
                     if (empty($r0['parent_id'])) {
+                        $it['role'] = 'origin';
                         $origins[] = $it;
                     } else {
+                        $it['role'] = 'derivative';
                         $it['parent_id'] = (string) $r0['parent_id'];
+                        $it['origin_id'] = (string) $r0['parent_id'];
                         $it['parent_name'] = $nameById[(string) $r0['parent_id']] ?? '';
                         $dopps[] = $it;
                     }
@@ -2599,15 +2627,24 @@ MD;
                 return [
                     'slot' => self::shapeSlot($slot),
                     'origins' => $origins,
+                    'derivatives' => $dopps,
                     'doppelgangers' => $dopps,
                     'has_doppelgangers' => $dopps !== [],
+                    'has_derivatives' => $dopps !== [],
                     'note' => $dopps === []
                         ? '无分身：直接编辑任意本体（ad_response_update 传 id）。'
-                        : '存在分身：请让用户用单选确认编辑原体还是哪个分身（列出 origins + doppelgangers），再调 ad_response_update 传所选 id；不要自行挑一个。',
+                        : '存在分身：请让用户用单选确认编辑本体还是哪个分身（列出 origins + derivatives），再调 ad_response_update 传所选 id；不要自行挑一个。',
                 ];
 
             case 'ad_response_create':
-                $slot = self::resolveSlot($sid, (string) ($in['slot'] ?? ''));
+                $slot = self::resolveSlot($sid, self::argStr($in, 'slot', ['slot_ref', 'ref'], '投放位 '));
+                $parentId = (string) (self::arg($in, 'parent_id', ['origin_id', 'derivative_of', 'parent']) ?? '');
+                $role = strtolower(trim((string) ($in['role'] ?? '')));
+                if ($role === 'origin' || $role === '本体') {
+                    $parentId = '';
+                } elseif (($role === 'derivative' || $role === 'doppelganger' || $role === '分身') && $parentId === '') {
+                    throw new HttpError('role=derivative 时必须给 parent_id（或 origin_id）', 422, 'VALIDATION');
+                }
                 $data = [
                     'slot' => (string) $slot['ref'],
                     'type' => (string) ($in['type'] ?? 'html'),
@@ -2617,9 +2654,9 @@ MD;
                     'is_fallback' => !empty($in['is_fallback']) ? 1 : 0,
                     'weight' => (int) ($in['weight'] ?? 100),
                     'priority' => (int) ($in['priority'] ?? 100),
-                    'group_key' => (string) ($in['group_key'] ?? ''),
+                    'group_key' => (string) (self::arg($in, 'group_key', ['group', 'pool_key', 'pool']) ?? ''),
                     'status' => (string) ($in['status'] ?? 'draft'),
-                    'parent_id' => (string) ($in['parent_id'] ?? ''),
+                    'parent_id' => $parentId,
                 ];
                 $row = ResponsePool::create($sid, $data);
                 return ['ok' => true, 'response' => self::shapeResponse($row)];
@@ -2632,10 +2669,18 @@ MD;
                 if (isset($in['is_fallback'])) { $data['is_fallback'] = $in['is_fallback'] ? 1 : 0; }
                 if (isset($in['weight'])) { $data['weight'] = (int) $in['weight']; }
                 if (isset($in['priority'])) { $data['priority'] = (int) $in['priority']; }
-                if (isset($in['group_key'])) { $data['group_key'] = (string) $in['group_key']; }
+                $groupIn = self::arg($in, 'group_key', ['group', 'pool_key', 'pool']);
+                if ($groupIn !== null) { $data['group_key'] = (string) $groupIn; }
                 if (isset($in['status'])) { $data['status'] = (string) $in['status']; }
-                if (isset($in['parent_id'])) { $data['parent_id'] = (string) $in['parent_id']; }
-                $row = ResponsePool::update($sid, (string) ($in['id'] ?? ''), $data);
+                $parentIn = self::arg($in, 'parent_id', ['origin_id', 'derivative_of', 'parent']);
+                $role = strtolower(trim((string) ($in['role'] ?? '')));
+                if ($role === 'origin' || $role === '本体') {
+                    $parentIn = '';
+                } elseif (($role === 'derivative' || $role === 'doppelganger' || $role === '分身') && (string) ($parentIn ?? '') === '') {
+                    throw new HttpError('role=derivative 时必须给 parent_id（或 origin_id）', 422, 'VALIDATION');
+                }
+                if ($parentIn !== null) { $data['parent_id'] = (string) $parentIn; }
+                $row = ResponsePool::update($sid, self::argStr($in, 'id', [], '响应 '), $data);
                 return ['ok' => true, 'response' => self::shapeResponse($row)];
 
             case 'element_template_list':
@@ -3116,11 +3161,40 @@ MD;
         ];
     }
 
+    /**
+     * 取入参：规范名优先，其次兼容别名。
+     * 术语统一后，旧参数名（pool_key / origin_id / soul_id…）只作为别名接受。
+     */
+    private static function arg(array $in, string $canonical, array $aliases = []): mixed
+    {
+        if (array_key_exists($canonical, $in)) {
+            return $in[$canonical];
+        }
+        foreach ($aliases as $alias) {
+            if (array_key_exists($alias, $in)) {
+                return $in[$alias];
+            }
+        }
+        return null;
+    }
+
+    /** 必填入参（字符串），缺失时抛 VALIDATION */
+    private static function argStr(array $in, string $canonical, array $aliases = [], string $label = ''): string
+    {
+        $v = self::arg($in, $canonical, $aliases);
+        $s = is_scalar($v) ? trim((string) $v) : '';
+        if ($s === '') {
+            throw new HttpError(($label !== '' ? $label : $canonical) . '不能为空', 422, 'VALIDATION');
+        }
+        return $s;
+    }
+
     private static function shapeSlot(array $row): array
     {
         return [
             'id' => (string) ($row['id'] ?? ''),
             'ref' => (string) ($row['ref'] ?? ''),
+            'slot_ref' => (string) ($row['ref'] ?? ''),
             'name' => (string) ($row['name'] ?? ''),
             'status' => (string) ($row['status'] ?? 'active'),
             'note' => $row['note'] ?? null,
@@ -3133,6 +3207,7 @@ MD;
     {
         $payload = json_decode((string) ($row['payload_json'] ?? '{}'), true);
         $conditions = json_decode((string) ($row['conditions_json'] ?? '{}'), true);
+        $parentId = (string) ($row['parent_id'] ?? '');
         return [
             'id' => (string) ($row['id'] ?? ''),
             'slot_id' => (string) ($row['slot_id'] ?? ''),
@@ -3143,7 +3218,9 @@ MD;
             'weight' => (int) ($row['weight'] ?? 100),
             'is_fallback' => (int) ($row['is_fallback'] ?? 0) === 1,
             'group_key' => $row['group_key'] ?? null,
-            'parent_id' => $row['parent_id'] ?? null,
+            'parent_id' => $parentId,
+            'origin_id' => $parentId,
+            'role' => $parentId === '' ? 'origin' : 'derivative',
             'payload' => is_array($payload) ? $payload : new stdClass(),
             'conditions' => is_array($conditions) ? $conditions : ['all' => []],
             'hit_count' => (int) ($row['hit_count'] ?? 0),
@@ -3156,7 +3233,7 @@ MD;
     {
         $key = trim($refOrId);
         if ($key === '') {
-            throw new HttpError('缺少 slot', 422, 'VALIDATION');
+            throw new HttpError('缺少 slot（投放位 ref 或 ID；别名 slot_ref）', 422, 'VALIDATION');
         }
         if (preg_match('#^[A-Za-z0-9._-]{1,64}$#', $key)) {
             $row = ResponsePool::slot($sid, $key);
@@ -3164,7 +3241,7 @@ MD;
             $row = Db::one('SELECT * FROM response_slots WHERE id = ? AND site_id = ? AND deleted_at IS NULL', [$key, $sid]);
         }
         if ($row === null) {
-            throw new HttpError('响应槽不存在：' . $key, 404, 'SLOT_NOT_FOUND');
+            throw new HttpError('投放位不存在：' . $key, 404, 'SLOT_NOT_FOUND');
         }
         return $row;
     }

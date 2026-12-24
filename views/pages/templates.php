@@ -18,7 +18,7 @@
     </div>
     <div class="muted" style="font-size:12.5px;max-width:420px;line-height:1.7">
       内置默认随时可用。启用别的模板后，前台立刻换外观；删掉模板会自动回到内置默认。<br>
-      模板里写了「页面骨架」的会接管页面主体；标签分身当前 <strong><?= (int) ($tagCount ?? 0) ?></strong> 条，按条件只改某一个标签。
+      模板里写了「页面骨架」的会接管页面主体；标签变体当前 <strong><?= (int) ($tagCount ?? 0) ?></strong> 条，按条件只改某一个标签。
     </div>
   </div>
 </div>

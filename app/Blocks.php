@@ -916,7 +916,7 @@ final class Blocks
                     if (str_starts_with($when, 'soul:')) {
                         $soulName = substr($when, 5);
                         if ($siteId !== null) {
-                            $soul = Db::one('SELECT conditions_json FROM variant_souls WHERE site_id = ? AND (id = ? OR name = ?) AND deleted_at IS NULL AND status = "active" LIMIT 1', [$siteId, $soulName, $soulName]);
+                            $soul = Db::one('SELECT conditions_json FROM audience_groups WHERE site_id = ? AND (id = ? OR name = ?) AND deleted_at IS NULL AND status = "active" LIMIT 1', [$siteId, $soulName, $soulName]);
                             if ($soul !== null) {
                                 $decoded = json_decode((string) $soul['conditions_json'], true);
                                 $conds = is_array($decoded) ? $decoded : null;

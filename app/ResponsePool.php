@@ -4,10 +4,10 @@
  *
  * 两件事：
  *   1) Asset        媒体资产（APK / 图片 / 视频 / 文件），站内 media 与外部镜像池统一收口；
- *   2) ResponsePool 响应槽。一个槽 = 兜底池 + 条件响应池，命中后输出 download / html / image / video / redirect。
+ *   2) ResponsePool 投放位。一个投放位 = 兜底 + 若干响应组，命中后输出 download / html / image / video / redirect。
  *
- * 为什么要有兜底池：条件永远可能全不命中（新地区、新机型、GeoIP 缺失），
- * 没兜底就是白屏 404，投放等于烧钱。兜底池按权重轮换，保证任何访客都有东西可拿。
+ * 为什么要有兜底：条件永远可能全不命中（新地区、新机型、GeoIP 缺失），
+ * 没兜底就是白屏 404，投放等于烧钱。兜底按权重轮换，保证任何访客都有东西可拿。
  *
  * 为什么地址要签名：/dl/{ref} 是公开入口，签了名才能防盗链、防被别人拿去做分发。
  */
@@ -410,7 +410,7 @@ final class ResponsePool
     // ------------------------------------------------------------ 响应条目
 
     /**
-     * 校验分身血缘：只允许「本体 ← 替身」一层，同池、不能自指、替身不能再当本体。
+     * 校验分身血缘：只允许「本体 ← 分身」一层，同投放位、不能自指、分身不能再当本体。
      */
     public static function parentOf(string $siteId, string $parentId, string $slotId): string
     {
@@ -420,7 +420,7 @@ final class ResponsePool
         }
         $p = self::get($siteId, $parentId);
         if ($p === null || (string) $p['slot_id'] !== $slotId) {
-            throw new HttpError('本体不存在，或不在同一个分身池里', 422);
+            throw new HttpError('本体不存在，或不在同一个投放位里', 422);
         }
         if (trim((string) ($p['parent_id'] ?? '')) !== '') {
             throw new HttpError('分身不能再派生分身，只支持一层', 422);
@@ -468,7 +468,7 @@ final class ResponsePool
             'weight' => max(1, min(1000, (int) ($in['weight'] ?? 100))),
             'conditions_json' => self::json($conds),
             'payload_json' => self::json($payload),
-            // 分身血缘：空=本体，非空=某本体的替身（只支持一层）
+            // 分身血缘：空=本体，非空=某本体的分身（只支持一层）
             'parent_id' => self::parentOf($siteId, (string) ($in['parent_id'] ?? ''), (string) $slot['id']),
             'hit_count' => 0,
         ];
@@ -769,7 +769,7 @@ final class ResponsePool
             $conds = self::conditions($r);
             $key = self::groupKeyOf($r);
             $g = $groups[$key] ?? null;
-            // 分身池的门禁单独列出来，不然"来源分身没生效"根本看不出是池条件没过还是分身条件没过
+            // 响应组的门禁单独列出来，不然"响应没生效"看不出是组条件没过还是分身条件没过
             $open = self::groupOpen($groups, $key, $ctx);
             $self = (string) $r['status'] === 'active' && Conditions::matches($conds, $ctx);
             $out[] = [

@@ -1,21 +1,21 @@
 <?php
 /**
- * 渔夫建站 · 影分身（doppelganger）
+ * 渔夫建站 · 分身稳定性（response stickiness）
  *
- * 命名口径：响应槽(slot) → 分身池(group) → 分身(response)。
- *   分身 parent_id 为空 = 本体；非空 = 替身，替身默认沿用本体载荷，只覆盖差异字段。
+ * 命名口径：投放位(slot) → 响应组(group) → 响应(response)。
+ *   本体 parent_id 为空；分身 parent_id 非空，默认沿用本体载荷、只覆盖差异字段。
  *
  * 这个类只解决一件事：**同一访客拿到的分身，不飘**。
  * 三层保障，从强到弱：
- *   1) 粘性绑定 doppel_sticky：dfid 命中且该分身仍健康 → 直接返回，连哈希都不算；
- *      好处是权重、池结构、甚至优先级调整后，老访客也不会突然换脸。
+ *   1) 粘性绑定 response_sticky：dfid 命中且该分身仍健康 → 直接返回，连哈希都不算；
+ *      好处是权重、组结构、甚至优先级调整后，老访客也不会突然换脸。
  *   2) 种子重算：绑定缺席时，按槽上 seed_json 指定维度算稳定哈希；
  *      cookie 维度六成以上的情况能用上，其次是 ip(取 /24、/64 前缀抗漂移) / ua / lang。
  *   3) 会话兜底：维度全缺时退回请求级摘要，记 seed_degraded，事后能看出来分流失真多少。
  *
  * 与 API 网关的对应关系：
- *   分身池 = upstream group，池条件 = 路由匹配，policy = 负载均衡策略，
- *   健康熔断 = 熔断剔除，兜底池 = 默认后端。差异只有一条：
+ *   响应组 = upstream group，组条件 = 路由匹配，policy = 负载均衡策略，
+ *   健康熔断 = 熔断剔除，兜底 = 默认后端。差异只有一条：
  *   网关可以每次随机挑一台，这里不行——同一个人每次刷新必须是同一个分身。
  *
  * 红线：种子只用于分流，不用于识别身份。这里不做深度指纹，也不提供
@@ -195,7 +195,7 @@ final class Doppelganger
             return null;
         }
         $row = Db::one(
-            'SELECT response_id FROM doppel_sticky WHERE slot_id = ? AND sticky_key = ?',
+            'SELECT response_id FROM response_sticky WHERE slot_id = ? AND sticky_key = ?',
             [$slotId, $key]
         );
         return $row === null ? null : (string) $row['response_id'];
@@ -208,21 +208,21 @@ final class Doppelganger
         }
         $now = Str::now();
         $cur = Db::one(
-            'SELECT id, response_id FROM doppel_sticky WHERE slot_id = ? AND sticky_key = ?',
+            'SELECT id, response_id FROM response_sticky WHERE slot_id = ? AND sticky_key = ?',
             [$slotId, $key]
         );
         if ($cur !== null) {
             if ((string) $cur['response_id'] !== $responseId) {
                 Db::q(
-                    'UPDATE doppel_sticky SET response_id = ?, site_id = ?, updated_at = ? WHERE id = ?',
+                    'UPDATE response_sticky SET response_id = ?, site_id = ?, updated_at = ? WHERE id = ?',
                     [$responseId, $siteId, $now, (string) $cur['id']]
                 );
                 return;
             }
-            Db::q('UPDATE doppel_sticky SET updated_at = ? WHERE id = ?', [$now, (string) $cur['id']]);
+            Db::q('UPDATE response_sticky SET updated_at = ? WHERE id = ?', [$now, (string) $cur['id']]);
             return;
         }
-        Db::insert('doppel_sticky', [
+        Db::insert('response_sticky', [
             'id' => Str::shortuuid(),
             'site_id' => $siteId,
             'slot_id' => $slotId,
@@ -236,7 +236,7 @@ final class Doppelganger
     /** 分身被删除或停用时，把绑到它身上的记录一并清掉 */
     public static function unbind(string $responseId): void
     {
-        Db::q('DELETE FROM doppel_sticky WHERE response_id = ?', [$responseId]);
+        Db::q('DELETE FROM response_sticky WHERE response_id = ?', [$responseId]);
     }
 
     /** 清理 N 天没动过的绑定，避免表无限增长；返回清理条数 */
@@ -244,9 +244,9 @@ final class Doppelganger
     {
         $days = max(1, $days);
         $cut = date('Y-m-d H:i:s', time() - $days * 86400);
-        $n = (int) Db::val('SELECT COUNT(*) FROM doppel_sticky WHERE updated_at < ?', [$cut]);
+        $n = (int) Db::val('SELECT COUNT(*) FROM response_sticky WHERE updated_at < ?', [$cut]);
         if ($n > 0) {
-            Db::q('DELETE FROM doppel_sticky WHERE updated_at < ?', [$cut]);
+            Db::q('DELETE FROM response_sticky WHERE updated_at < ?', [$cut]);
         }
         return $n;
     }

@@ -62,10 +62,10 @@ $base = '/admin/s/' . $site['slug'];
 </div>
 
 <div class="card" style="padding:var(--s4);margin-top:var(--s4)">
-  <b>影分身池怎么用</b>
+  <b>响应组怎么用</b>
   <p class="muted" style="font-size:12.5px;margin:4px 0 var(--s3)">
-    一个池 = 一道池条件 + 一种挑法 + 一池分身。池条件不管用就整池跳过；管用就在池内挑一台，池内全落空才走兜底。
-    池条件粗筛（来源/设备/地区），池内分身再各自加细条件，两层是“并且”的关系。
+    一个响应组 = 一道组条件 + 一种挑法 + 一组响应。组条件不管用就整组跳过；管用就在组内挑一个，组内全落空才走兜底。
+    组条件粗筛（来源/设备/地区），组内响应再各自加细条件，两层是“并且”的关系。
   </p>
   <table>
     <thead><tr><th style="width:120px">挑法</th><th>行为</th></tr></thead>
@@ -82,8 +82,8 @@ $base = '/admin/s/' . $site['slug'];
     所以“随机”是访客之间随机，不是刷新就变。可勾选的维度在响应页的「防飘设置」里。
   </p>
   <p class="muted" style="font-size:12.5px;margin:0">
-    <b>来源分身</b>：搜索用 <span class="mono">referrer_host</span>（如 <span class="mono">google.com</span>、<span class="mono">bing.com</span>），
+    <b>按来源分流</b>：搜索用 <span class="mono">referrer_host</span>（如 <span class="mono">google.com</span>、<span class="mono">bing.com</span>），
     广告用 <span class="mono">utm_source / utm_medium / utm_campaign</span>。
-    来源适合当池条件，不适合当种子——同一人从广告进又从搜索进时，粘性 cookie 必须优先，不能因为来源变了就换分身。
+    来源适合当组条件，不适合当种子——同一人从广告进又从搜索进时，粘性 cookie 必须优先，不能因为来源变了就换分身。
   </p>
 </div>

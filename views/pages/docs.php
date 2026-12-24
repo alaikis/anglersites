@@ -681,7 +681,7 @@ S3_SECRET_KEY=你的SecretAccessKey</code></pre>
       <p>选中一个块后，右侧属性面板出现「布局」标签页，可精确输入 <code>x</code>、<code>y</code>、<code>w</code>（宽）、<code>h</code>（高）、<code>z</code>（层叠顺序）数值，以及该块的「堆叠 / 自由」模式开关。数值即时生效，与拖拽等效。</p>
 
       <div class="doc-note">
-        未设置 layout 的旧条目前台渲染与之前完全一致（像素级回归基线）；分身与 AI 覆盖逻辑不改动 layout 数据。自由块的 DOM 顺序保留，视觉位置变化不影响阅读顺序与可访问性。
+        未设置 layout 的旧条目前台渲染与之前完全一致（像素级回归基线）；内容变体与 AI 覆盖逻辑不改动 layout 数据。自由块的 DOM 顺序保留，视觉位置变化不影响阅读顺序与可访问性。
       </div>
     </section>
 
@@ -701,7 +701,7 @@ S3_SECRET_KEY=你的SecretAccessKey</code></pre>
       <h3>13.2 模板库与主题模板</h3>
       <ul>
         <li><b>模板库</b>（kind=library）：page / section / container / widget 类型可复用模板；选中画布节点或整文档「存为模板」，插入时默认创建 template_ref 链接，也可「分离展开」复制节点并重映射 ID。</li>
-        <li><b>主题模板</b>（kind=theme）：header / footer / single / archive / page / 404 部件模板；显示条件 conditions 支持 targets（front/page/post/archive/404）、collections、entries、languages 与 when（内联条件或 soul:xxx 灵魂条件）。解析按 priority 小者先 → 条件精确度 → updated_at 新者先 → id 确定性选出；未命中回退旧渲染。</li>
+        <li><b>主题模板</b>（kind=theme）：header / footer / single / archive / page / 404 部件模板；显示条件 conditions 支持 targets（front/page/post/archive/404）、collections、entries、languages 与 when（内联条件或 soul:xxx 受众条件组）。解析按 priority 小者先 → 条件精确度 → updated_at 新者先 → id 确定性选出；未命中回退旧渲染。</li>
         <li><b>全局样式令牌</b>：站点设置 <code>design.tokens</code> 覆盖全局令牌，页面/模板文档 <code>settings.tokens</code> 覆盖单文档；与站点主题的 12 个既有令牌兼容并增量扩展 space、heading_font_size、small_font_size、shadow。</li>
         <li><b>修订</b>：模板、整页设计、条目块保存都会写入 <code>element_revisions</code> 快照（每目标保留最近 20 条），可在编辑器历史抽屉查看并恢复。</li>
       </ul>

@@ -137,7 +137,7 @@ ok('mobile 响应式媒体查询', str_contains($html, '@media (max-width:640px)
 
 echo "\n== 2. when 条件门控（内联 + soul） ==\n";
 $soulSite = 'rt_soul_' . bin2hex(random_bytes(3));
-Db::insert('variant_souls', [
+Db::insert('audience_groups', [
     'id' => 'soul_rt0001',
     'site_id' => $soulSite,
     'name' => 'rt-mobile-soul',

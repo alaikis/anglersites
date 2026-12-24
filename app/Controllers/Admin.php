@@ -948,7 +948,7 @@ final class Admin
     }
 
     /** 站点内所有条目的可读标题（分身列表里要显示"给哪条内容做分身"） */
-    /** 影分身池摘要：本站所有响应槽下的分身池（只读，建改在动态响应页） */
+    /** 响应组摘要：本站所有投放位下的响应组（只读，建改在动态响应页） */
     private static function doppelPools(string $siteId): array
     {
         $rows = Db::all(
@@ -2904,8 +2904,8 @@ final class Admin
                 'slot' => $slotRef,
                 'type' => (string) ($in['type'] ?? 'html'),
                 'name' => (string) ($in['name'] ?? ''),
-                'parent_id' => (string) ($in['parent_id'] ?? ''),
-                'group_key' => (string) ($in['group_key'] ?? ''),
+                'parent_id' => (string) ($in['parent_id'] ?? $in['origin_id'] ?? ''),
+                'group_key' => (string) ($in['group_key'] ?? $in['group'] ?? $in['pool_key'] ?? ''),
                 'priority' => (int) ($in['priority'] ?? 100),
                 'weight' => (int) ($in['weight'] ?? 100),
                 'is_fallback' => (int) ($in['is_fallback'] ?? 0) === 1 ? 1 : 0,
@@ -3152,9 +3152,9 @@ final class Admin
         return $slot === null ? '' : (string) $slot['ref'];
     }
 
-    /* ---------------- 分身（条目级变体）与灵魂（条件组） ---------------- */
+    /* ---------------- 内容变体（条目级变体）与受众条件组（条件组） ---------------- */
 
-    /* ---------------- 分身（条目级变体）与灵魂（条件组） ---------------- */
+    /* ---------------- 内容变体（条目级变体）与受众条件组（条件组） ---------------- */
 
     /** 某条内容的独立分身页：列表、配置、条件都在这一页，不再挤在条目列表下面 */
     public static function entryVariants(array $args): void
@@ -3179,10 +3179,10 @@ final class Admin
             'variants' => $mine,
             'souls' => Souls::listOf($sid),
             'back' => '/entries/' . rawurlencode((string) $entry['id']) . '/variants',
-        ], $c, '分身 · ' . (string) $entry['slug']));
+        ], $c, '内容变体 · ' . (string) $entry['slug']));
     }
 
-    /** 灵魂（可复用条件组）独立页 */
+    /** 受众条件组（可复用条件组）独立页 */
     public static function soulsPage(array $args): void
     {
         $c = self::ctx((string) $args['site'], 'souls');
@@ -3192,7 +3192,7 @@ final class Admin
             'souls' => Souls::listOf($sid),
             'variants' => Variants::listOf($sid),
             'back' => '/souls',
-        ], $c, '灵魂 · 条件组'));
+        ], $c, '受众条件组'));
     }
 
     public static function variantCreate(array $args): void
@@ -3205,7 +3205,7 @@ final class Admin
         try {
             $entryId = trim((string) ($in['entry_id'] ?? ''));
             if ($entryId === '') {
-                throw new HttpError('请先选择要给哪篇文章做分身', 422);
+                throw new HttpError('请先选择要给哪篇文章做内容变体', 422);
             }
             $entry = Entries::get($sid, $entryId);
             $collectionId = (string) $entry['collection_id'];
@@ -3275,7 +3275,7 @@ final class Admin
                 'entry_id' => $entryId,
                 'collection_id' => $collectionId,
                 'target' => 'entry',
-                'soul_id' => trim((string) ($in['soul_id'] ?? '')) ?: null,
+                'soul_id' => trim((string) ($in['soul_id'] ?? $in['audience_group_id'] ?? '')) ?: null,
                 'name' => trim((string) ($in['name'] ?? '')),
                 'priority' => (int) ($in['priority'] ?? 100),
                 'status' => (string) ($in['status'] ?? 'active'),
@@ -3287,7 +3287,7 @@ final class Admin
             self::go((string) $c['site']['slug'], $back, '', $e->getMessage());
             return;
         }
-        self::go((string) $c['site']['slug'], $back, '分身已创建');
+        self::go((string) $c['site']['slug'], $back, '内容变体已创建');
     }
 
     public static function variantToggle(array $args): void
@@ -3298,7 +3298,7 @@ final class Admin
         $back = self::safeBack(Req::body(), '/entries');
         $row = Variants::get($sid, (string) $args['id']);
         if ($row === null) {
-            self::go((string) $c['site']['slug'], $back, '', '分身不存在');
+            self::go((string) $c['site']['slug'], $back, '', '内容变体不存在');
             return;
         }
         $next = (string) $row['status'] === 'active' ? 'paused' : 'active';
@@ -3308,7 +3308,7 @@ final class Admin
             self::go((string) $c['site']['slug'], $back, '', $e->getMessage());
             return;
         }
-        self::go((string) $c['site']['slug'], $back, '分身状态已切换');
+        self::go((string) $c['site']['slug'], $back, '内容变体状态已切换');
     }
 
     public static function variantDelete(array $args): void
@@ -3319,11 +3319,11 @@ final class Admin
         $back = self::safeBack(Req::body(), '/entries');
         $row = Variants::get($sid, (string) $args['id']);
         if ($row === null) {
-            self::go((string) $c['site']['slug'], $back, '', '分身不存在');
+            self::go((string) $c['site']['slug'], $back, '', '内容变体不存在');
             return;
         }
         Variants::remove($sid, (string) $row['id']);
-        self::go((string) $c['site']['slug'], $back, '分身已删除');
+        self::go((string) $c['site']['slug'], $back, '内容变体已删除');
     }
 
     public static function soulCreate(array $args): void
@@ -3360,7 +3360,7 @@ final class Admin
             self::go((string) $c['site']['slug'], $back, '', $e->getMessage());
             return;
         }
-        self::go((string) $c['site']['slug'], $back, '灵魂已创建');
+        self::go((string) $c['site']['slug'], $back, '受众条件组已创建');
     }
 
     public static function soulEdit(array $args): void
@@ -3416,7 +3416,7 @@ final class Admin
         $back = self::safeBack(Req::body(), '/souls');
         $row = Souls::get($sid, (string) $args['id']);
         if ($row === null) {
-            self::go((string) $c['site']['slug'], $back, '', '灵魂不存在');
+            self::go((string) $c['site']['slug'], $back, '', '受众条件组不存在');
             return;
         }
         try {
@@ -3425,7 +3425,7 @@ final class Admin
             self::go((string) $c['site']['slug'], $back, '', $e->getMessage());
             return;
         }
-        self::go((string) $c['site']['slug'], $back, '灵魂状态已切换');
+        self::go((string) $c['site']['slug'], $back, '受众条件组状态已切换');
     }
 
     public static function soulDelete(array $args): void
@@ -3436,11 +3436,11 @@ final class Admin
         $back = self::safeBack(Req::body(), '/souls');
         $row = Souls::get($sid, (string) $args['id']);
         if ($row === null) {
-            self::go((string) $c['site']['slug'], $back, '', '灵魂不存在');
+            self::go((string) $c['site']['slug'], $back, '', '受众条件组不存在');
             return;
         }
         Souls::remove($sid, (string) $row['id']);
-        self::go((string) $c['site']['slug'], $back, '灵魂已删除');
+        self::go((string) $c['site']['slug'], $back, '受众条件组已删除');
     }
 
     private static function goEntries(string $siteSlug, string $collection = '', string $ok = '', string $err = ''): void
@@ -3902,10 +3902,10 @@ final class Admin
         $inheritIn = is_array($in['inherit'] ?? null) ? $in['inherit'] : [];
         $inherit = array_values(array_map('strval', array_keys(array_filter($inheritIn))));
         $payload = ['__mode' => 'snapshot', 'block' => ['type' => $type, 'data' => $data, 'style' => $style], 'inherit' => $inherit];
-        $soulId = trim((string) ($in['soul_id'] ?? ''));
+        $soulId = trim((string) ($in['soul_id'] ?? $in['audience_group_id'] ?? ''));
         Variants::update($sid, (string) $v['id'], ['payload_json' => json_encode($payload, JSON_UNESCAPED_UNICODE), 'soul_id' => $soulId !== '' ? $soulId : null]);
         Audit::log('variant.snapshot.update', $sid, 'variant', (string) $v['id'], ['type' => $type]);
-        self::go((string) $c['site']['slug'], $back, '版本已保存（快照）');
+        self::go((string) $c['site']['slug'], $back, '内容变体已保存（快照）');
     }
 
     public static function blockVariantToggle(array $args): void

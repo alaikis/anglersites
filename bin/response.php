@@ -239,7 +239,7 @@ switch ($action) {
         $site = rp_site($opts);
         $slot = ResponsePool::slot((string) $site['id'], (string) ($opts['slot'] ?? ''));
         if ($slot === null) {
-            fail('找不到响应槽：' . (string) ($opts['slot'] ?? ''));
+            fail('找不到投放位：' . (string) ($opts['slot'] ?? ''));
         }
         $rows = ResponsePool::listOf((string) $site['id'], (string) $slot['id']);
         if ($rows === []) {
@@ -286,7 +286,7 @@ switch ($action) {
         $site = rp_site($opts);
         $slot = ResponsePool::slot((string) $site['id'], (string) ($opts['slot'] ?? ''));
         if ($slot === null) {
-            fail('找不到响应槽：' . (string) ($opts['slot'] ?? ''));
+            fail('找不到投放位：' . (string) ($opts['slot'] ?? ''));
         }
         $ctx = rp_ctx($opts);
         Context::preset($ctx);
@@ -460,12 +460,12 @@ switch ($action) {
         $site = rp_site($opts);
         $slot = ResponsePool::slot((string) $site['id'], (string) ($opts['slot'] ?? ''));
         if ($slot === null) {
-            fail('找不到响应槽：' . (string) ($opts['slot'] ?? ''));
+            fail('找不到投放位：' . (string) ($opts['slot'] ?? ''));
         }
         $ctx = rp_ctx($opts);
         $dims = Doppelganger::seedsOf($slot);
         $seed = Doppelganger::seedOf($ctx, $dims);
-        out('分身池：' . (string) $slot['ref'] . '（' . (string) $slot['id'] . '）');
+        out('投放位：' . (string) $slot['ref'] . '（' . (string) $slot['id'] . '）');
         out('种子维度：' . implode(',', $dims));
         out('实际取值：' . $seed['source'] . ($seed['degraded'] ? '（已降级）' : ''));
         out('稳定种子：' . ($seed['seed'] === '' ? '（空，取池内首个）' : $seed['seed']));
@@ -475,7 +475,7 @@ switch ($action) {
         $site = rp_site($opts);
         $slot = ResponsePool::slot((string) $site['id'], (string) ($opts['slot'] ?? ''));
         if ($slot === null) {
-            fail('找不到响应槽：' . (string) ($opts['slot'] ?? ''));
+            fail('找不到投放位：' . (string) ($opts['slot'] ?? ''));
         }
         $dfid = (string) ($opts['dfid'] ?? '');
         if ($dfid !== '') {
@@ -483,10 +483,10 @@ switch ($action) {
             out($hit === null ? '无绑定：' . $dfid : '绑定：' . $dfid . ' → ' . $hit);
             break;
         }
-        $n = (int) Db::val('SELECT COUNT(*) FROM doppel_sticky WHERE slot_id = ?', [(string) $slot['id']]);
+        $n = (int) Db::val('SELECT COUNT(*) FROM response_sticky WHERE slot_id = ?', [(string) $slot['id']]);
         out('粘性绑定条数：' . $n);
         $rows = Db::all(
-            'SELECT * FROM doppel_sticky WHERE slot_id = ? ORDER BY updated_at DESC LIMIT 20',
+            'SELECT * FROM response_sticky WHERE slot_id = ? ORDER BY updated_at DESC LIMIT 20',
             [(string) $slot['id']]
         );
         foreach ($rows as $r) {
@@ -498,7 +498,7 @@ switch ($action) {
         $site = rp_site($opts);
         $slot = ResponsePool::slot((string) $site['id'], (string) ($opts['slot'] ?? ''));
         if ($slot === null) {
-            fail('找不到响应槽：' . (string) ($opts['slot'] ?? ''));
+            fail('找不到投放位：' . (string) ($opts['slot'] ?? ''));
         }
         $raw = trim((string) ($opts['seeds'] ?? ''));
         if ($raw === '') {
@@ -523,7 +523,7 @@ switch ($action) {
         $site = rp_site($opts);
         $slot = ResponsePool::slot((string) $site['id'], (string) ($opts['slot'] ?? ''));
         if ($slot === null) {
-            fail('找不到响应槽：' . (string) ($opts['slot'] ?? ''));
+            fail('找不到投放位：' . (string) ($opts['slot'] ?? ''));
         }
         $key = (string) ($opts['key'] ?? 'default');
         $g = Db::one(
@@ -531,11 +531,11 @@ switch ($action) {
             [(string) $slot['id'], $key]
         );
         if ($g === null) {
-            fail('分身池不存在：' . $key);
+            fail('响应组不存在：' . $key);
         }
         $policy = trim((string) ($opts['policy'] ?? ''));
         if ($policy === '') {
-            out('分身池 ' . $key . ' 当前策略：' . Doppelganger::policyOf($g));
+            out('响应组 ' . $key . ' 当前策略：' . Doppelganger::policyOf($g));
             out('可选策略：' . implode(', ', Doppelganger::POLICIES));
             break;
         }
@@ -552,7 +552,7 @@ switch ($action) {
     default:
         out('用法：php bin/response.php <动作> [--参数=值]');
         out('动作：asset:add asset:list mirror:add mirror:list url target slot:add slot:list slot:seed add list on off rm test log');
-        out('影分身：doppel:seed doppel:sticky group:policy');
+        out('分身稳定性：doppel:seed doppel:sticky group:policy');
         out('流量观测：');
         out('  log --site=标识 [--limit=30] [--human=1]   最近流水；--human=1 只看真人');
         out('  bot:stats --site=标识 [--days=7]           在某个站点看流量构成（真人/机器/档位/抓取平台）');

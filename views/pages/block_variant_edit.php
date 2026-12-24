@@ -13,7 +13,7 @@ $previewSrc = '/preview/' . rawurlencode((string) $site['slug']) . $previewPath;
 <div class="page-head">
   <div>
     <div class="muted" style="font-size:12px;margin-bottom:4px"><a href="<?= $base ?>/entries/<?= Str::h($eid) ?>/blocks">← 返回块编辑</a></div>
-    <h1>编辑版本（快照）</h1>
+    <h1>编辑内容变体（快照）</h1>
     <div class="sub">这是「<?= Str::h((string) $variant['name']) ?>」这个受众看到的这一块。改完保存为整块快照。</div>
   </div>
 </div>
@@ -24,14 +24,14 @@ $previewSrc = '/preview/' . rawurlencode((string) $site['slug']) . $previewPath;
   <div class="card-pad">
     <div class="muted" style="font-size:12px;margin-bottom:var(--s2)">组件类型：<?= Str::h((string) ($def['label'] ?? $type)) ?></div>
     <div class="field">
-      <label>受众组（可选）</label>
+      <label>受众条件组（可选）</label>
       <select name="soul_id" style="width:100%">
         <option value="">不引用（用自身条件）</option>
         <?php foreach (($souls ?? []) as $s): ?>
           <option value="<?= Str::h((string) $s['id']) ?>" <?= (string) ($soul_id ?? '') === (string) $s['id'] ? 'selected' : '' ?>><?= Str::h((string) $s['name']) ?></option>
         <?php endforeach; ?>
       </select>
-      <div class="hint">引用受众组后，该组条件与变体自身条件复合(AND)生效。</div>
+      <div class="hint">引用受众条件组后，该组条件与变体自身条件复合(AND)生效。</div>
     </div>
     <?php if ($def !== null): ?>
       <?php foreach ((array) ($def['fields'] ?? []) as $f): ?>
@@ -52,7 +52,7 @@ $previewSrc = '/preview/' . rawurlencode((string) $site['slug']) . $previewPath;
     </div>
   </div>
   <div class="card-pad row" style="gap:8px;border-top:1px solid var(--line)">
-    <button class="btn btn-primary" type="submit">保存版本</button>
+    <button class="btn btn-primary" type="submit">保存内容变体</button>
     <a class="btn" href="<?= $base ?>/entries/<?= Str::h($eid) ?>/blocks">取消</a>
   </div>
 </form>

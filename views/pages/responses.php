@@ -38,9 +38,9 @@ $payloadText = static function ($raw): string {
 ?>
 <div class="page-head">
   <div>
-    <h1>响应池</h1>
+    <h1>动态响应</h1>
     <div class="sub">
-      一个槽 = 一个入口地址 <span class="mono">/r/{槽}</span>。命中顺序：组条件 → 组内权重轮换 → 兜底池轮换。
+      一个投放位 = 一个入口地址 <span class="mono">/r/{slot}</span>。命中顺序：响应组条件 → 组内权重轮换 → 兜底。
       所有输出都先过合规门禁。
     </div>
   </div>
@@ -157,7 +157,7 @@ $payloadText = static function ($raw): string {
       <div class="card" style="margin-bottom:var(--s4)">
         <div style="padding:var(--s3) var(--s4);border-bottom:1px solid var(--c-border)">
           <b>响应条目</b>
-          <div class="muted" style="font-size:12px;margin-top:4px">血缘：<span class="badge badge-success">本体</span> = 原始响应；<span class="badge badge-warn">分身</span> = 替身，沿用本体载荷、只覆盖差异字段；编辑分身只改它自己，不动本体。</div>
+          <div class="muted" style="font-size:12px;margin-top:4px">血缘：<span class="badge badge-success">本体</span> = 原始响应；<span class="badge badge-warn">分身</span> = 分身，沿用本体载荷、只覆盖差异字段；编辑分身只改它自己，不动本体。</div>
         </div>
         <?php if (!$list): ?>
           <div class="empty"><p>这个槽还是空的。下面加第一条。</p></div>
@@ -165,7 +165,7 @@ $payloadText = static function ($raw): string {
           <table>
             <thead>
             <tr>
-              <th>名称</th><th style="width:80px">类型</th><th style="width:80px">分身池</th><th style="width:60px">血缘</th>
+              <th>名称</th><th style="width:80px">类型</th><th style="width:80px">响应组</th><th style="width:60px">血缘</th>
               <th style="width:70px">优先级</th><th style="width:70px">权重</th>
               <th style="width:90px">状态</th><th style="width:70px">命中</th><th style="width:230px">操作</th>
             </tr>
@@ -224,7 +224,7 @@ $payloadText = static function ($raw): string {
             <select class="input" name="type" style="width:110px">
               <?php foreach ($types as $k => $v): ?><option value="<?= Str::h($k) ?>"><?= Str::h($v) ?></option><?php endforeach; ?>
             </select>
-            <input class="input mono" name="group_key" placeholder="分身池(可空)" style="width:120px" maxlength="32">
+            <input class="input mono" name="group_key" placeholder="响应组 key(可空)" style="width:120px" maxlength="32">
             <select class="input mono" name="parent_id" style="width:180px" title="作为分身时选择本体；选「无」即本体">
               <option value="">无（作为本体）</option>
               <?php foreach ($list as $r0): if (!empty($r0['parent_id'])) { continue; } ?>
@@ -239,7 +239,7 @@ $payloadText = static function ($raw): string {
             </select>
           </div>
           <label class="row" style="gap:6px;font-size:13px">
-            <input type="checkbox" name="is_fallback" value="1"> 兜底池（不满足任何条件时使用）
+            <input type="checkbox" name="is_fallback" value="1"> 兜底（不满足任何条件时使用）
           </label>
           <div class="muted" style="font-size:12px">访客拿到什么</div>
           <input class="input" name="payload_html" data-type="html" placeholder="HTML 内容，如 <p>欢迎</p>">
@@ -257,14 +257,14 @@ $payloadText = static function ($raw): string {
       </div>
 
       <div class="card" style="padding:var(--s4);margin-bottom:var(--s4)">
-        <b>响应池（原“响应组”）</b>
+        <b>响应组</b>
         <p class="muted" style="font-size:12.5px;margin:4px 0 var(--s3)">
-          一个分身池 = 一道池子条件 + 一池分身。池子条件不满足整池跳过；满足就在池内按策略挑一个分身，池内全落空才走兜底。
-          优先级数字大的池先判。分身池适合放“来源/设备/地区”这类粗筛，池内分身再各自加细条件。
+          一个响应组 = 一道组条件 + 一组响应。组条件不满足整组跳过；满足就在组内按策略挑一个响应，组内全落空才走兜底。
+          优先级数字大的组先判。响应组适合放“来源/设备/地区”这类粗筛，组内响应再各自加细条件。
         </p>
         <?php if ($groups): ?>
           <table style="margin-bottom:var(--s3)">
-            <thead><tr><th>分身池</th><th>名称</th><th style="width:80px">优先级</th><th style="width:100px">挑法</th><th style="width:90px">状态</th><th>池条件</th><th style="width:170px">操作</th></tr></thead>
+            <thead><tr><th>响应组</th><th>名称</th><th style="width:80px">优先级</th><th style="width:100px">挑法</th><th style="width:90px">状态</th><th>组条件</th><th style="width:170px">操作</th></tr></thead>
             <tbody>
             <?php foreach ($groups as $k => $g): ?>
               <tr>
@@ -295,19 +295,19 @@ $payloadText = static function ($raw): string {
         <form method="post" action="<?= Str::h($base) ?>/responses/slots/<?= Str::h((string) $current['ref']) ?>/groups" style="display:grid;gap:var(--s2)">
           <input type="hidden" name="_csrf" value="<?= Str::h(Auth::csrf()) ?>">
           <div class="row" style="gap:var(--s2)">
-            <input class="input mono" name="key" placeholder="池标识，如 android" required style="width:150px" maxlength="32">
+            <input class="input mono" name="key" placeholder="组标识，如 android" required style="width:150px" maxlength="32">
             <input class="input" name="name" placeholder="名称，如 安卓访客" style="flex:1">
             <input class="input" name="priority" type="number" value="100" style="width:90px">
-            <select class="input" name="policy" style="width:150px" title="池内怎么挑分身">
+            <select class="input" name="policy" style="width:150px" title="组内怎么挑响应">
               <option value="weighted">weighted 按权重轮换</option>
               <option value="failover">failover 主备切换</option>
               <option value="least_fail">least_fail 失败少的优先</option>
               <option value="random">random 纯随机（不粘）</option>
             </select>
           </div>
-          <div class="muted" style="font-size:12px">这池子接什么样的访客（一行一条，留空 = 兜底）</div>
+          <div class="muted" style="font-size:12px">这组接什么样的访客（一行一条，留空 = 兜底）</div>
           <textarea class="input mono" name="conditions_text" rows="2" placeholder="os = android&#10;utm_source 包含 google&#10;referrer_host 在 google.com, www.google.com"></textarea>
-          <div><button class="btn btn-sm" type="submit">保存分身池</button></div>
+          <div><button class="btn btn-sm" type="submit">保存响应组</button></div>
         </form>
       </div>
 

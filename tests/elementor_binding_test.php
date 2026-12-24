@@ -427,7 +427,7 @@ seedTpl($siteId, 'etpl_btwhen001', [
         ]],
     ]],
 ]);
-Db::insert('variant_souls', [
+Db::insert('audience_groups', [
     'id' => 'soul_bt0001',
     'site_id' => $siteId,
     'name' => 'bt-fb-soul',

@@ -400,7 +400,7 @@ final class PageDesign
 
     /**
      * when 条件门控：null/空 = 通过；
-     * 字符串 "soul:xxx" = 取灵魂条件；
+     * 字符串 "soul:xxx" = 取受众条件组条件；
      * 数组 = 内联条件表达式（Conditions::matches）。
      */
     private static function whenPasses(mixed $when, array $ctx, ?string $siteId): bool
@@ -410,18 +410,18 @@ final class PageDesign
         }
         $conds = null;
         if (is_string($when)) {
-            // 灵魂引用：soul:fb-ad-target
+            // 受众条件组引用：soul:fb-ad-target
             if (str_starts_with($when, 'soul:')) {
                 $soulName = substr($when, 5);
                 if ($siteId === null) {
-                    return false; // 无站点上下文，无法解析灵魂
+                    return false; // 无站点上下文，无法解析受众条件组
                 }
                 $soul = Db::one(
-                    'SELECT conditions_json FROM variant_souls WHERE site_id = ? AND (id = ? OR name = ?) AND deleted_at IS NULL AND status = "active" LIMIT 1',
+                    'SELECT conditions_json FROM audience_groups WHERE site_id = ? AND (id = ? OR name = ?) AND deleted_at IS NULL AND status = "active" LIMIT 1',
                     [$siteId, $soulName, $soulName]
                 );
                 if ($soul === null) {
-                    return false; // 灵魂不存在或未激活
+                    return false; // 受众条件组不存在或未激活
                 }
                 $decoded = json_decode((string) $soul['conditions_json'], true);
                 $conds = is_array($decoded) ? $decoded : null;

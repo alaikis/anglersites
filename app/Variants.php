@@ -163,7 +163,7 @@ final class Variants
         foreach ($rows as $r) {
             [$conds] = self::conditionsFor($r);
             if ($conds === null) {
-                // 灵魂暂停/删除/跨站：抓不到条件，这个分身整体不参与解析。
+                // 受众条件组暂停/删除/跨站：抓不到条件，这个内容变体整体不参与解析。
                 // 不能回落成空条件——空条件在 Conditions::matches() 里是"全员命中"，回落等于把内容换给所有人。
                 continue;
             }
@@ -276,11 +276,11 @@ final class Variants
 
         $soulId = trim((string) ($in['soul_id'] ?? '')) ?: null;
         if ($soulId !== null && Souls::get($siteId, $soulId) === null) {
-            throw new HttpError('灵魂不存在或不属于本站点', 404);
+            throw new HttpError('受众条件组不存在或不属于本站点', 404);
         }
 
-        // 引用了灵魂：条件是灵魂的事，自身条件落库统一清成空表达式（soulTakesOver），
-        // 渲染时由 conditionsFor 用灵魂条件接管。填了自身条件也不保留，避免「灵魂 AND 自身」造成不可满足。
+        // 引用了受众条件组：条件归组管，自身条件落库统一清成空表达式（soulTakesOver），
+        // 渲染时由 conditionsFor 用受众条件组接管。填了自身条件也不保留，避免「组 AND 自身」造成不可满足。
 
         $row = [
             'id' => Str::shortuuid(),
@@ -294,8 +294,8 @@ final class Variants
             'priority' => max(-1000, min(1000, (int) ($in['priority'] ?? 100))),
             'status' => self::status((string) ($in['status'] ?? 'draft')),
             'is_fallback' => (int) ($in['is_fallback'] ?? 0) === 1 ? 1 : 0,
-            // 与 update 路径一致：一旦引用灵魂，自身条件落库统一清成空表达式，
-            // 渲染时由 conditionsFor 用灵魂条件接管，避免「灵魂条件 AND 自身条件」造成不可满足。
+            // 与 update 路径一致：一旦引用受众条件组，自身条件落库统一清成空表达式，
+            // 渲染时由 conditionsFor 用受众条件组接管，避免「组条件 AND 自身条件」造成不可满足。
             'conditions_json' => self::json($soulId !== null
                 ? self::soulTakesOver($siteId, (string) $soulId, $conds)
                 : $conds),
@@ -341,11 +341,11 @@ final class Variants
         if (array_key_exists('soul_id', $in)) {
             $soulId = trim((string) $in['soul_id']) ?: null;
             if ($soulId !== null && Souls::get($siteId, $soulId) === null) {
-                throw new HttpError('灵魂不存在或不属于本站点', 404);
+                throw new HttpError('受众条件组不存在或不属于本站点', 404);
             }
             $row['soul_id'] = $soulId;
         }
-        // 最终生效的灵魂：本次改了就用新的，没改就沿用库里那份
+        // 最终生效的受众条件组：本次改了就用新的，没改就沿用库里那份
         $finalSoul = array_key_exists('soul_id', $row) ? $row['soul_id'] : ($cur['soul_id'] ?? null);
         if (trim((string) ($finalSoul ?? '')) !== '' && isset($row['conditions_json'])) {
             $row['conditions_json'] = self::json(self::soulTakesOver($siteId, (string) $finalSoul, self::decodeJson($row['conditions_json'], '')));
@@ -380,8 +380,8 @@ final class Variants
     }
 
     /**
-     * 真正的判定条件：挂在灵魂上且灵魂 active → 用灵魂的；否则用变体自己的。
-     * 灵魂暂停/删除一律回落，不做"条件为空就全员命中"的隐式放宽。
+     * 真正的判定条件：挂在受众条件组上且组 active → 用组的；否则用变体自己的。
+     * 受众条件组暂停/删除一律不参与解析，不做"条件为空就全员命中"的隐式放宽。
      */
     public static function effectiveConditions(array $row): array
     {
@@ -399,7 +399,7 @@ final class Variants
      * 分身此刻的条件来源（三态，唯一入口）。
      *
      * @return array{0:?array,1:string} [条件表达式|null, soul|self|soul_unavailable]
-     *   null 表示"这个分身不该参与解析"：灵魂暂停/删除/不属于本站点时，分身整体下线，
+     *   null 表示"这个内容变体不该参与解析"：受众条件组暂停/删除/不属于本站点时，变体整体下线，
      *   而不是退回它自己填的那套条件。理由同 resolve()：空条件是全员命中，回落只会放开。
      */
     public static function conditionsFor(array $row): array
@@ -415,13 +415,13 @@ final class Variants
         if ($soul === null) {
             return [null, 'soul_unavailable'];
         }
-        // 灵魂接管：只用灵魂那套条件，不 AND 分身自身条件（自身条件写入侧已被 soulTakesOver 清成空）。
-        // 这样 es 灵魂 + 自身 de 的冲突不会出现，命中完全由受众组决定。
+        // 受众条件组接管：只用组那套条件，不 AND 变体自身条件（写入侧已被 soulTakesOver 清成空）。
+        // 这样 es 组 + 自身 de 的冲突不会出现，命中完全由受众条件组决定。
         return [$soul, 'soul'];
     }
 
     /**
-     * 写入侧收敛：分身一旦引用灵魂，条件就归灵魂管。
+     * 写入侧收敛：内容变体一旦引用受众条件组，条件就归组管。
      * 落库统一清成空表达式，填了也不保留——库里躺着"看着有、其实不生效"的条件，比没有更糟。
      */
     private static function soulTakesOver(string $siteId, string $soulId, array $conds): array

@@ -5,7 +5,7 @@
  *
  * 分组原则：
  *   内容 = 数据生产（内容类型 → 文章 → 分类 → 素材）
- *   运营 = 运行时表现（响应、灵魂、路由、统计）
+ *   运营 = 运行时表现（响应、受众条件组、路由、统计）
  *   外观 = 呈现层（模板、域名）
  *   系统 = 配置与开发接入在
  * 置顶的 $navTop 不参与分组，作为首页入口单列。
@@ -38,8 +38,8 @@ $navGroups = [
         'icon' => 'branch',
         'label' => '运营',
         'items' => [
-            ['key' => 'responses', 'label' => '响应池',   'icon' => 'chat',   'href' => $base . '/responses'],
-            ['key' => 'souls',     'label' => '受众池',   'icon' => 'users',  'href' => $base . '/souls'],
+            ['key' => 'responses', 'label' => '动态响应', 'icon' => 'chat',   'href' => $base . '/responses'],
+            ['key' => 'souls',     'label' => '受众条件组', 'icon' => 'users', 'href' => $base . '/souls'],
             ['key' => 'routes',    'label' => '短链路由', 'icon' => 'branch', 'href' => $base . '/routes'],
             ['key' => 'analytics', 'label' => '访问统计', 'icon' => 'chart',  'href' => $base . '/analytics'],
             ['key' => 'notifications', 'label' => '通知中心', 'icon' => 'bell', 'href' => $base . '/notifications'],

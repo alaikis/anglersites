@@ -55,6 +55,8 @@ echo "-- 专项：risk_test（风险分分档/可解释/弱指纹/条件隔离�
 php tests/risk_test.php "${BASE}" || FAIL=1
 echo "-- 专项：soul_test（灵魂条件组/条目级分身后台）--"
 php tests/soul_test.php "${BASE}" || FAIL=1
+echo "-- 专项：naming_terms_test（术语统一/迁移改名/兼容视图与别名）--"
+php tests/naming_terms_test.php || FAIL=1
 echo "-- 专项：admin_test（后台动态响应/分类标签/短链路由）--"
 php tests/admin_test.php "${BASE}" || FAIL=1
 echo "-- 专项：analytics_test（埋点/PV upsert/UV 去重/机器人隔离）--"

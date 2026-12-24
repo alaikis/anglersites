@@ -62,8 +62,8 @@ $flash = $ctx['flash'] ?? [];
       </tbody>
     </table>
     <p class="muted" style="font-size:12px;margin-top:var(--s3)">
-      条件显示与快照/分身：菜单项可挂 <span class="mono">conditions_json</span>（geo/登录态/设备）按访客过滤；
-      或经 <span class="mono">variants.target=menu</span> 按条件出不同导航（见 AI 分身）。
+      条件显示与快照/内容变体：菜单项可挂 <span class="mono">conditions_json</span>（geo/登录态/设备）按访客过滤；
+      或经 <span class="mono">variants.target=menu</span> 按条件出不同导航（见 AI 内容变体）。
     </p>
   <?php endif; ?>
 </div>

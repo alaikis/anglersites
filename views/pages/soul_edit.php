@@ -11,8 +11,8 @@ if ($rows === []) {
 ?>
 <div class="page-head">
   <div>
-    <div class="muted" style="font-size:12px;margin-bottom:4px"><a href="<?= $base ?>/souls">← 返回受众</a></div>
-    <h1>编辑受众 · <?= Str::h((string) $soul['name']) ?></h1>
+    <div class="muted" style="font-size:12px;margin-bottom:4px"><a href="<?= $base ?>/souls">← 返回受众条件组</a></div>
+    <h1>编辑受众条件组 · <?= Str::h((string) $soul['name']) ?></h1>
     <div class="sub">多行之间是「同时满足(AND)」；同一条多个值用逗号分隔。</div>
   </div>
 </div>
@@ -54,7 +54,7 @@ if ($rows === []) {
     </div>
   </div>
   <div class="card-pad row" style="gap:8px;border-top:1px solid var(--c-border)">
-    <button class="btn btn-primary" type="submit">保存受众</button>
+    <button class="btn btn-primary" type="submit">保存受众条件组</button>
     <a class="btn" href="<?= $base ?>/souls">取消</a>
   </div>
 </form>

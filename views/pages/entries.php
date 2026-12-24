@@ -368,7 +368,7 @@ foreach ($variants as $v) {
                     <button class="btn btn-sm" type="submit">设首页</button>
                   </form>
                 <?php endif; ?>
-                <a class="btn btn-sm" href="<?= Str::h($base) ?>/entries/<?= Str::h($eid) ?>/variants"><?= $vc > 0 ? '版本 ' . $vc : '配版本' ?></a>
+                <a class="btn btn-sm" href="<?= Str::h($base) ?>/entries/<?= Str::h($eid) ?>/variants"><?= $vc > 0 ? '变体 ' . $vc : '配变体' ?></a>
               </div>
             <?php endif; ?>
           </td>

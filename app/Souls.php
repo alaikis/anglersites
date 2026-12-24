@@ -1,14 +1,14 @@
 <?php
 /**
- * 灵魂 = 可复用的分身条件组。
+ * 受众条件组（audience group）= 可复用的内容变体条件组。
  *
- * 定位：分身（variants）决定"这条内容对谁换成什么"，灵魂只决定"对谁"。
- * 一组条件（比如 西语区 + 移动端）抽出来叫灵魂，多个分身引用同一灵魂，
+ * 定位：内容变体（variants）决定"这条内容对谁换成什么"，受众条件组只决定"对谁"。
+ * 一组条件（比如 西语区 + 移动端）抽出来叫受众条件组，多个内容变体引用同一组，
  * 改一处就全站生效，不用每条内容各抄一遍 JSON。
  *
  * 边界（和 009 一致）：条件只看访客来源环境，不看机器判定。
  * is_bot / risk_score / is_reviewer 这些字段由 Conditions::MACHINE_FIELDS 硬拒绝，
- * 灵魂也不会给它们开后门。
+ * 受众条件组也不会给它们开后门。
  */
 declare(strict_types=1);
 
@@ -20,7 +20,7 @@ final class Souls
     public static function listOf(string $siteId): array
     {
         return Db::all(
-            'SELECT * FROM variant_souls WHERE site_id = ? AND deleted_at IS NULL ORDER BY created_at DESC',
+            'SELECT * FROM audience_groups WHERE site_id = ? AND deleted_at IS NULL ORDER BY created_at DESC',
             [$siteId]
         );
     }
@@ -38,7 +38,7 @@ final class Souls
     public static function get(string $siteId, string $id): ?array
     {
         return Db::one(
-            'SELECT * FROM variant_souls WHERE id = ? AND site_id = ? AND deleted_at IS NULL',
+            'SELECT * FROM audience_groups WHERE id = ? AND site_id = ? AND deleted_at IS NULL',
             [$id, $siteId]
         );
     }
@@ -47,7 +47,7 @@ final class Souls
     {
         $name = trim((string) ($in['name'] ?? ''));
         if ($name === '') {
-            throw new HttpError('灵魂名称不能为空', 422);
+            throw new HttpError('受众条件组名称不能为空', 422);
         }
         $conds = self::decodeJson($in['conditions_json'] ?? '{"all":[]}', '条件表达式');
         Conditions::assert($conds);
@@ -60,7 +60,7 @@ final class Souls
             'note' => mb_substr(trim((string) ($in['note'] ?? '')), 0, 500),
             'status' => self::status((string) ($in['status'] ?? 'active')),
         ];
-        Db::insert('variant_souls', $row);
+        Db::insert('audience_groups', $row);
         Variants::flush();
         return self::get($siteId, (string) $row['id']) ?? $row;
     }
@@ -69,13 +69,13 @@ final class Souls
     {
         $cur = self::get($siteId, $id);
         if ($cur === null) {
-            throw new HttpError('灵魂不存在', 404);
+            throw new HttpError('受众条件组不存在', 404);
         }
         $row = [];
         if (isset($in['name'])) {
             $name = trim((string) $in['name']);
             if ($name === '') {
-                throw new HttpError('灵魂名称不能为空', 422);
+                throw new HttpError('受众条件组名称不能为空', 422);
             }
             $row['name'] = mb_substr($name, 0, 120);
         }
@@ -91,7 +91,7 @@ final class Souls
             $row['status'] = self::status((string) $in['status']);
         }
         if ($row !== []) {
-            Db::update('variant_souls', $row, 'id = :id AND site_id = :sid', ['id' => $id, 'sid' => $siteId]);
+            Db::update('audience_groups', $row, 'id = :id AND site_id = :sid', ['id' => $id, 'sid' => $siteId]);
             Variants::flush();
         }
         return self::get($siteId, $id) ?? $cur;
@@ -101,7 +101,7 @@ final class Souls
     {
         $cur = self::get($siteId, $id);
         if ($cur === null) {
-            throw new HttpError('灵魂不存在', 404);
+            throw new HttpError('受众条件组不存在', 404);
         }
         $next = (string) $cur['status'] === 'active' ? 'paused' : 'active';
         return self::update($siteId, $id, ['status' => $next]);
@@ -112,24 +112,24 @@ final class Souls
         $used = self::usageOf($siteId, $id);
         if ($used !== []) {
             throw new HttpError(
-                '这个灵魂还被 ' . count($used) . ' 个分身引用，先把它们改成别处灵魂或不引用，再删。'
+                '这个受众条件组还被 ' . count($used) . ' 个内容变体引用，先改成别的受众条件组或不引用，再删。'
                 . '（引用方：' . implode('、', array_slice(array_map(static fn (array $v): string => (string) ($v['name'] ?? ''), $used), 0, 3)) . '）',
                 422
             );
         }
         Db::update(
-            'variant_souls',
+            'audience_groups',
             ['deleted_at' => Str::now(), 'status' => 'paused'],
             'id = :id AND site_id = :sid',
             ['id' => $id, 'sid' => $siteId]
         );
-        // 引用它的分身保留 soul_id，但解析时会因找不到灵魂而回落到自身条件，不静默放宽
+        // 引用它的内容变体保留 soul_id，但解析时找不到组就整体下线，不静默放宽
         Variants::flush();
     }
 
     /**
-     * 谁在用这个灵魂：返回未删除、引用它的分身。
-     * 后台拿它显示"被 N 个分身使用"，删除前拿它做护栏。
+     * 谁在用这个受众条件组：返回未删除、引用它的内容变体。
+     * 后台拿它显示"被 N 个内容变体使用"，删除前拿它做护栏。
      *
      * @return array<int,array>
      */
@@ -159,7 +159,7 @@ final class Souls
         return is_array($c) ? $c : null;
     }
 
-    /** 按名称（或 id）取活动灵魂的条件，供模板 when="soul:xxx" 引用 */
+    /** 按名称（或 id）取活动受众条件组的条件，供模板 when="soul:xxx" 引用 */
     public static function conditionsByName(string $siteId, string $name): ?array
     {
         $name = trim($name);
@@ -167,7 +167,7 @@ final class Souls
             return null;
         }
         $row = Db::one(
-            'SELECT * FROM variant_souls WHERE site_id = ? AND (name = ? OR id = ?) AND deleted_at IS NULL AND status = ? LIMIT 1',
+            'SELECT * FROM audience_groups WHERE site_id = ? AND (name = ? OR id = ?) AND deleted_at IS NULL AND status = ? LIMIT 1',
             [$siteId, $name, $name, 'active']
         );
         if ($row === null) {
@@ -181,7 +181,7 @@ final class Souls
     {
         $s = strtolower(trim($s));
         if (!in_array($s, self::STATUSES, true)) {
-            throw new HttpError('灵魂状态只能是 active / paused', 422);
+            throw new HttpError('受众条件组状态只能是 active / paused', 422);
         }
         return $s;
     }

@@ -347,7 +347,7 @@ foreach ($mismatches as $name => $ctxMismatch) {
 
 $soulSite = etMakeSite('themesoul');
 $soulId = (string) $soulSite['id'];
-Db::insert('variant_souls', [
+Db::insert('audience_groups', [
     'id' => 'soul_et_site',
     'site_id' => $soulId,
     'name' => 'et-theme-soul',
