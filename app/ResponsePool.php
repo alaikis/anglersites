@@ -866,6 +866,10 @@ final class ResponsePool
         }
         $conditional = $source === 'conditional';
 
+        if (!$preview) {
+            self::logAnalytics($site, $slot, $resp, $source, $path);
+        }
+
         Res::header('X-Response-Slot', (string) $slot['ref']);
         if ((string) ($resp['group_key'] ?? '') !== '') {
             Res::header('X-Response-Group', (string) $resp['group_key']);
@@ -1037,6 +1041,47 @@ final class ResponsePool
             Db::q('UPDATE responses SET hit_count = hit_count + 1 WHERE id = ?', [$id]);
         } catch (Throwable $e) {
             Log::error('response_hit_count_failed', ['msg' => $e->getMessage()]);
+        }
+    }
+
+    /**
+     * 访问日志：/r/ 分发不走 PublicSite 的 track，这里单独记一条，
+     * 带上本体/分身、响应组、兜底与命中条件，统计日志里可直接看。
+     */
+    private static function logAnalytics(array $site, array $slot, array $resp, string $source, string $path): void
+    {
+        if ((string) (Env::get('ANALYTICS_TRACK') ?? '1') === '0') {
+            return;
+        }
+        try {
+            $parentId = (string) ($resp['parent_id'] ?? '');
+            $gkey = (string) ($resp['group_key'] ?? '');
+            $conds = self::conditions($resp);
+            $condText = is_array($conds) && ($conds['all'] ?? []) !== [] ? Conditions::toText($conds) : '';
+            $rule = '投放位 ' . (string) ($slot['ref'] ?? '');
+            if ($gkey !== '') {
+                $rule .= ' · 响应组 ' . $gkey;
+            }
+            if ($source === 'fallback') {
+                $rule .= ' · 兜底';
+            }
+            if ($condText !== '') {
+                $rule .= ' · ' . $condText;
+            }
+            Analytics::collect([
+                'path' => $path,
+                'status' => 200,
+                'referrer' => (string) (Req::header('referer') ?? ''),
+            ], (string) $site['id'], [
+                'variant_id' => (string) ($resp['id'] ?? ''),
+                'variant_name' => (string) ($resp['name'] ?? ''),
+                'variant_role' => $parentId === '' ? 'origin' : 'derivative',
+                'variant_source' => $source,
+                'rule_key' => $source === 'fallback' ? 'fallback' : $gkey,
+                'rule_text' => $rule,
+            ]);
+        } catch (Throwable $e) {
+            Log::warn('analytics_response_log_failed', ['msg' => $e->getMessage()]);
         }
     }
 

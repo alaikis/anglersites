@@ -378,6 +378,10 @@ final class PublicSite
                 Variants::bump((string) $variant['id']);
                 $entry = Variants::apply($entry, $variant);
             }
+            // 访问日志：这次访客拿到的是本体还是内容变体、命中哪个受众条件组
+            Analytics::attachDecision($siteId, $variant !== null
+                ? Analytics::variantMeta($variant, 'variant')
+                : ['variant_role' => 'origin', 'variant_source' => 'none', 'rule_text' => '未命中内容变体，用本体']);
             if ($template === null && !headers_sent()) {
                 header('X-Variant: ' . ($variant !== null ? (string) $variant['id'] : 'none'));
                 header('X-Variant-Source: ' . $from);

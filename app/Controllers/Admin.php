@@ -1560,8 +1560,9 @@ final class Admin
             'status' => trim((string) (Req::query('log_status') ?? '')),
             'bot' => (string) (Req::query('bot') ?? ''),
             'path' => trim((string) (Req::query('log_path') ?? '')),
-            'log_tag' => trim((string) (Req::query('log_tag') ?? '')),
-        ];
+              'log_tag' => trim((string) (Req::query('log_tag') ?? '')),
+              'variant' => trim((string) (Req::query('log_variant') ?? '')),
+          ];
         $log = Analytics::recentEvents($sid, $filters, $logPage, $limit);
         Res::html(Views::admin('analytics', [
             'site' => $c['site'],

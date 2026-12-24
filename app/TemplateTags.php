@@ -536,6 +536,10 @@ final class TemplateTags
               if ($variant !== null) {
                   Variants::bump((string) $variant['id']);
                   $page = Variants::apply($page, $variant);
+                  // 访问日志：模板里引用的页面命中了内容变体，记下是哪个变体、哪条规则
+                  $vm = Analytics::variantMeta($variant, 'variant');
+                  $vm['rule_text'] = trim('页面 ' . $slug . ($vm['rule_text'] !== '' ? ' · ' . $vm['rule_text'] : ''));
+                  Analytics::attachDecision($siteId, $vm);
               }
               $html = Render::entryBody($page, $ctx, false);
             if (trim($html) === '') {

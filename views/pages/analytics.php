@@ -412,6 +412,12 @@ $pfLabels = Analytics::platformLabelMap();
             <option value="<?= $tv ?>" <?= (string) ($filters['log_tag'] ?? '') === $tv ? 'selected' : '' ?>><?= $tl ?></option>
           <?php endforeach; ?>
         </select>
+        <select name="log_variant" style="width:auto">
+          <option value="">全部展示</option>
+          <?php foreach (['derivative' => '分身', 'variant' => '变体', 'origin' => '本体', 'none' => '未记录'] as $vv => $vl): ?>
+            <option value="<?= $vv ?>" <?= (string) ($filters['variant'] ?? '') === $vv ? 'selected' : '' ?>><?= $vl ?></option>
+          <?php endforeach; ?>
+        </select>
         <select name="country" style="width:auto">
           <option value="">全部国家</option>
           <?php foreach (($countries ?? []) as $cc): $k = strtoupper((string) $cc['country']); ?>
@@ -431,7 +437,7 @@ $pfLabels = Analytics::platformLabelMap();
         </select>
         <input class="input" type="search" name="log_path" value="<?= Str::h((string) ($filters['path'] ?? '')) ?>" placeholder="路径包含…" style="min-width:160px">
         <button class="btn btn-sm btn-primary" type="submit">筛选</button>
-        <?php if (array_filter([$filters['country'] ?? '', $filters['status'] ?? '', $filters['bot'] ?? '', $filters['path'] ?? '', $filters['log_tag'] ?? '']) !== []): ?>
+        <?php if (array_filter([$filters['country'] ?? '', $filters['status'] ?? '', $filters['bot'] ?? '', $filters['path'] ?? '', $filters['log_tag'] ?? '', $filters['variant'] ?? '']) !== []): ?>
           <a class="btn btn-sm" href="/admin/s/<?= Str::h($site['slug']) ?>/analytics?days=<?= (int) $days ?>&amp;limit=<?= (int) $limit ?>&amp;tab=log">清除筛选</a>
         <?php endif; ?>
       </form>
@@ -453,6 +459,7 @@ $pfLabels = Analytics::platformLabelMap();
               <th style="min-width:120px">广告归因</th>
               <th style="width:60px">IP摘要</th>
               <th style="min-width:150px">类型 / 平台</th>
+              <th style="min-width:190px">本体 / 分身 · 规则</th>
               <th style="width:64px">标签</th>
             </tr>
           </thead>
@@ -509,6 +516,26 @@ $pfLabels = Analytics::platformLabelMap();
                 <span class="badge <?= $typeBadge ?>"><?= Str::h($typeLabel) ?></span>
               <?php else: ?>
                 <span class="muted">真人</span>
+              <?php endif; ?>
+            </td>
+            <td style="font-size:12px;max-width:230px">
+              <?php
+                $vr = (string) ($ev['variant_role'] ?? '');
+                $vname = (string) ($ev['variant_name'] ?? '');
+                $vsrc = (string) ($ev['variant_source'] ?? '');
+                $rtext = (string) ($ev['rule_text'] ?? '');
+              ?>
+              <?php if ($vr !== ''): ?>
+                <span class="badge <?= $vr === 'derivative' || $vr === 'variant' ? 'badge-warn' : 'badge-success' ?>">
+                  <?= $vr === 'derivative' ? '分身' : ($vr === 'variant' ? '变体' : '本体') ?>
+                </span>
+                <?php if ($vsrc === 'fallback'): ?><span class="badge badge-muted">兜底</span><?php endif; ?>
+                <?php if ($vname !== ''): ?><div style="margin-top:2px"><?= Str::h($vname) ?></div><?php endif; ?>
+                <?php if ($rtext !== ''): ?>
+                  <div class="muted" style="font-size:11px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="<?= Str::h($rtext) ?>"><?= Str::h($rtext) ?></div>
+                <?php endif; ?>
+              <?php else: ?>
+                <span class="muted">—</span>
               <?php endif; ?>
             </td>
             <td><span class="badge badge-muted"><?= Str::h((string) ($ev['log_tag'] ?? 'default')) ?></span></td>

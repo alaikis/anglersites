@@ -628,6 +628,9 @@ final class Rate
 
 final class Analytics
 {
+    /** 访问日志里记「本体/分身 + 命中规则」的列（迁移 38） */
+    public const VARIANT_COLUMNS = ['variant_id', 'variant_name', 'variant_role', 'variant_source', 'rule_key', 'rule_text'];
+
     /** 明细保留 30 天 / 汇总 400 天，这里的窗口只读汇总表，查询成本恒定 */
     public static function summary(string $siteId, int $days = 30): array
     {
@@ -732,12 +735,20 @@ final class Analytics
             $where .= ' AND log_tag = ?';
             $args[] = $tag;
         }
+        $vr = trim((string) ($f['variant'] ?? ''));
+        if ($vr === 'derivative' || $vr === 'variant' || $vr === 'origin') {
+            $where .= ' AND variant_role = ?';
+            $args[] = $vr;
+        } elseif ($vr === 'none') {
+            $where .= " AND (variant_role IS NULL OR variant_role = '')";
+        }
         $total = (int) Db::val("SELECT COUNT(*) FROM analytics_events WHERE {$where}", $args);
         $rows = Db::all(
             "SELECT ts, path, status, country, region, device, browser, os,
                     referrer_host, utm_source, is_bot, session_hash,
                     utm_medium, utm_campaign, click_id, source_platform, traffic_type,
-                    bot_kind, bot_platform, bot_score, crawl_kind, official_crawler, log_tag
+                    bot_kind, bot_platform, bot_score, crawl_kind, official_crawler, log_tag,
+                    variant_id, variant_name, variant_role, variant_source, rule_key, rule_text
                FROM analytics_events WHERE {$where} ORDER BY ts DESC LIMIT ? OFFSET ?",
             array_merge($args, [$per, ($page - 1) * $per])
         );
@@ -1197,7 +1208,7 @@ final class Analytics
         return strlen($s) <= 500 ? $s : substr($s, 0, 500);
     }
 
-    public static function collect(array $in, string $siteId): void
+    public static function collect(array $in, string $siteId, array $meta = []): void
     {
         $ua = (string) ($_SERVER['HTTP_USER_AGENT'] ?? '');
         $bot = self::botOf($ua);
@@ -1242,11 +1253,17 @@ final class Analytics
             // 默认日志标签：机器=bot，付费流量=paid，其余=default
             'log_tag' => $isBot ? 'bot' : ((($ctx['traffic_type'] ?? '') === 'paid') ? 'paid' : 'default'),
         ];
+        // 本体 / 分身 / 命中规则：由调用方（响应分发、内容变体）传入
+        foreach (self::VARIANT_COLUMNS as $vk) {
+            $row[$vk] = isset($meta[$vk]) && trim((string) $meta[$vk]) !== ''
+                ? mb_substr((string) $meta[$vk], 0, 255)
+                : null;
+        }
         try {
             Db::insert('analytics_events', $row);
         } catch (Throwable $e) {
             // 老库还没跑迁移时降级：宁可丢观测列，也不能把事件本身丢了
-            foreach (['bot_kind', 'bot_platform', 'bot_score', 'crawl_kind', 'official_crawler', 'utm_medium', 'utm_campaign', 'click_id', 'source_platform', 'traffic_type', 'log_tag'] as $k) {
+            foreach (['bot_kind', 'bot_platform', 'bot_score', 'crawl_kind', 'official_crawler', 'utm_medium', 'utm_campaign', 'click_id', 'source_platform', 'traffic_type', 'log_tag', 'variant_id', 'variant_name', 'variant_role', 'variant_source', 'rule_key', 'rule_text'] as $k) {
                 unset($row[$k]);
             }
             Db::insert('analytics_events', $row);
@@ -1272,6 +1289,65 @@ final class Analytics
         if ($first->rowCount() > 0) {
             Db::q('UPDATE analytics_daily SET uv = uv + 1, sessions = sessions + 1 WHERE site_id = ? AND day = ? AND path = ?', [$siteId, $day, $path]);
         }
+    }
+
+    /**
+     * 回填本次请求的「本体 / 分身 + 命中规则」。
+     * track() 在请求开头就记账，变体/响应是渲染时才定的，所以按 request_id 补写。
+     */
+    public static function attachDecision(string $siteId, array $meta): void
+    {
+        $rid = Req::requestId();
+        if ($rid === '' || $meta === []) {
+            return;
+        }
+        $set = [];
+        foreach (self::VARIANT_COLUMNS as $k) {
+            if (!array_key_exists($k, $meta)) {
+                continue;
+            }
+            $set[$k] = trim((string) $meta[$k]) !== '' ? mb_substr((string) $meta[$k], 0, 255) : null;
+        }
+        if ($set === []) {
+            return;
+        }
+        try {
+            Db::update('analytics_events', $set, 'request_id = :rid AND site_id = :sid', ['rid' => $rid, 'sid' => $siteId]);
+        } catch (Throwable $e) {
+            // 老库没跑 38 迁移：日志本身已经记了，只是少了变体列
+            if (class_exists('Log')) {
+                Log::warn('analytics_variant_columns_missing', ['msg' => $e->getMessage()]);
+            }
+        }
+    }
+
+    /** 内容变体 → 日志字段：优先写受众条件组名，其次条件表达式 */
+    public static function variantMeta(array $variant, string $source = 'variant'): array
+    {
+        $soulId = (string) ($variant['soul_id'] ?? '');
+        $soulName = '';
+        if ($soulId !== '') {
+            try {
+                $soulName = (string) (Db::val('SELECT name FROM audience_groups WHERE id = ? AND deleted_at IS NULL', [$soulId]) ?? '');
+            } catch (Throwable $e) {
+                $soulName = '';
+            }
+        }
+        $rule = $soulName !== '' ? '受众条件组 ' . $soulName : '';
+        if ($rule === '') {
+            $conds = json_decode((string) ($variant['conditions_json'] ?? ''), true);
+            if (is_array($conds) && ($conds['all'] ?? []) !== []) {
+                $rule = '条件 ' . Conditions::toText($conds);
+            }
+        }
+        return [
+            'variant_id' => (string) ($variant['id'] ?? ''),
+            'variant_name' => (string) ($variant['name'] ?? ''),
+            'variant_role' => 'variant',
+            'variant_source' => $source,
+            'rule_key' => $soulId,
+            'rule_text' => $rule,
+        ];
     }
 
     /**
