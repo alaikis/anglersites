@@ -1,0 +1,30 @@
+{
+  "title": "代码评审报告",
+  "generatedAt": "2026-12-28T13:52:52+08:00",
+  "repoPath": "E:/workspace/angaler-sites",
+  "mode": "local",
+  "baseBranch": "be2dab57e1d91766a4aff1273c0c42d9137fe825",
+  "targetBranch": "ai/administrator/fix-new-site-entry",
+  "compareRef": "be2dab57e1d91766a4aff1273c0c42d9137fe825...working-tree",
+  "specDir": "E:/workspace/angaler-sites/openspec/changes/fix-new-site-entry/specs/site-onboarding",
+  "specContent": "## ADDED Requirements\n\n### Requirement: ONBOARD-1 已有站点用户可使用新建站点入口\n\n已登录用户（无论是否已有站点）访问 `GET /onboarding` SHALL 返回 HTTP 200 并渲染新建站点表单（含 `name=\"site_name\"` 输入与 `action=\"/onboarding\"`），MUST NOT 被重定向回已有站点。提交 `POST /onboarding` SHALL 校验 CSRF 与站点名非空，调用 `Sites::create()` 创建新站点并 302/303（PRG 重定向）到 `/admin/s/<新站 slug>`。未登录访问 `/onboarding` SHALL 跳转登录页。\n\n#### Scenario: 已有站点用户打开新建站点页\n- **WHEN** 访问 `GET /onboarding`\n- **THEN** 返回 200 并渲染包含 `site_name` 输入与 `action=\"/onboarding\"` 的建站表单\n- **AND** 响应 MUST NOT 为 302/303 跳转到 `/admin/s/<已有站点 slug>`\n\n#### Scenario: 已有站点用户提交新建站点\n- **THEN** 创建新站点（原站点保留）并 302/303 跳转到 `/admin/s/<新站 slug>`\n- **AND** 新站点出现在站点切换菜单中\n\n#### Scenario: 未登录访问被拦截\n- **THEN** 302/303 跳转到登录页\n\n#### Scenario: 无站点用户首次建站不受影响\n- **THEN** 返回 200 并渲染建站表单\n- **AND** 页面不显示「返回后台」链接\n\n#### Scenario: 站点名为空不创建站点\n- **THEN** 302/303 回 `/onboarding?err=...` 且不创建新站点",
+  "projectRulesPath": "E:/workspace/angaler-sites/AGENTS.md",
+  "projectRulesContent": "见仓库 AGENTS.md：VERSION 第三位小版本 +1；发布链 push main 触发；中文文案与注释约定。",
+  "includedGlobs": ["*.java", "*.xml", "*.yml", "*.yaml", "*.properties", "*.sql"],
+  "excludedGlobs": ["*.md", "*.txt", "docs/**", "README*"],
+  "summary": {
+    "totalChangedFiles": 5,
+    "reviewableFiles": 0,
+    "filteredOutFiles": 5,
+    "totalAdditions": 164,
+    "totalDeletions": 7
+  },
+  "files": [],
+  "ignoredFiles": [
+    { "path": "VERSION", "reason": "excluded-by-pattern" },
+    { "path": "app/Controllers/AuthPages.php", "reason": "excluded-by-pattern" },
+    { "path": "views/onboarding.php", "reason": "excluded-by-pattern" },
+    { "path": "scripts/verify.sh", "reason": "excluded-by-pattern" },
+    { "path": "tests/onboarding_test.php", "reason": "excluded-by-pattern" }
+  ]
+}

@@ -1,0 +1,15 @@
+{
+  "change": "fix-new-site-entry",
+  "phase": "design",
+  "mode": "beta",
+  "context_compression": "beta",
+  "canonical_spec": "openspec",
+  "generated_by": "impetus-handoff.sh",
+  "context_hash": "bca4c798042b52eb42e2cc1105e4dd28b836067c128e5a34808096e2a9f870d8",
+  "files": [
+    { "path": "openspec/changes/fix-new-site-entry/proposal.md", "role": "proposal", "sha256": "871b1151d0c94fb10f31c7aaed278d1023bc764669a3982ebed8dd5b6e2185db", "lines": 41 },
+    { "path": "openspec/changes/fix-new-site-entry/design.md", "role": "open-design-notes", "sha256": "ad0177a0fd47df824a1406dea4414f7b9de655c45d9c811a3eb9bdefe7a260b3", "lines": 47 },
+    { "path": "openspec/changes/fix-new-site-entry/tasks.md", "role": "tasks", "sha256": "43d4d8a3a4092de96ac00dc38228483e41206f49d75741aa996a247dadaeb0a4", "lines": 15 },
+    { "path": "openspec/changes/fix-new-site-entry/specs/site-onboarding/spec.md", "role": "delta-spec", "sha256": "2f6ba339aa21cb531947b98b868d538ff41fea041eb99e7a377b1ceb5c32e52f", "lines": 32 }
+  ]
+}

@@ -101,14 +101,11 @@ final class AuthPages
         Res::redirect('/login');
     }
 
-    /** 建站向导：已有账号但还没站点时补建 */
+    /** 建站向导：登录用户可新建站点（已有站点时提供返回后台入口） */
     public static function onboarding(array $args): void
     {
         $user = Auth::requireUser();
         $sites = Membership::sitesOf((string) $user['id']);
-        if ($sites) {
-            Res::redirect('/admin/s/' . rawurlencode((string) $sites[0]['slug']));
-        }
         if (Req::method() === 'POST') {
             Auth::assertCsrf();
             $name = (string) Req::input('site_name', '');
@@ -122,6 +119,7 @@ final class AuthPages
         Res::html(Views::render('onboarding', [
             'csrf' => Auth::csrf(),
             'err' => (string) (Req::query('err') ?? ''),
+            'back' => $sites ? '/admin/s/' . rawurlencode((string) $sites[0]['slug']) : null,
         ]));
     }
 }

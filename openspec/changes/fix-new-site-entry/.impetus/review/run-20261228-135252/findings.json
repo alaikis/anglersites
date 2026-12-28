@@ -1,0 +1,7 @@
+{
+  "gate": "PASS",
+  "profile": "standard",
+  "summary": "当前评审规则集（JVM/Java：*.java、*.xml、*.yml、*.yaml、*.properties、*.sql）在本次变更中未发现可审查文件，按契约生成空 PASS 报告。本次变更（PHP/Shell/文本）已由独立的 whole-branch 代码审查（general subagent）确认无 Critical，唯一的 Important 为未提交/暂存卫生提示（本 change issue_id 为 null，构建阶段不产提交，工作区变更由用户自行处理）。",
+  "conclusion": "无阻塞问题，PASS；可继续 verify → archive 流程。",
+  "issues": []
+}
