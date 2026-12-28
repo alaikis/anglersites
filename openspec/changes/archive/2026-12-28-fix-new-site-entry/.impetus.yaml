@@ -1,5 +1,5 @@
 workflow: full
-phase: verify
+phase: archive
 issue_id: null
 issue_type: story
 context_compression: beta
@@ -18,11 +18,12 @@ solution_status: active
 base_ref: be2dab57e1d91766a4aff1273c0c42d9137fe825
 design_doc: docs/superpowers/specs/2026-12-28-new-site-entry-design.md
 plan: docs/superpowers/plans/2026-12-28-new-site-entry.md
-verify_result: pending
-verification_report: null
-branch_status: pending
+verify_result: pass
+verification_report: docs/superpowers/reports/2026-12-28-fix-new-site-entry-verify.md
+branch_status: handled
 created_at: 2026-12-28
-verified_at: null
-archived: false
+verified_at: 2026-12-28
+archived: true
 handoff_context: openspec/changes/fix-new-site-entry/.impetus/handoff/spec-context.json
 handoff_hash: bca4c798042b52eb42e2cc1105e4dd28b836067c128e5a34808096e2a9f870d8
+verify_command: bash /c/Users/ADMINI~1/AppData/Local/Temp/kilo/verify-onboarding.sh

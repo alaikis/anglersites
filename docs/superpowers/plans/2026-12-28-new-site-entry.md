@@ -2,6 +2,7 @@
 change: fix-new-site-entry
 design-doc: docs/superpowers/specs/2026-12-28-new-site-entry-design.md
 base-ref: be2dab57e1d91766a4aff1273c0c42d9137fe825
+archived-with: 2026-12-28-fix-new-site-entry
 ---
 
 # New Site Entry Fix Implementation Plan
@@ -32,6 +33,7 @@ base-ref: be2dab57e1d91766a4aff1273c0c42d9137fe825
 - 站点名为空时 302 回 `/onboarding?err=...` 且不新建站点。
 - 无站点用户页面不出现「返回后台」链接。
 
+archived-with: 2026-12-28-fix-new-site-entry
 ---
 
 ### Task 1: 新增 onboarding 回归测试（先写失败测试）
@@ -213,6 +215,7 @@ Run: `php tests/onboarding_test.php http://127.0.0.1:8100`
 
 Expected: 退出码 1；出现 `FAIL  已有站点用户 GET /onboarding 200 ... status=302 loc=/admin/s/first-...`（其余场景应通过）。若端口被占用可换端口，如 8180。
 
+archived-with: 2026-12-28-fix-new-site-entry
 ---
 
 ### Task 2: 放开已有站点用户访问 `/onboarding` 并补视图返回入口
@@ -290,6 +293,7 @@ Run: `php -l app/Controllers/AuthPages.php; php -l views/onboarding.php; php -l 
 
 Expected: 三个文件均输出 `No syntax errors detected`。
 
+archived-with: 2026-12-28-fix-new-site-entry
 ---
 
 ### Task 3: 接入验证脚本并回归相关测试
@@ -320,6 +324,7 @@ Run: `bash -c "find app views public bin tests -name '*.php' -print0 | xargs -0 
 
 Expected: 输出 `BUILD_OK`（无语法错误、无输出到 stderr 的解析错误）。
 
+archived-with: 2026-12-28-fix-new-site-entry
 ---
 
 ## 结束说明

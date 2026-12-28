@@ -2,6 +2,8 @@
 impetus_change: fix-new-site-entry
 role: technical-design
 canonical_spec: openspec
+archived-with: 2026-12-28-fix-new-site-entry
+status: final
 ---
 
 # Design: fix-new-site-entry
