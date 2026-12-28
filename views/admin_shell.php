@@ -35,6 +35,12 @@ $host = Sites::primaryHost($site['id']);
 .meta-warn-help summary{cursor:pointer;font-weight:600;color:var(--c-text,#222)}
 .meta-warn-help code{background:rgba(0,0,0,.05);padding:1px 4px;border-radius:3px}
 </style>
+<script>
+/* 首屏前恢复侧栏展开偏好，避免先折叠再展开的闪烁 */
+(function(){try{
+  if(localStorage.getItem('anglersites.sidebar')==='open'){document.documentElement.classList.add('side-pref-open');}
+}catch(e){}})();
+</script>
 </head>
 <?php if (!empty($immersive)): ?>
 <body class="el-immersive">
@@ -44,10 +50,11 @@ $host = Sites::primaryHost($site['id']);
 <?php return; ?>
 <?php endif; ?>
 <body class="side-collapsed">
+<script>if(document.documentElement.classList.contains('side-pref-open')){document.body.classList.remove('side-collapsed');}</script>
 <?php require __DIR__ . '/_icons.php'; ?>
 <header class="topbar">
   <div class="row" style="gap:var(--s3)">
-    <button class="side-toggle" type="button" id="side-toggle" aria-label="收起或展开侧边栏" aria-controls="sidebar" aria-expanded="true" title="收起/展开侧边栏">≡</button>
+    <button class="side-toggle" type="button" id="side-toggle" aria-label="收起或展开侧边栏" aria-controls="sidebar" aria-expanded="false" title="收起/展开侧边栏">≡</button>
     <div class="brand"><img src="/assets/brand/mark.svg" class="brand-logo" alt="渔夫建站" width="26" height="26"><span class="brand-text"> 渔夫建站</span></div>
     <details class="site-switch">
       <summary>
@@ -81,6 +88,23 @@ $host = Sites::primaryHost($site['id']);
 
 <div class="shell">
 <?php require __DIR__ . '/_sidebar.php'; ?>
+<script>
+/* 首屏前恢复分组折叠状态（按站点命名空间，兼容旧 key），避免先展开再收起 */
+(function(){try{
+  var el=document.getElementById('sidebar');
+  var site=(el&&el.getAttribute('data-site'))||'';
+  var gs=document.querySelectorAll('.sidebar .nav-group');
+  for(var i=0;i<gs.length;i++){
+    var g=gs[i],k=g.getAttribute('data-group')||'';
+    var v=localStorage.getItem('anglersites.nav.'+(site?site+'.':'')+k);
+    if(v===null){v=localStorage.getItem('anglersites.nav.'+k);}
+    if(v==='collapsed'&&!g.querySelector('.nav-item.active')){
+      g.classList.add('collapsed');
+      var h=g.querySelector('.nav-group-head');if(h){h.setAttribute('aria-expanded','false');}
+    }
+  }
+}catch(e){}})();
+</script>
   <div class="side-backdrop" id="side-backdrop"></div>
 
   <main class="main">
