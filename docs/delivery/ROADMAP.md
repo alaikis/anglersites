@@ -37,7 +37,7 @@
 | ID | 能力项 | 优先级 | 状态 | 关联 change | 备注（证据） |
 |---|---|---|---|---|---|
 | S10 | 退款/退货（部分退款、金额记录、库存回补、退货单） | P1 | 已交付 | `shop-refunds` | 仅状态 `refunded`，无退款金额/记录（`app/Shop.php:810-816`）。已交付：`048_shop_refunds.sql`（`shop_order_refunds` + `refunded_cents`）+ `Shop::createRefund/refunds`（状态/金额校验 + 回补库存 + 全额置 refunded）+ 后台订单页退款区块 + MCP `shop_order_refund` + 前台显示已退款；`shop_products_test` 152 passed / `elementor_mcp_test` 134 passed / `verify.sh` PASS 156 FAIL 0 |
-| S11 | 优惠券扩展（免邮券、自动折扣、按商品/分类限定、每客户限次） | P1 | 待确认 | — | 仅 fixed/percent + 门槛 + 限次（`app/Shop.php:430-590`） |
+| S11 | 优惠券扩展（免邮券、自动折扣、按商品/分类限定、每客户限次） | P1 | 已交付 | `shop-coupon-ext` | 仅 fixed/percent + 门槛 + 限次（`app/Shop.php:430-590`）。已交付：`049_shop_coupon_ext.sql`（`applies_to/applies_ids/per_customer_limit/auto`）+ `free_shipping` 类型 + 范围限定 + 每客户限次 + 自动折扣（`autoCoupon` 最优）+ 后台编辑页 + MCP；另修 `Shop::add()` 多商品加购丢行；`shop_products_test` 159 passed / `elementor_mcp_test` 135 passed / `verify.sh` PASS 156 FAIL 0 |
 | S12 | 订单管理增强（备注/时间线、订单编辑、草稿单、搜索分页、发票打印） | P1 | 待确认 | — | 订单仅按状态过滤（`app/Shop.php:785-800`） |
 | S13 | 库存增强（低库存提醒、backorder 缺货下单、库存调整流水、多地点） | P1 | 待确认 | — | 仅 `stock` 单值 + `-1` 不限量（`app/Shop.php:684-691`） |
 | S14 | 商品 SEO（meta 标题/描述、canonical、JSON-LD Product） | P1 | 待确认 | — | `shop_products` 无 SEO 字段 |
@@ -72,3 +72,4 @@
 - 2026-12-30：**S8 游客订单查询 已交付**（change `shop-order-lookup`，1.3.057）：`Shop::orderLookup`（订单号+邮箱校验）+ `/order-lookup` 表单与详情页（状态/商品行/金额/物流单号）+ `/order-placed` 查询链接；`shop_products_test` 138 passed、`elementor_mcp_test` 130 passed、`verify.sh` PASS 156 FAIL 0。客户账户另立 S26（P1）。
 - 2026-12-30：**S9 支付网关接口与实现 已交付**（change `shop-payment-gateway`，1.3.058）：`app/ShopPayment.php`（`ShopPaymentGateway` 接口 + `manual`/`cod` 实现）+ `Shop::PAYMENT_GATEWAYS/gateways/currentGateway` + `checkout()` 按网关写 `payment_json` + 结算页/下单页/后台订单详情展示 + 后台设置网关 + MCP；`shop_products_test` 145 passed、`elementor_mcp_test` 133 passed、`verify.sh` PASS 156 FAIL 0。**P0（S1–S9）全部交付。**
 - 2026-12-30：**S10 退款/退货 已交付**（change `shop-refunds`，1.3.059）：迁移 `048_shop_refunds.sql`（`shop_order_refunds` + `shop_orders.refunded_cents`）、`Shop::createRefund/refunds`（状态与金额校验、可选回补库存、全额自动置 refunded）、后台订单详情退款区块 + 退款记录、MCP `shop_order_refund`、前台查询页显示已退款；`shop_products_test` 152 passed、`elementor_mcp_test` 134 passed、`verify.sh` PASS 156 FAIL 0。
+- 2026-12-30：**S11 优惠券扩展 已交付**（change `shop-coupon-ext`，1.3.060）：迁移 `049_shop_coupon_ext.sql`（`applies_to/applies_ids/per_customer_limit/auto`）、`free_shipping` 类型、按商品/分类限定、每客户限次、自动折扣（`autoCoupon` 取最优）、后台优惠券编辑页、MCP schema/出参；另修 `Shop::add()` 多商品加购丢行；`shop_products_test` 159 passed、`elementor_mcp_test` 135 passed、`verify.sh` PASS 156 FAIL 0。

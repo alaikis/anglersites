@@ -750,6 +750,53 @@ ok('后台退款走 PRG 并累计', $r['status'] === 303 && (int) $ordRef2b['ref
 $orderEditHtml = http2('GET', $base . '/admin/s/' . $slug . '/shop/orders/' . rawurlencode((string) $ordRef2['id']), array_merge($host, [$cookie, 'Host: ' . $domain]));
 ok('后台订单页显示退款记录与剩余可退', str_contains($orderEditHtml['body'], 'HTTP 退款') && str_contains($orderEditHtml['body'], '剩余可退'));
 
+// ------------------------------------------------------------ 优惠券扩展（S11）
+$cpShip = Shop::createCoupon($siteId, ['code' => 'FREESHIP', 'type' => 'free_shipping', 'enabled' => '1']);
+$cShip = Shop::create($siteId, ['name' => '免邮商品', 'price_cents' => '1000', 'stock' => '5', 'enabled' => '1']);
+Shop::setSetting($siteId, 'shipping_mode', 'flat');
+Shop::setSetting($siteId, 'shipping_flat_cents', '800');
+unset($_COOKIE['ac_shop_cart']);
+Shop::add($siteId, (string) $cShip['id'], 1);
+$ordShip = Shop::checkout($siteId, ['name' => '免邮买家', 'email' => 'ship-' . $stamp . '@example.test', 'coupon' => 'FREESHIP']);
+ok('免邮券免运费', (int) $ordShip['shipping_cents'] === 0 && (string) $ordShip['coupon_code'] === 'FREESHIP', json_encode(['ship' => $ordShip['shipping_cents'], 'coupon' => $ordShip['coupon_code']]));
+$cpProd = Shop::createCoupon($siteId, ['code' => 'P10', 'type' => 'percent', 'value' => '10', 'applies_to' => 'product', 'applies_ids' => [(string) $cShip['id']], 'enabled' => '1']);
+$cOther = Shop::create($siteId, ['name' => '其他商品', 'price_cents' => '1000', 'stock' => '5', 'enabled' => '1']);
+unset($_COOKIE['ac_shop_cart']);
+Shop::add($siteId, (string) $cShip['id'], 1);
+Shop::add($siteId, (string) $cOther['id'], 1);
+$ordProd = Shop::checkout($siteId, ['name' => '范围买家', 'email' => 'scope-' . $stamp . '@example.test', 'coupon' => 'P10']);
+ok('按商品限定券只对范围内计价', (int) $ordProd['discount_cents'] === 100, 'discount=' . (int) $ordProd['discount_cents']);
+$cCat = Shop::createCategory($siteId, ['name' => '券分类', 'slug' => 'cp-cat', 'enabled' => '1']);
+$pCatItem = Shop::create($siteId, ['name' => '分类券商品', 'price_cents' => '1000', 'stock' => '5', 'enabled' => '1', 'category_id' => (string) $cCat['id']]);
+$cpCat = Shop::createCoupon($siteId, ['code' => 'CAT20', 'type' => 'fixed', 'value' => '500', 'applies_to' => 'category', 'applies_ids' => [(string) $cCat['id']], 'enabled' => '1']);
+unset($_COOKIE['ac_shop_cart']);
+Shop::add($siteId, (string) $pCatItem['id'], 1);
+Shop::add($siteId, (string) $cOther['id'], 1);
+$ordCat = Shop::checkout($siteId, ['name' => '分类券买家', 'email' => 'cat-' . $stamp . '@example.test', 'coupon' => 'CAT20']);
+ok('按分类限定券只对分类内商品计价', (int) $ordCat['discount_cents'] === 500, 'discount=' . (int) $ordCat['discount_cents']);
+$cpPer = Shop::createCoupon($siteId, ['code' => 'ONCE', 'type' => 'fixed', 'value' => '100', 'per_customer_limit' => '1', 'enabled' => '1']);
+unset($_COOKIE['ac_shop_cart']);
+Shop::add($siteId, (string) $cOther['id'], 1);
+$ordOnce = Shop::checkout($siteId, ['name' => '限次买家', 'email' => 'once-' . $stamp . '@example.test', 'coupon' => 'ONCE']);
+ok('每客户限次首次可用', (int) $ordOnce['discount_cents'] === 100);
+unset($_COOKIE['ac_shop_cart']);
+Shop::add($siteId, (string) $cOther['id'], 1);
+$onceErr = null;
+try {
+    Shop::checkout($siteId, ['name' => '限次买家', 'email' => 'once-' . $stamp . '@example.test', 'coupon' => 'ONCE']);
+} catch (HttpError $e) {
+    $onceErr = $e;
+}
+ok('每客户限次二次被拦', $onceErr instanceof HttpError && $onceErr->errorCode === 'SHOP_COUPON_INVALID');
+$cpAuto = Shop::createCoupon($siteId, ['type' => 'percent', 'value' => '5', 'auto' => '1', 'enabled' => '1']);
+ok('自动折扣生成内部码', str_starts_with((string) $cpAuto['code'], 'AUTO-') && (int) $cpAuto['auto'] === 1);
+unset($_COOKIE['ac_shop_cart']);
+Shop::add($siteId, (string) $cOther['id'], 1);
+$ordAuto = Shop::checkout($siteId, ['name' => '自动买家', 'email' => 'auto-' . $stamp . '@example.test']);
+ok('自动折扣无需券码生效', (int) $ordAuto['discount_cents'] === 50 && str_starts_with((string) $ordAuto['coupon_code'], 'AUTO-'), json_encode(['d' => $ordAuto['discount_cents'], 'c' => $ordAuto['coupon_code']]));
+Shop::updateCoupon($siteId, (string) $cpAuto['id'], ['enabled' => false]);
+Shop::setSetting($siteId, 'shipping_flat_cents', '0');
+
 // ------------------------------------------------------------ 汇总
 fwrite(STDOUT, "\n---- {$pass} passed, {$fail} failed ----\n");
 if ($fail > 0) {

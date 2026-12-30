@@ -27,6 +27,7 @@ $isEdit = $coupon !== null;
         <select id="cp-type" name="type">
           <option value="fixed" <?= $isEdit && $coupon['type'] === 'fixed' ? 'selected' : '' ?>>立减</option>
           <option value="percent" <?= $isEdit && $coupon['type'] === 'percent' ? 'selected' : '' ?>>折扣（%）</option>
+          <option value="free_shipping" <?= $isEdit && $coupon['type'] === 'free_shipping' ? 'selected' : '' ?>>免邮</option>
         </select>
       </div>
     </div>
@@ -46,9 +47,34 @@ $isEdit = $coupon !== null;
         <input type="number" id="cp-max" name="max_uses" value="<?= $isEdit ? (int) $coupon['max_uses'] : '0' ?>" min="0">
       </div>
       <div class="field">
-        <label for="cp-ends">有效期至（留空 = 长期）</label>
-        <input type="date" id="cp-ends" name="ends_at" value="<?= $isEdit && !empty($coupon['ends_at']) ? substr((string) $coupon['ends_at'], 0, 10) : '' ?>">
+        <label for="cp-per">每客户限次（按下单邮箱统计，0 = 不限）</label>
+        <input type="number" id="cp-per" name="per_customer_limit" value="<?= $isEdit ? (int) ($coupon['per_customer_limit'] ?? 0) : '0' ?>" min="0">
       </div>
+    </div>
+    <div class="grid-2">
+      <div class="field">
+        <label for="cp-scope">适用范围</label>
+        <select id="cp-scope" name="applies_to">
+          <option value="all" <?= $isEdit && ($coupon['applies_to'] ?? 'all') === 'all' ? 'selected' : '' ?>>全部商品</option>
+          <option value="product" <?= $isEdit && ($coupon['applies_to'] ?? '') === 'product' ? 'selected' : '' ?>>指定商品</option>
+          <option value="category" <?= $isEdit && ($coupon['applies_to'] ?? '') === 'category' ? 'selected' : '' ?>>指定分类</option>
+        </select>
+      </div>
+      <div class="field">
+        <label for="cp-ids">范围 id（逗号分隔；商品 id 或分类 id）</label>
+        <input type="text" id="cp-ids" name="applies_ids" value="<?= $isEdit ? Str::h(implode(',', json_decode((string) ($coupon['applies_ids'] ?? '[]'), true) ?: [])) : '' ?>">
+        <div class="hint">仅「指定商品 / 指定分类」生效；可在商品/分类页复制 id。</div>
+      </div>
+    </div>
+    <div class="field">
+      <label for="cp-ends">有效期至（留空 = 长期）</label>
+      <input type="date" id="cp-ends" name="ends_at" value="<?= $isEdit && !empty($coupon['ends_at']) ? substr((string) $coupon['ends_at'], 0, 10) : '' ?>">
+    </div>
+    <div class="field">
+      <label class="row" style="gap:var(--s2)">
+        <input type="checkbox" name="auto" value="1" <?= $isEdit && (int) ($coupon['auto'] ?? 0) ? 'checked' : '' ?>>
+        <span>自动折扣（无需券码，结算自动匹配最优）</span>
+      </label>
     </div>
     <div class="field">
       <label class="row" style="gap:var(--s2)">

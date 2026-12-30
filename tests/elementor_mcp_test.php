@@ -463,6 +463,12 @@ $cpnTgl = mcpTool($mcpUrl, $basic, 'shop_coupon_toggle', ['id' => 'MCPDEAL']);
 ok('shop_coupon_toggle 停用', ($cpnTgl['coupon']['enabled'] ?? true) === false, json_encode($cpnTgl, JSON_UNESCAPED_UNICODE));
 $cpnDel = mcpTool($mcpUrl, $basic, 'shop_coupon_delete', ['id' => 'MCPDEAL']);
 ok('shop_coupon_delete 成功', ($cpnDel['ok'] ?? false) === true);
+$cpnExt = mcpTool($mcpUrl, $basic, 'shop_coupon_create', ['type' => 'free_shipping', 'auto' => true, 'applies_to' => 'category', 'applies_ids' => ['cat1']]);
+ok('shop_coupon_create 免邮/自动/范围', ($cpnExt['coupon']['type'] ?? '') === 'free_shipping'
+    && ($cpnExt['coupon']['auto'] ?? false) === true
+    && ($cpnExt['coupon']['applies_to'] ?? '') === 'category'
+    && str_starts_with((string) ($cpnExt['coupon']['code'] ?? ''), 'AUTO-'), json_encode($cpnExt, JSON_UNESCAPED_UNICODE));
+mcpTool($mcpUrl, $basic, 'shop_coupon_delete', ['id' => (string) ($cpnExt['coupon']['id'] ?? '')]);
 
 $ordList = mcpTool($mcpUrl, $basic, 'shop_orders_list');
 ok('shop_orders_list 返回结构', is_int($ordList['count'] ?? null) && is_array($ordList['orders'] ?? null), json_encode($ordList, JSON_UNESCAPED_UNICODE));

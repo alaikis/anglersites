@@ -970,6 +970,8 @@ final class Shop
                 $line['qty'] = min(99, (int) ($line['qty'] ?? 1) + $qty);
                 $items[] = $line;
                 $found = true;
+            } else {
+                $items[] = $line;
             }
         }
         if (!$found) {
@@ -1113,40 +1115,145 @@ final class Shop
     /* ---------------- 优惠券（校验 + 核销；后台管理在后续拆分） ---------------- */
 
     /** 校验优惠券：返回 ['ok'=>bool,'code'=>?string,'type'=>?string,'value'=>int,'discount_cents'=>int] */
-    public static function validateCoupon(string $siteId, string $code, int $itemsTotalCents): array
+    /** 券类型集合 */
+    public const COUPON_TYPES = ['percent', 'fixed', 'free_shipping'];
+
+    /** 适用范围清洗：all | product | category + ids */
+    public static function cleanCouponScope(mixed $to, mixed $ids): array
+    {
+        $to = (string) $to;
+        if (!in_array($to, ['all', 'product', 'category'], true)) {
+            $to = 'all';
+        }
+        if (is_string($ids)) {
+            $ids = preg_split('/[,，\s]+/u', $ids) ?: [];
+        }
+        $list = [];
+        if (is_array($ids)) {
+            foreach ($ids as $id) {
+                $id = trim((string) $id);
+                if ($id !== '' && !in_array($id, $list, true)) {
+                    $list[] = $id;
+                }
+            }
+        }
+        return [$to, $to === 'all' ? [] : array_slice($list, 0, 200)];
+    }
+
+    /** 券对购物车行的可折扣小计（分）：all 全部；product/category 仅范围内 */
+    public static function couponEligibleCents(array $coupon, array $lines): int
+    {
+        $to = (string) ($coupon['applies_to'] ?? 'all');
+        if ($to === 'all') {
+            $sum = 0;
+            foreach ($lines as $l) {
+                $sum += (int) ($l['line_total_cents'] ?? 0);
+            }
+            return $sum;
+        }
+        $ids = json_decode((string) ($coupon['applies_ids'] ?? '[]'), true) ?: [];
+        $siteId = (string) ($coupon['site_id'] ?? '');
+        $sum = 0;
+        foreach ($lines as $l) {
+            $pid = (string) ($l['product_id'] ?? '');
+            $hit = false;
+            if ($to === 'product') {
+                $hit = in_array($pid, $ids, true);
+            } elseif ($to === 'category' && $pid !== '') {
+                $p = Db::one('SELECT category_id FROM shop_products WHERE id = ? AND site_id = ?', [$pid, $siteId]);
+                $hit = $p !== null && in_array((string) $p['category_id'], $ids, true);
+            }
+            if ($hit) {
+                $sum += (int) ($l['line_total_cents'] ?? 0);
+            }
+        }
+        return $sum;
+    }
+
+    /** 校验优惠券：$ctx 可带 lines / shipping_cents / email */
+    public static function validateCoupon(string $siteId, string $code, int $itemsTotalCents, array $ctx = []): array
     {
         $code = strtoupper(trim($code));
+        $empty = ['ok' => false, 'code' => $code, 'type' => '', 'value' => 0, 'discount_cents' => 0, 'free_shipping' => false];
         if ($code === '') {
-            return ['ok' => false, 'code' => '', 'type' => '', 'value' => 0, 'discount_cents' => 0];
+            return $empty;
         }
         $row = Db::one('SELECT * FROM shop_coupons WHERE site_id = ? AND upper(code) = ? AND enabled = 1 AND deleted_at IS NULL', [$siteId, $code]);
         if (!$row) {
-            return ['ok' => false, 'code' => $code, 'type' => '', 'value' => 0, 'discount_cents' => 0];
+            return $empty;
         }
+        return self::evalCoupon($row, $itemsTotalCents, $ctx, $empty);
+    }
+
+    /** 评估一张券（validateCoupon 与 autoCoupon 共用） */
+    private static function evalCoupon(array $row, int $itemsTotalCents, array $ctx, array $empty): array
+    {
+        $code = (string) $row['code'];
         $now = gmdate('Y-m-d H:i:s');
         if (!empty($row['starts_at']) && (string) $row['starts_at'] > $now) {
-            return ['ok' => false, 'code' => $code, 'type' => '', 'value' => 0, 'discount_cents' => 0];
+            return $empty;
         }
         if (!empty($row['ends_at']) && (string) $row['ends_at'] <= $now) {
-            return ['ok' => false, 'code' => $code, 'type' => '', 'value' => 0, 'discount_cents' => 0];
+            return $empty;
         }
         $minTotal = (int) ($row['min_total_cents'] ?? 0);
         if ($itemsTotalCents < $minTotal) {
-            return ['ok' => false, 'code' => $code, 'type' => '', 'value' => 0, 'discount_cents' => 0];
+            return $empty;
         }
         $maxUses = (int) ($row['max_uses'] ?? 0);
         if ($maxUses > 0 && (int) ($row['used_count'] ?? 0) >= $maxUses) {
-            return ['ok' => false, 'code' => $code, 'type' => '', 'value' => 0, 'discount_cents' => 0];
+            return $empty;
+        }
+        $limit = (int) ($row['per_customer_limit'] ?? 0);
+        if ($limit > 0) {
+            $email = strtolower(trim((string) ($ctx['email'] ?? '')));
+            if ($email === '') {
+                return $empty;
+            }
+            $used = (int) Db::val(
+                "SELECT COUNT(*) FROM shop_orders WHERE site_id = ? AND lower(buyer_email) = ? AND upper(coupon_code) = ? AND status != 'cancelled' AND deleted_at IS NULL",
+                [(string) $row['site_id'], $email, $code]
+            );
+            if ($used >= $limit) {
+                return $empty;
+            }
         }
         $type = (string) $row['type'];
         $value = (int) $row['value'];
+        $lines = is_array($ctx['lines'] ?? null) ? $ctx['lines'] : [];
+        $eligible = $lines !== [] ? self::couponEligibleCents($row, $lines) : $itemsTotalCents;
+        if ($type === 'free_shipping') {
+            $shipping = max(0, (int) ($ctx['shipping_cents'] ?? 0));
+            return ['ok' => $shipping > 0, 'code' => $code, 'type' => $type, 'value' => $value, 'discount_cents' => 0, 'free_shipping' => $shipping > 0];
+        }
         if ($type === 'percent') {
             $value = max(0, min(100, $value));
-            $discount = intdiv($itemsTotalCents * $value, 100);
+            $discount = intdiv($eligible * $value, 100);
         } else {
-            $discount = min($value, $itemsTotalCents);
+            $discount = min($value, $eligible);
         }
-        return ['ok' => $discount > 0 || ($type === 'percent' && $value === 0), 'code' => (string) $row['code'], 'type' => $type, 'value' => $value, 'discount_cents' => $discount];
+        return ['ok' => $discount > 0, 'code' => $code, 'type' => $type, 'value' => $value, 'discount_cents' => $discount, 'free_shipping' => false];
+    }
+
+    /** 自动折扣：返回当前购物车最优的自动券（无则 ok=false） */
+    public static function autoCoupon(string $siteId, int $itemsTotalCents, array $ctx = []): array
+    {
+        $empty = ['ok' => false, 'code' => '', 'type' => '', 'value' => 0, 'discount_cents' => 0, 'free_shipping' => false];
+        $rows = Db::all('SELECT * FROM shop_coupons WHERE site_id = ? AND auto = 1 AND enabled = 1 AND deleted_at IS NULL ORDER BY created_at ASC', [$siteId]);
+        $best = $empty;
+        $bestScore = -1;
+        foreach ($rows as $row) {
+            $cv = self::evalCoupon($row, $itemsTotalCents, $ctx, $empty);
+            if (!$cv['ok']) {
+                continue;
+            }
+            $score = (int) $cv['discount_cents'] + (!empty($cv['free_shipping']) ? (int) ($ctx['shipping_cents'] ?? 0) : 0);
+            if ($score > $bestScore) {
+                $best = $cv;
+                $bestScore = $score;
+            }
+        }
+        return $best;
     }
 
     /* ---------------- 优惠券管理（拆分 4/6：后台 CRUD） ---------------- */
@@ -1164,10 +1271,14 @@ final class Shop
         return $row;
     }
 
-    /** 建券。type ∈ {percent,fixed}；value：percent 0-100，fixed 为分。 */
+    /** 建券。type ∈ {percent,fixed,free_shipping}；value：percent 0-100，fixed 为分；auto=1 自动折扣（无券码时生成 AUTO- 内部码）。 */
     public static function createCoupon(string $siteId, array $in): array
     {
+        $auto = !empty($in['auto']) ? 1 : 0;
         $code = strtoupper(trim((string) ($in['code'] ?? '')));
+        if ($code === '' && $auto) {
+            $code = 'AUTO-' . strtoupper(bin2hex(random_bytes(4)));
+        }
         if ($code === '' || !preg_match('/^[A-Z0-9_-]{3,32}$/', $code)) {
             throw new HttpError('券码需为 3-32 位大写字母/数字/-/_', 422, 'SHOP_COUPON_CODE_INVALID');
         }
@@ -1175,17 +1286,21 @@ final class Shop
             throw new HttpError('券码已存在', 422, 'SHOP_COUPON_EXISTS');
         }
         $type = (string) ($in['type'] ?? 'fixed');
-        if (!in_array($type, ['percent', 'fixed'], true)) {
-            throw new HttpError('券类型需为 percent / fixed', 422, 'SHOP_COUPON_TYPE_INVALID');
+        if (!in_array($type, self::COUPON_TYPES, true)) {
+            throw new HttpError('券类型需为 percent / fixed / free_shipping', 422, 'SHOP_COUPON_TYPE_INVALID');
         }
         $value = self::toInt((string) ($in['value'] ?? '0'));
         if ($type === 'percent') {
             $value = max(0, min(100, $value));
+        } elseif ($type === 'free_shipping') {
+            $value = 0;
         } else {
             $value = max(0, $value);
         }
         $minTotal = max(0, self::toInt((string) ($in['min_total_cents'] ?? '0')));
         $maxUses = max(0, self::toInt((string) ($in['max_uses'] ?? '0')));
+        $perCustomer = max(0, self::toInt((string) ($in['per_customer_limit'] ?? '0')));
+        [$appliesTo, $appliesIds] = self::cleanCouponScope($in['applies_to'] ?? 'all', $in['applies_ids'] ?? []);
         $id = Str::ulid();
         Db::insert('shop_coupons', [
             'id' => $id,
@@ -1195,6 +1310,10 @@ final class Shop
             'value' => $value,
             'min_total_cents' => $minTotal,
             'max_uses' => $maxUses,
+            'per_customer_limit' => $perCustomer,
+            'applies_to' => $appliesTo,
+            'applies_ids' => json_encode($appliesIds, JSON_UNESCAPED_UNICODE),
+            'auto' => $auto,
             'starts_at' => trim((string) ($in['starts_at'] ?? '')) ?: null,
             'ends_at' => trim((string) ($in['ends_at'] ?? '')) ?: null,
             'enabled' => array_key_exists('enabled', $in) ? (empty($in['enabled']) ? 0 : 1) : 1,
@@ -1213,20 +1332,34 @@ final class Shop
         $patch = ['updated_at' => Str::now()];
         if (array_key_exists('type', $in)) {
             $type = (string) $in['type'];
-            if (!in_array($type, ['percent', 'fixed'], true)) {
-                throw new HttpError('券类型需为 percent / fixed', 422, 'SHOP_COUPON_TYPE_INVALID');
+            if (!in_array($type, self::COUPON_TYPES, true)) {
+                throw new HttpError('券类型需为 percent / fixed / free_shipping', 422, 'SHOP_COUPON_TYPE_INVALID');
             }
             $patch['type'] = $type;
         }
         if (array_key_exists('value', $in)) {
             $v = self::toInt((string) $in['value']);
-            $patch['value'] = $patch['type'] === 'percent' ? max(0, min(100, $v)) : max(0, $v);
+            $patch['value'] = ($patch['type'] ?? (string) $row['type']) === 'percent' ? max(0, min(100, $v)) : max(0, $v);
         }
         if (array_key_exists('min_total_cents', $in)) {
             $patch['min_total_cents'] = max(0, self::toInt((string) $in['min_total_cents']));
         }
         if (array_key_exists('max_uses', $in)) {
             $patch['max_uses'] = max(0, self::toInt((string) $in['max_uses']));
+        }
+        if (array_key_exists('per_customer_limit', $in)) {
+            $patch['per_customer_limit'] = max(0, self::toInt((string) $in['per_customer_limit']));
+        }
+        if (array_key_exists('applies_to', $in) || array_key_exists('applies_ids', $in)) {
+            [$appliesTo, $appliesIds] = self::cleanCouponScope(
+                $in['applies_to'] ?? (string) ($row['applies_to'] ?? 'all'),
+                $in['applies_ids'] ?? (string) ($row['applies_ids'] ?? '[]')
+            );
+            $patch['applies_to'] = $appliesTo;
+            $patch['applies_ids'] = json_encode($appliesIds, JSON_UNESCAPED_UNICODE);
+        }
+        if (array_key_exists('auto', $in)) {
+            $patch['auto'] = empty($in['auto']) ? 0 : 1;
         }
         if (array_key_exists('starts_at', $in)) {
             $patch['starts_at'] = trim((string) $in['starts_at']) ?: null;
@@ -1599,12 +1732,6 @@ final class Shop
 
         // 金额与运费
         $itemsTotal = (int) $cart['total_cents'];
-        $coupon = strtoupper(trim((string) ($in['coupon'] ?? '')));
-        $cv = self::validateCoupon($siteId, $coupon, $itemsTotal);
-        if ($coupon !== '' && !$cv['ok']) {
-            throw new HttpError('优惠券不可用（已过期/未达门槛/已用完/不存在）', 422, 'SHOP_COUPON_INVALID');
-        }
-        $discount = (int) $cv['discount_cents'];
         $itemCount = 0;
         $weightGrams = 0;
         foreach ($cart['lines'] as $line) {
@@ -1612,6 +1739,18 @@ final class Shop
             $weightGrams += (int) ($line['weight_g'] ?? 0) * (int) $line['qty'];
         }
         $shipping = self::shippingCents($siteId, $itemsTotal, $itemCount, $weightGrams, $city);
+        $coupon = strtoupper(trim((string) ($in['coupon'] ?? '')));
+        $ctx = ['lines' => $cart['lines'], 'shipping_cents' => $shipping, 'email' => $email];
+        $cv = $coupon !== ''
+            ? self::validateCoupon($siteId, $coupon, $itemsTotal, $ctx)
+            : self::autoCoupon($siteId, $itemsTotal, $ctx);
+        if ($coupon !== '' && !$cv['ok']) {
+            throw new HttpError('优惠券不可用（已过期/未达门槛/已用完/不存在）', 422, 'SHOP_COUPON_INVALID');
+        }
+        $discount = (int) $cv['discount_cents'];
+        if (!empty($cv['free_shipping'])) {
+            $shipping = 0;
+        }
         // 免邮门槛按折后小计再算一次（threshold_free 模式）
         $th = 0;
         $mode = self::shippingModeFor($siteId, $city, $th);
@@ -2226,6 +2365,9 @@ final class Shop
             . $taxLine
             . '<div style="display:flex;justify-content:space-between;font-size:16px;font-weight:700"><span>合计</span><span>' . number_format($grandTotal / 100, 2) . ' ' . Str::h((string) $cart['currency']) . '</span></div>'
             . '<div style="font-size:13px;color:#6b7280">支付方式：' . Str::h(self::currentGateway($siteId)->name()) . '</div>'
+            . (($autoCv = self::autoCoupon($siteId, (int) $cart['total_cents'], ['lines' => $cart['lines'], 'shipping_cents' => $shipping, 'email' => '']))['ok']
+                ? '<div style="font-size:13px;color:#059669">自动折扣已应用：' . Str::h((string) $autoCv['code']) . '（' . (!empty($autoCv['free_shipping']) ? '免运费' : '-' . number_format(((int) $autoCv['discount_cents']) / 100, 2)) . '）</div>'
+                : '')
             . '<button type="submit" class="btn btn-primary" style="border:0;cursor:pointer;width:100%">提交订单（线下收款）</button>'
             . '</form></div>';
     }
