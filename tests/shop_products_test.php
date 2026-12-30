@@ -592,6 +592,47 @@ ok('列表按价格降序渲染', str_contains($sortHtml, '排序商品 高') &&
 $yuanRange = Shop::productsListHtml(['id' => $siteId], ['q' => '排序商品', 'min' => '5', 'max' => '10']);
 ok('模板参数按元过滤价格区间', str_contains($yuanRange, '排序商品 高') && !str_contains($yuanRange, '排序商品 低'));
 
+// ------------------------------------------------------------ 税费（S6）
+Shop::setSetting($siteId, 'tax_enabled', '1');
+Shop::setSetting($siteId, 'tax_rate', '13');
+Shop::setSetting($siteId, 'tax_inclusive', '0');
+ok('不含税：100 元 × 13% = 13 元', Shop::taxCents($siteId, 10000) === 1300);
+Shop::setSetting($siteId, 'tax_inclusive', '1');
+ok('含税：113 元含 13% = 13 元', Shop::taxCents($siteId, 11300) === 1300);
+Shop::setSetting($siteId, 'tax_inclusive', '0');
+Shop::setSetting($siteId, 'tax_enabled', '0');
+ok('未启用税时税额 0', Shop::taxCents($siteId, 10000) === 0);
+Shop::setSetting($siteId, 'tax_enabled', '1');
+Shop::setSetting($siteId, 'tax_rate', '10');
+Shop::setSetting($siteId, 'shipping_mode', 'flat');
+Shop::setSetting($siteId, 'shipping_flat_cents', '500');
+$pTax = Shop::create($siteId, ['name' => '税测商品', 'price_cents' => '1000', 'stock' => '5', 'enabled' => '1']);
+unset($_COOKIE['ac_shop_cart']);
+Shop::add($siteId, (string) $pTax['id'], 2);
+$ordTax = Shop::checkout($siteId, ['name' => '税买家', 'email' => 'tax-' . $stamp . '@example.test']);
+ok('订单税额落库 + 合计含税', (int) $ordTax['tax_cents'] === 200 && (int) $ordTax['total_cents'] === 2700, json_encode(['tax' => $ordTax['tax_cents'], 'total' => $ordTax['total_cents']]));
+$placed = Shop::orderPlacedHtml(['id' => $siteId], $ordTax);
+ok('下单成功页显示税费', str_contains($placed, '其中税费'));
+$pTax2 = Shop::create($siteId, ['name' => '税测商品2', 'price_cents' => '1000', 'stock' => '5', 'enabled' => '1']);
+unset($_COOKIE['ac_shop_cart']);
+Shop::add($siteId, (string) $pTax2['id'], 1);
+$ckHtml = Shop::checkoutHtml(['id' => $siteId]);
+ok('结算页显示税费行', str_contains($ckHtml, '税费') && str_contains($ckHtml, '1.00'));
+Shop::setSetting($siteId, 'tax_enabled', '0');
+Shop::setSetting($siteId, 'tax_rate', '0');
+Shop::setSetting($siteId, 'tax_inclusive', '0');
+Shop::setSetting($siteId, 'shipping_flat_cents', '0');
+Shop::clear($siteId);
+$r = $mkPost('/admin/s/' . $slug . '/shop/settings', [
+    'enabled' => '1', 'currency' => 'CNY', 'shipping_mode' => 'flat',
+    'tax_enabled' => '1', 'tax_rate' => '7', 'tax_inclusive' => '1',
+]);
+$stTax = Shop::settings($siteId);
+ok('后台保存税费设置', $r['status'] === 303 && $stTax['tax_enabled'] === '1' && (float) $stTax['tax_rate'] === 7.0 && $stTax['tax_inclusive'] === '1', json_encode($stTax, JSON_UNESCAPED_UNICODE));
+Shop::setSetting($siteId, 'tax_enabled', '0');
+Shop::setSetting($siteId, 'tax_rate', '0');
+Shop::setSetting($siteId, 'tax_inclusive', '0');
+
 // ------------------------------------------------------------ 汇总
 fwrite(STDOUT, "\n---- {$pass} passed, {$fail} failed ----\n");
 if ($fail > 0) {

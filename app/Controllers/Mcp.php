@@ -1233,6 +1233,9 @@ MD;
                     'shipping_flat_yuan' => $str('固定运费（元），默认 0'),
                     'shipping_per_item_yuan' => $str('单件运费（元），默认 0'),
                     'free_threshold_yuan' => $str('满额免邮门槛（元，0=不启用），仅 threshold_free 生效'),
+                    'tax_enabled' => $bool('启用税费'),
+                    'tax_rate' => $str('税率（百分比，如 13 表示 13%）'),
+                    'tax_inclusive' => $bool('商品价含税（价内税，合计不变）'),
                 ]),
             ],
             [
@@ -2579,6 +2582,9 @@ MD;
                     'shipping_per_item_cents' => (int) $s['shipping_per_item_cents'],
                     'free_threshold_cents' => (int) $s['free_threshold_cents'],
                     'notify_on_order' => $s['notify_on_order'] === '1',
+                    'tax_enabled' => ($s['tax_enabled'] ?? '0') === '1',
+                    'tax_rate' => (float) ($s['tax_rate'] ?? 0),
+                    'tax_inclusive' => ($s['tax_inclusive'] ?? '0') === '1',
                 ]];
 
             case 'shop_settings_set':
@@ -2601,7 +2607,16 @@ MD;
                         Shop::setSetting($sid, $sk, (string) Shop::yuanToCents((string) $in2[$yk]));
                     }
                 }
-                $changed = array_values(array_intersect(array_keys($in2), ['enabled', 'notify_on_order', 'currency', 'shipping_mode', 'shipping_flat_yuan', 'shipping_per_item_yuan', 'free_threshold_yuan']));
+                if (array_key_exists('tax_enabled', $in2)) {
+                    Shop::setSetting($sid, 'tax_enabled', !empty($in2['tax_enabled']) ? '1' : '0');
+                }
+                if (array_key_exists('tax_rate', $in2) && is_numeric((string) $in2['tax_rate'])) {
+                    Shop::setSetting($sid, 'tax_rate', (string) max(0.0, (float) $in2['tax_rate']));
+                }
+                if (array_key_exists('tax_inclusive', $in2)) {
+                    Shop::setSetting($sid, 'tax_inclusive', !empty($in2['tax_inclusive']) ? '1' : '0');
+                }
+                $changed = array_values(array_intersect(array_keys($in2), ['enabled', 'notify_on_order', 'currency', 'shipping_mode', 'shipping_flat_yuan', 'shipping_per_item_yuan', 'free_threshold_yuan', 'tax_enabled', 'tax_rate', 'tax_inclusive']));
                 Audit::log('shop.settings.mcp_update', $sid, 'shop_settings', null, ['fields' => $changed]);
                 $s = Shop::settings($sid);
                 return ['ok' => true, 'settings' => [
@@ -2612,6 +2627,9 @@ MD;
                     'shipping_per_item_cents' => (int) $s['shipping_per_item_cents'],
                     'free_threshold_cents' => (int) $s['free_threshold_cents'],
                     'notify_on_order' => $s['notify_on_order'] === '1',
+                    'tax_enabled' => ($s['tax_enabled'] ?? '0') === '1',
+                    'tax_rate' => (float) ($s['tax_rate'] ?? 0),
+                    'tax_inclusive' => ($s['tax_inclusive'] ?? '0') === '1',
                 ]];
 
             case 'ads_config_get':
@@ -3739,6 +3757,7 @@ MD;
             'items_total_cents' => (int) ($o['items_total_cents'] ?? 0),
             'discount_cents' => (int) ($o['discount_cents'] ?? 0),
             'shipping_cents' => (int) ($o['shipping_cents'] ?? 0),
+            'tax_cents' => (int) ($o['tax_cents'] ?? 0),
             'total_cents' => (int) ($o['total_cents'] ?? 0),
             'tracking_no' => (string) ($o['tracking_no'] ?? ''),
             'created_at' => (string) ($o['created_at'] ?? ''),

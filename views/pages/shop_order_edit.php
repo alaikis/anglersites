@@ -60,6 +60,7 @@ $label = ['pending' => '待收款', 'paid' => '已收款', 'shipped' => '已发�
         <dt>商品小计</dt><dd class="mono"><?= Str::h($currency) ?> <?= number_format(((int) $order['items_total_cents']) / 100, 2) ?></dd>
         <dt>折扣（<?= Str::h((string) $order['coupon_code']) ?: '无券' ?>）</dt><dd class="mono">-<?= Str::h($currency) ?> <?= number_format(((int) $order['discount_cents']) / 100, 2) ?></dd>
         <dt>运费</dt><dd class="mono"><?= Str::h($currency) ?> <?= number_format(((int) $order['shipping_cents']) / 100, 2) ?></dd>
+        <dt>税费</dt><dd class="mono"><?= Str::h($currency) ?> <?= number_format(((int) ($order['tax_cents'] ?? 0)) / 100, 2) ?></dd>
         <dt><strong>合计</strong></dt><dd class="mono"><strong><?= Str::h($currency) ?> <?= number_format(((int) $order['total_cents']) / 100, 2) ?></strong></dd>
       </dl>
     </div>

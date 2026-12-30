@@ -6527,6 +6527,13 @@ final class Admin
         Shop::setSetting($sid, 'shipping_per_item_cents', (string) Shop::yuanToCents((string) ($in['shipping_per_item_yuan'] ?? '0')));
         Shop::setSetting($sid, 'free_threshold_cents', (string) Shop::yuanToCents((string) ($in['free_threshold_yuan'] ?? '0')));
         Shop::setSetting($sid, 'notify_on_order', $notify);
+        Shop::setSetting($sid, 'tax_enabled', !empty($in['tax_enabled']) ? '1' : '0');
+        $taxRate = trim((string) ($in['tax_rate'] ?? '0'));
+        if (!is_numeric($taxRate) || (float) $taxRate < 0) {
+            $taxRate = '0';
+        }
+        Shop::setSetting($sid, 'tax_rate', (string) (float) $taxRate);
+        Shop::setSetting($sid, 'tax_inclusive', !empty($in['tax_inclusive']) ? '1' : '0');
         self::go((string) $c['site']['slug'], '/shop/settings', '商城设置已保存');
     }
 }

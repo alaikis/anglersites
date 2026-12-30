@@ -465,6 +465,18 @@ ok('shop_coupon_delete 成功', ($cpnDel['ok'] ?? false) === true);
 
 $ordList = mcpTool($mcpUrl, $basic, 'shop_orders_list');
 ok('shop_orders_list 返回结构', is_int($ordList['count'] ?? null) && is_array($ordList['orders'] ?? null), json_encode($ordList, JSON_UNESCAPED_UNICODE));
+$ordHasTax = true;
+foreach (($ordList['orders'] ?? []) as $row) {
+    if (!array_key_exists('tax_cents', $row)) { $ordHasTax = false; }
+}
+ok('shop_orders_list 订单含 tax_cents', $ordHasTax);
+$taxSet = mcpTool($mcpUrl, $basic, 'shop_settings_set', ['tax_enabled' => true, 'tax_rate' => '10', 'tax_inclusive' => false]);
+ok('shop_settings_set 税费', ($taxSet['settings']['tax_enabled'] ?? false) === true
+    && (float) ($taxSet['settings']['tax_rate'] ?? 0) === 10.0
+    && ($taxSet['settings']['tax_inclusive'] ?? true) === false, json_encode($taxSet, JSON_UNESCAPED_UNICODE));
+$taxGet = mcpTool($mcpUrl, $basic, 'shop_settings_get');
+ok('shop_settings_get 税费', ($taxGet['settings']['tax_enabled'] ?? false) === true && (float) ($taxGet['settings']['tax_rate'] ?? 0) === 10.0);
+mcpTool($mcpUrl, $basic, 'shop_settings_set', ['tax_enabled' => false, 'tax_rate' => '0', 'tax_inclusive' => false]);
 $ord404 = mcpTool($mcpUrl, $basic, 'shop_order_get', ['id' => 'no-such-order']);
 ok('shop_order_get 不存在订单 404', isset($ord404['__error']), json_encode($ord404, JSON_UNESCAPED_UNICODE));
 

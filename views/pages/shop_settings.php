@@ -55,6 +55,24 @@ $on = static fn(string $k) => ((string) ($settings[$k] ?? '') === '1') ? ' check
       <input type="number" id="ss-th" name="free_threshold_yuan" value="<?= number_format(((float) ($settings['free_threshold_cents'] ?? '0')) / 100, 2, '.', '') ?>" min="0" step="0.01">
       <div class="hint">仅「满额免邮」策略生效：折后小计 ≥ 门槛则运费为 0，否则收固定运费。</div>
     </div>
+    <div class="field">
+      <label class="row" style="gap:var(--s2)">
+        <input type="checkbox" name="tax_enabled" value="1"<?= $on('tax_enabled') ?>>
+        <span>启用税费</span>
+      </label>
+    </div>
+    <div class="grid-2">
+      <div class="field">
+        <label for="ss-tax-rate">税率（%）</label>
+        <input type="number" id="ss-tax-rate" name="tax_rate" value="<?= Str::h((string) ($settings['tax_rate'] ?? '0')) ?>" min="0" step="0.01">
+      </div>
+      <div class="field">
+        <label class="row" style="gap:var(--s2);margin-top:22px">
+          <input type="checkbox" name="tax_inclusive" value="1"<?= $on('tax_inclusive') ?>>
+          <span>商品价含税（价内税，合计不变）</span>
+        </label>
+      </div>
+    </div>
   </div>
   <div class="card-pad row" style="gap:var(--s2);border-top:1px solid var(--line)">
     <button class="btn btn-primary" type="submit">保存商城设置</button>

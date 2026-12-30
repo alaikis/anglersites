@@ -35,6 +35,9 @@ final class Shop
             'shipping_per_item_cents' => '0',
             'free_threshold_cents' => '0',
             'notify_on_order' => '1',
+            'tax_enabled' => '0',
+            'tax_rate' => '0',
+            'tax_inclusive' => '0',
         ];
         foreach ($def as $k => $v) {
             if (!array_key_exists($k, $map)) {
@@ -1286,6 +1289,45 @@ final class Shop
         }
     }
 
+    /* ---------------- 税费 ---------------- */
+
+    /** 税率（百分比，如 13 表示 13%）；未启用税返回 0 */
+    public static function taxRate(string $siteId): float
+    {
+        $s = self::settings($siteId);
+        if ((string) ($s['tax_enabled'] ?? '0') !== '1') {
+            return 0.0;
+        }
+        return max(0.0, (float) ($s['tax_rate'] ?? '0'));
+    }
+
+    /** 税额（分）：$baseCents = 折后商品小计。含税模式从价内拆出；不含税模式按税率外加。 */
+    public static function taxCents(string $siteId, int $baseCents): int
+    {
+        $rate = self::taxRate($siteId);
+        if ($rate <= 0 || $baseCents <= 0) {
+            return 0;
+        }
+        if ((string) (self::settings($siteId)['tax_inclusive'] ?? '0') === '1') {
+            return (int) round($baseCents * $rate / (100 + $rate));
+        }
+        return (int) round($baseCents * $rate / 100);
+    }
+
+    /** 是否含税模式（价内税） */
+    public static function taxInclusive(string $siteId): bool
+    {
+        return (string) (self::settings($siteId)['tax_inclusive'] ?? '0') === '1';
+    }
+
+    /** 合计（分）：商品小计 - 折扣 +（不含税模式）税额 + 运费 */
+    public static function orderTotalCents(string $siteId, int $itemsTotalCents, int $discountCents, int $shippingCents): int
+    {
+        $base = max(0, $itemsTotalCents - $discountCents);
+        $tax = self::taxCents($siteId, $base);
+        return max(0, $base + (self::taxInclusive($siteId) ? 0 : $tax) + $shippingCents);
+    }
+
     /* ---------------- 订单 / 结算（拆分 3/6） ---------------- */
 
     /** 结算下单（事务）：校验商品与库存 → 算折扣/运费/合计 → 原子扣库存 → 建订单 → 清车。
@@ -1345,7 +1387,8 @@ final class Shop
                 $shipping = 0;
             }
         }
-        $total = max(0, $itemsTotal - $discount + $shipping);
+        $tax = self::taxCents($siteId, max(0, $itemsTotal - $discount));
+        $total = max(0, $itemsTotal - $discount + (self::taxInclusive($siteId) ? 0 : $tax) + $shipping);
 
         $pdo = Db::pdo();
         $pdo->beginTransaction();
@@ -1409,6 +1452,7 @@ final class Shop
                 'items_total_cents' => $itemsTotal,
                 'discount_cents' => $discount,
                 'shipping_cents' => $shipping,
+                'tax_cents' => $tax,
                 'total_cents' => $total,
                 'status' => 'pending',
                 'payment_json' => json_encode(['gateway' => 'manual'], JSON_UNESCAPED_UNICODE),
@@ -1861,6 +1905,12 @@ final class Shop
         }
         $s = self::settings($siteId);
         $shipping = self::shippingCents($siteId, (int) $cart['total_cents'], $cart['count']);
+        $tax = self::taxCents($siteId, (int) $cart['total_cents']);
+        $inclusive = self::taxInclusive($siteId);
+        $taxLine = $tax > 0
+            ? '<div style="display:flex;justify-content:space-between;font-size:14px"><span>税费' . ($inclusive ? '（已含）' : '') . '（' . Str::h((string) $cart['currency']) . '）</span><span>' . number_format($tax / 100, 2) . '</span></div>'
+            : '';
+        $grandTotal = (int) $cart['total_cents'] + ($inclusive ? 0 : $tax) + $shipping;
         return '<div class="shop-checkout" style="max-width:560px;margin:0 auto"><h1 style="font-size:20px">结算</h1>'
             . '<form method="post" action="/checkout" style="display:grid;gap:10px">'
             . '<input type="hidden" name="shop_checkout" value="1">'
@@ -1873,7 +1923,8 @@ final class Shop
             . '<label style="font-size:13px">优惠券（可空）<input type="text" name="coupon" maxlength="32" style="width:100%;margin-top:4px"></label>'
             . '<label style="font-size:13px">备注（可空）<textarea name="note" rows="2" maxlength="500" style="width:100%;margin-top:4px"></textarea></label>'
             . '<div style="display:flex;justify-content:space-between;font-size:14px"><span>运费（' . Str::h((string) $cart['currency']) . '）</span><span>' . number_format($shipping / 100, 2) . '</span></div>'
-            . '<div style="display:flex;justify-content:space-between;font-size:16px;font-weight:700"><span>合计</span><span>' . number_format(((int) $cart['total_cents'] + $shipping) / 100, 2) . ' ' . Str::h((string) $cart['currency']) . '</span></div>'
+            . $taxLine
+            . '<div style="display:flex;justify-content:space-between;font-size:16px;font-weight:700"><span>合计</span><span>' . number_format($grandTotal / 100, 2) . ' ' . Str::h((string) $cart['currency']) . '</span></div>'
             . '<button type="submit" class="btn btn-primary" style="border:0;cursor:pointer;width:100%">提交订单（线下收款）</button>'
             . '</form></div>';
     }
@@ -1893,6 +1944,9 @@ final class Shop
             . '<h1 style="font-size:22px;margin:0 0 8px">订单已提交</h1>'
             . '<p style="font-size:14px;color:#6b7280">订单号 <span class="mono" style="font-weight:700">' . Str::h((string) $order['order_no']) . '</span>，请在店铺页面完成线下收款，发货后我们会通知你。</p>'
             . '<div style="text-align:left;margin:16px 0">' . $items . '</div>'
+            . (((int) ($order['tax_cents'] ?? 0)) > 0
+                ? '<div style="display:flex;justify-content:space-between;font-size:14px;margin:4px 0"><span>其中税费（' . Str::h($cur) . '）</span><span>' . number_format(((int) $order['tax_cents']) / 100, 2) . '</span></div>'
+                : '')
             . '<div style="display:flex;justify-content:space-between;font-size:16px;font-weight:700;margin:8px 0"><span>应付合计（' . Str::h($cur) . '）</span><span>' . number_format(((int) $order['total_cents']) / 100, 2) . '</span></div>'
             . '<p style="font-size:14px"><a href="/shop">继续购物</a></p>'
             . '</div>';
