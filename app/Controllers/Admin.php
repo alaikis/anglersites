@@ -6009,10 +6009,13 @@ final class Admin
     {
         $c = self::ctx((string) $args['site'], 'shop-products');
         $sid = (string) $c['site']['id'];
+        $catId = trim((string) (Req::query('category') ?? ''));
         Res::html(Views::admin('shop_products', [
             'site' => $c['site'],
-            'products' => Shop::list($sid, false, false),
+            'products' => Shop::list($sid, false, false, $catId),
             'currency' => Shop::settings($sid)['currency'],
+            'categories' => Shop::categoryFlat($sid, false),
+            'categoryId' => $catId,
         ], $c, '商品'));
     }
 
@@ -6025,6 +6028,7 @@ final class Admin
             'currency' => Shop::settings((string) $c['site']['id'])['currency'],
             'attrs' => [],
             'images' => [],
+            'categories' => Shop::categoryFlat((string) $c['site']['id'], false),
         ], $c, '新建商品'));
     }
 
@@ -6058,6 +6062,7 @@ final class Admin
             'currency' => (string) $product['currency'],
             'attrs' => json_decode((string) ($product['attrs_json'] ?? '{}'), true) ?: [],
             'images' => Shop::images($product),
+            'categories' => Shop::categoryFlat($sid, false),
         ], $c, '编辑商品'));
     }
 
@@ -6182,7 +6187,118 @@ final class Admin
             'enabled' => !empty($in['enabled']),
             'attrs' => $attrs,
             'images' => $images,
+            'category_id' => (string) ($in['category_id'] ?? ''),
         ];
+    }
+
+    /* ---------------- 商城：商品分类 ---------------- */
+
+    public static function shopCategories(array $args): void
+    {
+        $c = self::ctx((string) $args['site'], 'shop-categories');
+        Res::html(Views::admin('shop_categories', [
+            'site' => $c['site'],
+            'categories' => Shop::categoryFlat((string) $c['site']['id'], false),
+        ], $c, '商品分类'));
+    }
+
+    public static function shopCategoryNew(array $args): void
+    {
+        $c = self::ctx((string) $args['site'], 'shop-categories');
+        Res::html(Views::admin('shop_category_edit', [
+            'site' => $c['site'],
+            'category' => null,
+            'parents' => Shop::categoryFlat((string) $c['site']['id'], false),
+        ], $c, '新建分类'));
+    }
+
+    public static function shopCategoryStore(array $args): void
+    {
+        $c = self::ctx((string) $args['site'], 'shop-categories');
+        Auth::assertCsrf();
+        $in = Req::body();
+        try {
+            Shop::createCategory((string) $c['site']['id'], [
+                'name' => (string) ($in['name'] ?? ''),
+                'slug' => (string) ($in['slug'] ?? ''),
+                'parent_id' => (string) ($in['parent_id'] ?? ''),
+                'description' => (string) ($in['description'] ?? ''),
+                'sort_order' => (string) ($in['sort_order'] ?? '0'),
+                'enabled' => !empty($in['enabled']),
+            ]);
+            self::go((string) $c['site']['slug'], '/shop/categories', '分类已创建');
+            return;
+        } catch (HttpError $e) {
+            self::go((string) $c['site']['slug'], '/shop/categories/new', '', $e->getMessage());
+            return;
+        }
+    }
+
+    public static function shopCategoryEdit(array $args): void
+    {
+        $c = self::ctx((string) $args['site'], 'shop-categories');
+        $cat = Shop::category((string) $c['site']['id'], (string) $args['id']);
+        if (!$cat) {
+            self::go((string) $c['site']['slug'], '/shop/categories', '', '分类不存在或已删除');
+            return;
+        }
+        Res::html(Views::admin('shop_category_edit', [
+            'site' => $c['site'],
+            'category' => $cat,
+            'parents' => Shop::categoryFlat((string) $c['site']['id'], false),
+        ], $c, '编辑分类'));
+    }
+
+    public static function shopCategoryUpdate(array $args): void
+    {
+        $c = self::ctx((string) $args['site'], 'shop-categories');
+        Auth::assertCsrf();
+        $sid = (string) $c['site']['id'];
+        $cat = Shop::category($sid, (string) $args['id']);
+        if (!$cat) {
+            self::go((string) $c['site']['slug'], '/shop/categories', '', '分类不存在或已删除');
+            return;
+        }
+        $in = Req::body();
+        try {
+            Shop::updateCategory($sid, (string) $cat['id'], [
+                'name' => (string) ($in['name'] ?? ''),
+                'slug' => (string) ($in['slug'] ?? ''),
+                'parent_id' => (string) ($in['parent_id'] ?? ''),
+                'description' => (string) ($in['description'] ?? ''),
+                'sort_order' => (string) ($in['sort_order'] ?? '0'),
+                'enabled' => !empty($in['enabled']),
+            ]);
+            self::go((string) $c['site']['slug'], '/shop/categories', '分类已保存');
+            return;
+        } catch (HttpError $e) {
+            self::go((string) $c['site']['slug'], '/shop/categories/' . rawurlencode((string) $cat['id']), '', $e->getMessage());
+            return;
+        }
+    }
+
+    public static function shopCategoryToggle(array $args): void
+    {
+        $c = self::ctx((string) $args['site'], 'shop-categories');
+        Auth::assertCsrf();
+        try {
+            $cat = Shop::toggleCategory((string) $c['site']['id'], (string) $args['id']);
+            self::go((string) $c['site']['slug'], '/shop/categories', empty($cat['enabled']) ? '分类已停用' : '分类已启用');
+        } catch (HttpError $e) {
+            self::go((string) $c['site']['slug'], '/shop/categories', '', $e->getMessage());
+        }
+    }
+
+    public static function shopCategoryDelete(array $args): void
+    {
+        $c = self::ctx((string) $args['site'], 'shop-categories');
+        Auth::assertCsrf();
+        try {
+            Shop::deleteCategory((string) $c['site']['id'], (string) $args['id']);
+            self::go((string) $c['site']['slug'], '/shop/categories', '分类已删除（其商品归为未分类）');
+        } catch (HttpError $e) {
+            self::go((string) $c['site']['slug'], '/shop/categories', '', $e->getMessage());
+        }
     }
 
     /* ---------------- 商城：订单 / 优惠券 / 设置 ---------------- */

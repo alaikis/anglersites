@@ -1043,6 +1043,7 @@ MD;
                     'weight_g' => $str('重量克（可选，0）'),
                     'attrs' => ['type' => 'object', 'description' => '规格键值（颜色/尺码等），≤12 项', 'additionalProperties' => ['type' => 'string']],
                     'images' => ['type' => 'array', 'description' => '商品图片（首张为主图）；元素为媒体 id 字符串或 {id, alt} 对象，≤20 张', 'items' => ['type' => 'object', 'properties' => ['id' => ['type' => 'string'], 'alt' => ['type' => 'string']]]],
+                    'category' => $str('商品分类（分类 ID 或 slug；留空=未分类）'),
                     'enabled' => $bool('上架（默认 true）'),
                     'sort_order' => $str('排序，越小越前（可选，0）'),
                 ], ['name']),
@@ -1063,6 +1064,7 @@ MD;
                     'weight_g' => $str('重量克'),
                     'attrs' => ['type' => 'object', 'description' => '规格键值', 'additionalProperties' => ['type' => 'string']],
                     'images' => ['type' => 'array', 'description' => '商品图片（首张为主图）；元素为媒体 id 字符串或 {id, alt} 对象，≤20 张', 'items' => ['type' => 'object', 'properties' => ['id' => ['type' => 'string'], 'alt' => ['type' => 'string']]]],
+                    'category' => $str('商品分类（分类 ID 或 slug；空串=未分类）'),
                     'enabled' => $bool('上下架'),
                     'sort_order' => $str('排序'),
                 ], ['id']),
@@ -1078,6 +1080,51 @@ MD;
                 'description' => '软删商品（逻辑删除）',
                 'scope' => 'site:write',
                 'inputSchema' => $obj(['id' => $str('商品 ID')], ['id']),
+            ],
+            [
+                'name' => 'shop_categories_list',
+                'description' => '列出站点商品分类（未删；树形展平，含 depth/parent_id）',
+                'scope' => 'site:read',
+                'inputSchema' => $obj(),
+            ],
+            [
+                'name' => 'shop_category_create',
+                'description' => '新建商品分类（可设父分类/排序/启用）',
+                'scope' => 'site:write',
+                'inputSchema' => $obj([
+                    'name' => $str('分类名称'),
+                    'slug' => $str('路径 slug（可选，缺省按名称生成）'),
+                    'parent_id' => $str('父分类 ID 或 slug（可选）'),
+                    'description' => $str('描述（可选）'),
+                    'sort_order' => $str('排序，越小越前（可选，0）'),
+                    'enabled' => $bool('启用（默认 true）'),
+                ], ['name']),
+            ],
+            [
+                'name' => 'shop_category_update',
+                'description' => '按 ID/slug 更新分类字段（仅改传入字段）',
+                'scope' => 'site:write',
+                'inputSchema' => $obj([
+                    'id' => $str('分类 ID 或 slug'),
+                    'name' => $str('分类名称'),
+                    'slug' => $str('路径 slug'),
+                    'parent_id' => $str('父分类 ID/slug；空串=顶级'),
+                    'description' => $str('描述'),
+                    'sort_order' => $str('排序'),
+                    'enabled' => $bool('启用'),
+                ], ['id']),
+            ],
+            [
+                'name' => 'shop_category_toggle',
+                'description' => '切换分类启用状态',
+                'scope' => 'site:write',
+                'inputSchema' => $obj(['id' => $str('分类 ID 或 slug')], ['id']),
+            ],
+            [
+                'name' => 'shop_category_delete',
+                'description' => '软删分类（子分类上移父级，商品归为未分类）',
+                'scope' => 'site:write',
+                'inputSchema' => $obj(['id' => $str('分类 ID 或 slug')], ['id']),
             ],
             [
                 'name' => 'shop_coupons_list',
@@ -2294,6 +2341,7 @@ MD;
                     'enabled' => (bool) $p['enabled'],
                     'attrs' => json_decode((string) ($p['attrs_json'] ?? '{}'), true) ?: [],
                     'images' => Shop::images($p),
+                    'category_id' => (string) ($p['category_id'] ?? ''),
                 ], $rows)];
 
             case 'shop_product_get':
@@ -2309,6 +2357,9 @@ MD;
 
             case 'shop_product_create':
                 $in['enabled'] = array_key_exists('enabled', $in) ? $in['enabled'] : true;
+                if (array_key_exists('category', $in) && !array_key_exists('category_id', $in)) {
+                    $in['category_id'] = (string) $in['category'];
+                }
                 $p = Shop::create($sid, $in);
                 Audit::log('shop.product.mcp_create', $sid, 'shop_product', (string) $p['id'], ['name' => (string) $p['name'], 'slug' => (string) $p['slug']]);
                 return ['ok' => true, 'product' => self::shapeShopProduct($p)];
@@ -2329,6 +2380,12 @@ MD;
                 }
                 if (array_key_exists('images', $in)) {
                     $patch['images'] = is_array($in['images']) ? $in['images'] : [];
+                }
+                if (array_key_exists('category', $in) && !array_key_exists('category_id', $in)) {
+                    $patch['category_id'] = (string) $in['category'];
+                }
+                if (array_key_exists('category_id', $in)) {
+                    $patch['category_id'] = (string) $in['category_id'];
                 }
                 if (array_key_exists('enabled', $in)) {
                     $patch['enabled'] = !empty($in['enabled']);
@@ -2353,6 +2410,64 @@ MD;
                 }
                 Shop::delete($sid, $id);
                 Audit::log('shop.product.mcp_delete', $sid, 'shop_product', $id);
+                return ['ok' => true];
+
+            case 'shop_categories_list':
+                $rows = Shop::categoryFlat($sid, false);
+                return ['count' => count($rows), 'categories' => array_map([self::class, 'shapeShopCategory'], $rows)];
+
+            case 'shop_category_create':
+                $in['enabled'] = array_key_exists('enabled', $in) ? $in['enabled'] : true;
+                $c = Shop::createCategory($sid, $in);
+                Audit::log('shop.category.mcp_create', $sid, 'shop_category', (string) $c['id'], ['name' => (string) $c['name'], 'slug' => (string) $c['slug']]);
+                return ['ok' => true, 'category' => self::shapeShopCategory($c)];
+
+            case 'shop_category_update':
+                $key = trim((string) ($in['id'] ?? ''));
+                if ($key === '') {
+                    throw new HttpError('缺少分类 ID/slug', 422, 'VALIDATION');
+                }
+                $cat = Shop::category($sid, $key);
+                if (!$cat) {
+                    throw new HttpError('分类不存在', 404, 'SHOP_CATEGORY_NOT_FOUND');
+                }
+                $patch = [];
+                foreach (['name', 'slug', 'parent_id', 'description', 'sort_order'] as $k) {
+                    if (array_key_exists($k, $in)) {
+                        $patch[$k] = (string) $in[$k];
+                    }
+                }
+                if (array_key_exists('enabled', $in)) {
+                    $patch['enabled'] = !empty($in['enabled']);
+                }
+                $c = Shop::updateCategory($sid, (string) $cat['id'], $patch);
+                Audit::log('shop.category.mcp_update', $sid, 'shop_category', (string) $c['id'], ['fields' => array_keys($patch)]);
+                return ['ok' => true, 'category' => self::shapeShopCategory($c)];
+
+            case 'shop_category_toggle':
+                $key = trim((string) ($in['id'] ?? ''));
+                if ($key === '') {
+                    throw new HttpError('缺少分类 ID/slug', 422, 'VALIDATION');
+                }
+                $cat = Shop::category($sid, $key);
+                if (!$cat) {
+                    throw new HttpError('分类不存在', 404, 'SHOP_CATEGORY_NOT_FOUND');
+                }
+                $c = Shop::toggleCategory($sid, (string) $cat['id']);
+                Audit::log('shop.category.mcp_toggle', $sid, 'shop_category', (string) $c['id'], ['enabled' => (bool) $c['enabled']]);
+                return ['ok' => true, 'category' => self::shapeShopCategory($c)];
+
+            case 'shop_category_delete':
+                $key = trim((string) ($in['id'] ?? ''));
+                if ($key === '') {
+                    throw new HttpError('缺少分类 ID/slug', 422, 'VALIDATION');
+                }
+                $cat = Shop::category($sid, $key);
+                if (!$cat) {
+                    throw new HttpError('分类不存在', 404, 'SHOP_CATEGORY_NOT_FOUND');
+                }
+                Shop::deleteCategory($sid, (string) $cat['id']);
+                Audit::log('shop.category.mcp_delete', $sid, 'shop_category', (string) $cat['id']);
                 return ['ok' => true];
 
             case 'shop_coupons_list':
@@ -3513,8 +3628,24 @@ MD;
             'sort_order' => (int) ($p['sort_order'] ?? 0),
             'attrs' => json_decode((string) ($p['attrs_json'] ?? '{}'), true) ?: [],
             'images' => Shop::images($p),
+            'category_id' => (string) ($p['category_id'] ?? ''),
             'created_at' => (string) ($p['created_at'] ?? ''),
             'updated_at' => (string) ($p['updated_at'] ?? ''),
+        ];
+    }
+
+    /** 商品分类出参整形 */
+    private static function shapeShopCategory(array $c): array
+    {
+        return [
+            'id' => (string) ($c['id'] ?? ''),
+            'parent_id' => (string) ($c['parent_id'] ?? ''),
+            'slug' => (string) ($c['slug'] ?? ''),
+            'name' => (string) ($c['name'] ?? ''),
+            'description' => (string) ($c['description'] ?? ''),
+            'sort_order' => (int) ($c['sort_order'] ?? 0),
+            'enabled' => (bool) ($c['enabled'] ?? true),
+            'depth' => (int) ($c['depth'] ?? 0),
         ];
     }
 

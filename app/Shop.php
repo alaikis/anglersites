@@ -63,7 +63,7 @@ final class Shop
     /* ---------------- 商品 ---------------- */
 
     /** 站点商品（含已停用/已删；前台展示再过滤 enabled 与 deleted_at） */
-    public static function list(string $siteId, bool $includeDeleted = false, bool $onlyEnabled = false): array
+    public static function list(string $siteId, bool $includeDeleted = false, bool $onlyEnabled = false, string $categoryId = ''): array
     {
         $sql = 'SELECT * FROM shop_products WHERE site_id = ?';
         $args = [$siteId];
@@ -72,6 +72,11 @@ final class Shop
         }
         if ($onlyEnabled) {
             $sql .= ' AND enabled = 1';
+        }
+        if ($categoryId !== '') {
+            $ids = self::categoryDescendants($siteId, $categoryId);
+            $sql .= ' AND category_id IN (' . implode(',', array_fill(0, count($ids), '?')) . ')';
+            $args = array_merge($args, $ids);
         }
         $sql .= ' ORDER BY sort_order ASC, created_at DESC';
         return Db::all($sql, $args);
@@ -136,6 +141,7 @@ final class Shop
             'weight_g' => max(0, self::toInt((string) ($in['weight_g'] ?? '0'))),
             'attrs_json' => json_encode(self::cleanAttrs($in['attrs'] ?? []), JSON_UNESCAPED_UNICODE),
             'images_json' => json_encode(self::cleanImages($in['images'] ?? []), JSON_UNESCAPED_UNICODE),
+            'category_id' => self::cleanCategoryId($siteId, $in['category_id'] ?? ''),
             'enabled' => array_key_exists('enabled', $in) ? (empty($in['enabled']) ? 0 : 1) : 1,
             'sort_order' => self::toInt((string) ($in['sort_order'] ?? '0')),
         ]);
@@ -190,6 +196,9 @@ final class Shop
         }
         if (array_key_exists('images', $in)) {
             $patch['images_json'] = json_encode(self::cleanImages($in['images']), JSON_UNESCAPED_UNICODE);
+        }
+        if (array_key_exists('category_id', $in)) {
+            $patch['category_id'] = self::cleanCategoryId($siteId, $in['category_id']);
         }
         if (array_key_exists('enabled', $in)) {
             $patch['enabled'] = empty($in['enabled']) ? 0 : 1;
@@ -282,6 +291,215 @@ final class Shop
         $raw = $product['images_json'] ?? '[]';
         $list = is_string($raw) ? (json_decode($raw, true) ?: []) : (is_array($raw) ? $raw : []);
         return self::cleanImages($list);
+    }
+
+    /* ---------------- 商品分类（树形，商品单归属） ---------------- */
+
+    /** 站点分类列表（未删；$onlyEnabled 只看启用） */
+    public static function categories(string $siteId, bool $onlyEnabled = false): array
+    {
+        $sql = 'SELECT * FROM shop_categories WHERE site_id = ? AND deleted_at IS NULL';
+        if ($onlyEnabled) {
+            $sql .= ' AND enabled = 1';
+        }
+        $sql .= ' ORDER BY sort_order ASC, name ASC';
+        return Db::all($sql, [$siteId]);
+    }
+
+    /** 按 id 或 slug 取分类（未删） */
+    public static function category(string $siteId, string $idOrSlug): ?array
+    {
+        return Db::one(
+            'SELECT * FROM shop_categories WHERE site_id = ? AND (id = ? OR slug = ?) AND deleted_at IS NULL',
+            [$siteId, $idOrSlug, $idOrSlug]
+        );
+    }
+
+    public static function categoryBySlug(string $siteId, string $slug, bool $enabledOnly = false): ?array
+    {
+        $sql = 'SELECT * FROM shop_categories WHERE site_id = ? AND slug = ? AND deleted_at IS NULL';
+        if ($enabledOnly) {
+            $sql .= ' AND enabled = 1';
+        }
+        return Db::one($sql, [$siteId, $slug]);
+    }
+
+    /** 分类树展平（父子顺序，depth 从 0 起）；用于后台列表与前台导航 */
+    public static function categoryFlat(string $siteId, bool $onlyEnabled = false): array
+    {
+        $rows = self::categories($siteId, $onlyEnabled);
+        $byParent = [];
+        foreach ($rows as $r) {
+            $byParent[(string) $r['parent_id']][] = $r;
+        }
+        $out = [];
+        $seen = [];
+        $walk = static function (string $pid, int $depth) use (&$walk, &$out, &$seen, $byParent): void {
+            foreach ($byParent[$pid] ?? [] as $r) {
+                $id = (string) $r['id'];
+                if (isset($seen[$id])) {
+                    continue;
+                }
+                $seen[$id] = true;
+                $r['depth'] = $depth;
+                $out[] = $r;
+                $walk($id, $depth + 1);
+            }
+        };
+        $walk('', 0);
+        // 孤儿（父级缺失/环）兜底：附在末尾，depth 0
+        foreach ($rows as $r) {
+            if (!isset($seen[(string) $r['id']])) {
+                $r['depth'] = 0;
+                $out[] = $r;
+            }
+        }
+        return $out;
+    }
+
+    /** 分类及其子孙 id 集合（含自身；用于按分类过滤商品） */
+    public static function categoryDescendants(string $siteId, string $id): array
+    {
+        $byParent = [];
+        foreach (self::categories($siteId, false) as $r) {
+            $byParent[(string) $r['parent_id']][] = (string) $r['id'];
+        }
+        $out = [$id];
+        $stack = [$id];
+        while ($stack !== []) {
+            $cur = array_pop($stack);
+            foreach ($byParent[$cur] ?? [] as $child) {
+                if (!in_array($child, $out, true)) {
+                    $out[] = $child;
+                    $stack[] = $child;
+                }
+            }
+        }
+        return $out;
+    }
+
+    /** 规整分类 id：不存在（或空）返回 ''，存在返回规范化 id */
+    public static function cleanCategoryId(string $siteId, mixed $in): string
+    {
+        $raw = trim((string) $in);
+        if ($raw === '') {
+            return '';
+        }
+        $c = self::category($siteId, $raw);
+        return $c !== null ? (string) $c['id'] : '';
+    }
+
+    public static function createCategory(string $siteId, array $in): array
+    {
+        $name = trim((string) ($in['name'] ?? ''));
+        if ($name === '') {
+            throw new HttpError('分类名称不能为空', 422, 'SHOP_CATEGORY_NAME_REQUIRED');
+        }
+        $parentId = self::cleanCategoryId($siteId, $in['parent_id'] ?? '');
+        $baseSlug = Str::slug((string) ($in['slug'] ?? ''));
+        if ($baseSlug === '') {
+            $baseSlug = Str::slug($name);
+        }
+        $slug = $baseSlug;
+        $i = 1;
+        while (Db::one('SELECT id FROM shop_categories WHERE site_id = ? AND slug = ? AND deleted_at IS NULL', [$siteId, $slug])) {
+            $slug = $baseSlug . '-' . (++$i);
+        }
+        $id = Str::ulid();
+        Db::insert('shop_categories', [
+            'id' => $id,
+            'site_id' => $siteId,
+            'parent_id' => $parentId,
+            'slug' => $slug,
+            'name' => mb_substr($name, 0, 100),
+            'description' => mb_substr(trim((string) ($in['description'] ?? '')), 0, 500),
+            'sort_order' => self::toInt((string) ($in['sort_order'] ?? '0')),
+            'enabled' => array_key_exists('enabled', $in) ? (empty($in['enabled']) ? 0 : 1) : 1,
+        ]);
+        return (array) self::category($siteId, $id);
+    }
+
+    public static function updateCategory(string $siteId, string $id, array $in): array
+    {
+        $row = self::category($siteId, $id);
+        if (!$row) {
+            throw new HttpError('分类不存在', 404, 'SHOP_CATEGORY_NOT_FOUND');
+        }
+        $patch = [];
+        if (array_key_exists('name', $in)) {
+            $n = trim((string) $in['name']);
+            if ($n === '') {
+                throw new HttpError('分类名称不能为空', 422, 'SHOP_CATEGORY_NAME_REQUIRED');
+            }
+            $patch['name'] = mb_substr($n, 0, 100);
+        }
+        if (array_key_exists('parent_id', $in)) {
+            $pid = trim((string) $in['parent_id']);
+            if ($pid === '') {
+                $patch['parent_id'] = '';
+            } else {
+                $parent = self::category($siteId, $pid);
+                if (!$parent) {
+                    throw new HttpError('父分类不存在', 422, 'SHOP_CATEGORY_PARENT_INVALID');
+                }
+                if ((string) $parent['id'] === (string) $row['id']) {
+                    throw new HttpError('父分类不能是自己', 422, 'SHOP_CATEGORY_PARENT_INVALID');
+                }
+                if (in_array((string) $parent['id'], self::categoryDescendants($siteId, (string) $row['id']), true)) {
+                    throw new HttpError('父分类不能是子孙分类', 422, 'SHOP_CATEGORY_PARENT_INVALID');
+                }
+                $patch['parent_id'] = (string) $parent['id'];
+            }
+        }
+        if (array_key_exists('slug', $in)) {
+            $s = Str::slug((string) $in['slug']);
+            if ($s !== '' && $s !== (string) $row['slug']) {
+                $clash = Db::one('SELECT id FROM shop_categories WHERE site_id = ? AND slug = ? AND deleted_at IS NULL AND id != ?', [$siteId, $s, (string) $row['id']]);
+                if ($clash) {
+                    throw new HttpError('分类路径标识已存在', 422, 'SHOP_CATEGORY_SLUG_EXISTS');
+                }
+                $patch['slug'] = $s;
+            }
+        }
+        if (array_key_exists('description', $in)) {
+            $patch['description'] = mb_substr(trim((string) $in['description']), 0, 500);
+        }
+        if (array_key_exists('sort_order', $in)) {
+            $patch['sort_order'] = self::toInt((string) $in['sort_order']);
+        }
+        if (array_key_exists('enabled', $in)) {
+            $patch['enabled'] = empty($in['enabled']) ? 0 : 1;
+        }
+        if ($patch !== []) {
+            $patch['updated_at'] = Str::now();
+            Db::update('shop_categories', $patch, 'id = :id AND site_id = :site_id', ['id' => $id, 'site_id' => $siteId]);
+        }
+        return (array) self::category($siteId, (string) $row['id']);
+    }
+
+    public static function toggleCategory(string $siteId, string $id): array
+    {
+        $row = self::category($siteId, $id);
+        if (!$row) {
+            throw new HttpError('分类不存在', 404, 'SHOP_CATEGORY_NOT_FOUND');
+        }
+        $next = empty($row['enabled']) ? 1 : 0;
+        Db::q('UPDATE shop_categories SET enabled = ?, updated_at = ? WHERE id = ? AND site_id = ?', [$next, Str::now(), (string) $row['id'], $siteId]);
+        return (array) self::category($siteId, (string) $row['id']);
+    }
+
+    /** 软删分类：子分类上移到被删节点的父级；商品 category_id 置空 */
+    public static function deleteCategory(string $siteId, string $id): void
+    {
+        $row = self::category($siteId, $id);
+        if (!$row) {
+            throw new HttpError('分类不存在', 404, 'SHOP_CATEGORY_NOT_FOUND');
+        }
+        $cid = (string) $row['id'];
+        $now = Str::now();
+        Db::q('UPDATE shop_categories SET parent_id = ?, updated_at = ? WHERE site_id = ? AND parent_id = ? AND deleted_at IS NULL', [(string) $row['parent_id'], $now, $siteId, $cid]);
+        Db::q('UPDATE shop_categories SET deleted_at = ?, updated_at = ? WHERE id = ? AND site_id = ?', [$now, $now, $cid, $siteId]);
+        Db::q('UPDATE shop_products SET category_id = ?, updated_at = ? WHERE site_id = ? AND category_id = ?', ['', $now, $siteId, $cid]);
     }
 
     /** 商品金额展示：分 → 币符 + 两位小数 */
@@ -889,6 +1107,48 @@ final class Shop
 
     /* ---------------- 前台渲染（模板标签拆分 5/6） ---------------- */
 
+    /** 分类导航 HTML（[[shop:categories]] 用） */
+    public static function categoriesHtml(array $site, array $args = []): string
+    {
+        $siteId = (string) ($site['id'] ?? '');
+        if ($siteId === '' || !self::enabled($siteId)) {
+            return '';
+        }
+        $tree = self::categoryFlat($siteId, true);
+        if ($tree === []) {
+            return '';
+        }
+        $html = '<ul class="shop-categories" style="list-style:none;margin:0;padding:0;display:flex;flex-wrap:wrap;gap:8px">';
+        foreach ($tree as $c) {
+            $depth = (int) ($c['depth'] ?? 0);
+            $style = $depth > 0 ? ' style="margin-left:' . ($depth * 14) . 'px"' : '';
+            $html .= '<li class="shop-category-link"' . $style . '>'
+                . '<a href="/shop/category/' . rawurlencode((string) $c['slug']) . '">' . Str::h((string) $c['name']) . '</a></li>';
+        }
+        return $html . '</ul>';
+    }
+
+    /** 分类页 HTML（/shop/category/{slug}）：分类名 + 描述 + 该分类（含子分类）商品 */
+    public static function categoryPageHtml(array $site, string $slug): string
+    {
+        $siteId = (string) ($site['id'] ?? '');
+        if ($siteId === '' || !self::enabled($siteId)) {
+            return '';
+        }
+        $cat = self::categoryBySlug($siteId, $slug, true);
+        if (!$cat) {
+            return '<p style="color:#6b7280">分类不存在或已停用。</p>';
+        }
+        $desc = (string) ($cat['description'] ?? '') !== ''
+            ? '<p style="color:#6b7280;font-size:14px;margin:0 0 12px">' . Str::h((string) $cat['description']) . '</p>'
+            : '';
+        return '<section class="shop-category" style="max-width:960px;margin:0 auto">'
+            . '<h1 style="font-size:22px;margin:0 0 4px">' . Str::h((string) $cat['name']) . '</h1>'
+            . $desc
+            . self::productsListHtml($site, ['list' => 50, 'category' => (string) $cat['id']])
+            . '</section>';
+    }
+
     /** 商品列表 HTML（[[shop:products list=8]] 用）。$args 支持 list / as / class。 */
     public static function productsListHtml(array $site, array $args = []): string
     {
@@ -897,9 +1157,15 @@ final class Shop
             return '';
         }
         $limit = isset($args['list']) ? max(1, min(50, (int) $args['list'])) : 8;
-        $items = array_slice(self::list($siteId, false, true), 0, $limit);
+        $catArg = trim((string) ($args['category'] ?? ''));
+        $cat = $catArg !== '' ? self::category($siteId, $catArg) : null;
+        $items = array_slice(self::list($siteId, false, true, $cat !== null ? (string) $cat['id'] : ''), 0, $limit);
         if ($items === []) {
-            return '';
+            return $cat !== null ? '<p style="color:#6b7280">该分类下暂无商品。</p>' : '';
+        }
+        $catMap = [];
+        foreach (self::categories($siteId, false) as $c) {
+            $catMap[(string) $c['id']] = $c;
         }
         $html = '<ul class="shop-products" style="list-style:none;margin:0;padding:0;display:grid;gap:16px;grid-template-columns:repeat(auto-fill,minmax(220px,1fr))">';
         foreach ($items as $p) {
@@ -920,12 +1186,19 @@ final class Shop
                     . '<img src="/media/' . rawurlencode($main['id']) . '" alt="' . Str::h($main['alt'] !== '' ? $main['alt'] : (string) $p['name']) . '" loading="lazy" style="width:100%;height:100%;object-fit:cover;display:block">'
                     . '</div>';
             }
+            $catLink = '';
+            $pc = $catMap[(string) ($p['category_id'] ?? '')] ?? null;
+            if ($pc !== null) {
+                $catLink = '<div class="shop-product__cat" style="font-size:12px;color:#6b7280;margin-top:4px">'
+                    . '<a href="/shop/category/' . rawurlencode((string) $pc['slug']) . '" style="color:inherit">' . Str::h((string) $pc['name']) . '</a></div>';
+            }
             $html .= '<li class="shop-product" style="border:1px solid #e5e7eb;border-radius:12px;padding:14px">'
                 . '<a href="/shop/' . rawurlencode((string) $p['slug']) . '" style="text-decoration:none;color:inherit;display:block">'
                 . $imgHtml
                 . '<h3 style="margin:0 0 4px;font-size:15px">' . Str::h((string) $p['name']) . '</h3>'
                 . ($p['summary'] !== '' ? '<p style="margin:0 0 8px;font-size:13px;color:#6b7280">' . Str::h((string) $p['summary']) . '</p>' : '')
                 . $attrHtml
+                . $catLink
                 . '<div style="font-weight:600;margin-top:6px">' . Str::h(self::priceLabel($p)) . '</div>'
                 . '</a></li>';
         }
@@ -958,6 +1231,10 @@ final class Shop
         $stockHtml = $stock === 0 ? '<div style="color:#dc2626;font-size:13px;margin:6px 0">库存不足</div>'
             : ($stock > 0 ? '<div style="color:#6b7280;font-size:12px;margin:6px 0">库存 ' . $stock . '</div>' : '');
         $imgs = self::images($p);
+        $pc = self::category($siteId, (string) ($p['category_id'] ?? ''));
+        $catHtml = $pc !== null
+            ? '<div class="shop-product__cat" style="font-size:13px;margin:4px 0"><a href="/shop/category/' . rawurlencode((string) $pc['slug']) . '">' . Str::h((string) $pc['name']) . '</a></div>'
+            : '';
         $galleryHtml = '';
         if ($imgs !== []) {
             $main = $imgs[0];
@@ -979,6 +1256,7 @@ final class Shop
         return '<section class="shop-product-detail" style="max-width:680px;margin:0 auto">'
             . $galleryHtml
             . '<h1 style="font-size:22px;margin:0 0 6px">' . Str::h((string) $p['name']) . '</h1>'
+            . $catHtml
             . ($p['sku'] !== '' ? '<div class="mono" style="font-size:12px;color:#6b7280">SKU ' . Str::h((string) $p['sku']) . '</div>' : '')
             . '<div style="font-size:20px;font-weight:700;margin:10px 0">' . Str::h(self::priceLabel($p)) . '</div>'
             . $stockHtml

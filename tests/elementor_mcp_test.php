@@ -340,6 +340,7 @@ $shopTools = [
     'shop_product_create', 'shop_product_get', 'shop_product_update', 'shop_product_toggle', 'shop_product_delete',
     'shop_coupons_list', 'shop_coupon_create', 'shop_coupon_update', 'shop_coupon_toggle', 'shop_coupon_delete',
     'shop_orders_list', 'shop_order_get', 'shop_order_set_status', 'shop_settings_get', 'shop_settings_set',
+    'shop_categories_list', 'shop_category_create', 'shop_category_update', 'shop_category_toggle', 'shop_category_delete',
 ];
 foreach ($shopTools as $name) {
     ok('tools/list 含 ' . $name, isset($tools[$name]));
@@ -376,6 +377,33 @@ $prodDel = mcpTool($mcpUrl, $basic, 'shop_product_delete', ['id' => $prodId]);
 $prodGetDel = mcpTool($mcpUrl, $basic, 'shop_product_get', ['id' => $prodId]);
 ok('shop_product_delete 后读取 404', ($prodDel['ok'] ?? false) === true
     && isset($prodGetDel['__error']) && str_contains((string) $prodGetDel['__error'], '不存在'), json_encode($prodGetDel, JSON_UNESCAPED_UNICODE));
+
+$catRoot = mcpTool($mcpUrl, $basic, 'shop_category_create', ['name' => 'MCP 分类', 'slug' => 'mcp-cat']);
+$catRootId = (string) ($catRoot['category']['id'] ?? '');
+ok('shop_category_create 返回分类', $catRootId !== '' && ($catRoot['category']['slug'] ?? '') === 'mcp-cat', json_encode($catRoot, JSON_UNESCAPED_UNICODE));
+$catChild = mcpTool($mcpUrl, $basic, 'shop_category_create', ['name' => 'MCP 子分类', 'parent_id' => $catRootId]);
+$catChildId = (string) ($catChild['category']['id'] ?? '');
+ok('shop_category_create 子分类 parent_id', $catChildId !== '' && ($catChild['category']['parent_id'] ?? '') === $catRootId, json_encode($catChild, JSON_UNESCAPED_UNICODE));
+$catList = mcpTool($mcpUrl, $basic, 'shop_categories_list');
+$catFound = false;
+$childDepth = -1;
+foreach (($catList['categories'] ?? []) as $row) {
+    if (($row['slug'] ?? '') === 'mcp-cat') { $catFound = true; }
+    if (($row['id'] ?? '') === $catChildId) { $childDepth = (int) ($row['depth'] ?? -1); }
+}
+ok('shop_categories_list 含新分类且树深度正确', ($catList['count'] ?? 0) >= 2 && $catFound && $childDepth === 1, json_encode($catList, JSON_UNESCAPED_UNICODE));
+$catUpd = mcpTool($mcpUrl, $basic, 'shop_category_update', ['id' => 'mcp-cat', 'name' => 'MCP 分类改']);
+ok('shop_category_update 改名', ($catUpd['category']['name'] ?? '') === 'MCP 分类改', json_encode($catUpd, JSON_UNESCAPED_UNICODE));
+$catTgl = mcpTool($mcpUrl, $basic, 'shop_category_toggle', ['id' => 'mcp-cat']);
+ok('shop_category_toggle 停用', ($catTgl['category']['enabled'] ?? true) === false, json_encode($catTgl, JSON_UNESCAPED_UNICODE));
+$prodCat = mcpTool($mcpUrl, $basic, 'shop_product_create', ['name' => '带分类商品', 'category' => 'mcp-cat']);
+$prodCatId = (string) ($prodCat['product']['id'] ?? '');
+ok('shop_product_create 带 category', $prodCatId !== '' && ($prodCat['product']['category_id'] ?? '') === $catRootId, json_encode($prodCat, JSON_UNESCAPED_UNICODE));
+$prodCatUpd = mcpTool($mcpUrl, $basic, 'shop_product_update', ['id' => $prodCatId, 'category' => '']);
+ok('shop_product_update 清空 category', ($prodCatUpd['product']['category_id'] ?? 'x') === '', json_encode($prodCatUpd, JSON_UNESCAPED_UNICODE));
+$catDel = mcpTool($mcpUrl, $basic, 'shop_category_delete', ['id' => 'mcp-cat']);
+$catDelChild = mcpTool($mcpUrl, $basic, 'shop_category_delete', ['id' => $catChildId]);
+ok('shop_category_delete 成功', ($catDel['ok'] ?? false) === true && ($catDelChild['ok'] ?? false) === true, json_encode([$catDel, $catDelChild], JSON_UNESCAPED_UNICODE));
 
 $cpn = mcpTool($mcpUrl, $basic, 'shop_coupon_create', [
     'code' => 'MCPDEAL', 'type' => 'percent', 'value' => '20', 'min_total_cents' => '1000',

@@ -23,7 +23,7 @@
 | ID | 能力项 | 优先级 | 状态 | 关联 change | 备注（证据） |
 |---|---|---|---|---|---|
 | S1 | 商品图片与画廊（多图/主图/alt/排序，复用 media 库） | P0 | 已交付 | `shop-product-images` | `shop_products` 无图片字段（`migrations/040_shop.sql:4-23`）；`Shop.php` 无 image 引用。已交付：`042_shop_media.sql` + `Shop::images/cleanImages` + 后台图片区块 + 前台主图/画廊 + MCP；`shop_products_test` 61 passed / `elementor_mcp_test` 94 passed / `verify.sh` PASS 156 FAIL 0 |
-| S2 | 商品分类/集合（分类树 + 商品归属 + 前台分类页 + `/shop` 过滤 + 后台管理） | P0 | 待确认 | — | 无分类表/字段；`/shop` 无过滤（`public/index.php:675-682`）；后台商城组仅 4 项（`views/_nav.php:54-57`） |
+| S2 | 商品分类/集合（分类树 + 商品归属 + 前台分类页 + `/shop` 过滤 + 后台管理） | P0 | 已交付 | `shop-categories` | 无分类表/字段；`/shop` 无过滤（`public/index.php:675-682`）；后台商城组仅 4 项（`views/_nav.php:54-57`）。已交付：`043_shop_categories.sql` + `Shop` 分类 CRUD/树/过滤 + 前台分类页与导航 + 后台分类管理 + MCP 5 工具；`shop_products_test` 83 passed / `elementor_mcp_test` 107 passed / `verify.sh` PASS 156 FAIL 0 |
 | S3 | 商品变体（选项/变体矩阵：价格/SKU/库存/重量；购物车/订单携带变体） | P0 | 待确认 | — | 仅 `attrs_json` 展示用键值，不参与定价/库存（`app/Shop.php:865-872`、`732-736`）；无 `product_type` |
 | S4 | 商品类型/标签/品牌（product_type、tags、vendor + 前台筛选） | P0 | 待确认 | — | `shop_products` 无 type/tags/vendor 列（`migrations/040_shop.sql`） |
 | S5 | 前台搜索/筛选/排序（关键词、分类、价格区间、排序） | P0 | 待确认 | — | `Shop::list()` 仅 `sort_order ASC`（`app/Shop.php:66-78`） |
@@ -62,3 +62,4 @@
 
 - 2026-12-30：完成商城 vs Shopify 差距分析，主清单建立（9 P0 / 11 P1 / 5 P2）。
 - 2026-12-30：**S1 商品图片与画廊 已交付**（change `shop-product-images`，1.3.050）：迁移 `042_shop_media.sql`（`images_json`）、`Shop::images/cleanImages`、前台主图+画廊、后台图片区块（上传/媒体 ID/alt/排序/删除）、MCP `images` 字段；`shop_products_test` 61 passed、`elementor_mcp_test` 94 passed、`verify.sh` PASS 156 FAIL 0。
+- 2026-12-30：**S2 商品分类/集合 已交付**（change `shop-categories`，1.3.051）：迁移 `043_shop_categories.sql`（分类树 + 商品 `category_id`）、`Shop` 分类 CRUD/树/按分类过滤（含子分类）、前台 `/shop?category=` 与 `/shop/category/{slug}`、模板标签 `[[shop:categories]]`、后台分类管理、MCP 5 个分类工具；`shop_products_test` 83 passed、`elementor_mcp_test` 107 passed、`verify.sh` PASS 156 FAIL 0。

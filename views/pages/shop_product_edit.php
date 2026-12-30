@@ -14,6 +14,8 @@ $weight = (string) ($product['weight_g'] ?? '0');
 $sort = (string) ($product['sort_order'] ?? '0');
 $enabled = empty($product['enabled']) ? false : true;
 $images = is_array($images ?? null) ? $images : [];
+$categories = is_array($categories ?? null) ? $categories : [];
+$categoryId = (string) ($product['category_id'] ?? '');
 ?>
 <div class="page-head">
   <div>
@@ -78,6 +80,17 @@ $images = is_array($images ?? null) ? $images : [];
         <label for="p-sort">排序（小先出）</label>
         <input type="number" id="p-sort" name="sort_order" value="<?= Str::h($sort) ?>">
       </div>
+    </div>
+    <div class="field">
+      <label for="p-category">分类</label>
+      <select id="p-category" name="category_id">
+        <option value="">（未分类）</option>
+        <?php foreach ($categories as $c): ?>
+          <option value="<?= Str::h((string) $c['id']) ?>" <?= (string) $c['id'] === $categoryId ? 'selected' : '' ?>>
+            <?= Str::h(str_repeat('　', (int) ($c['depth'] ?? 0)) . (string) $c['name']) ?>
+          </option>
+        <?php endforeach; ?>
+      </select>
     </div>
     <div class="field">
       <label>商品图片</label>

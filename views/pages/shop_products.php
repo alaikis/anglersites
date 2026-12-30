@@ -1,6 +1,12 @@
 <?php
-/** @var array $site */ /** @var array $products */ /** @var string $currency */
+/** @var array $site */ /** @var array $products */ /** @var string $currency */ /** @var array $categories */ /** @var string $categoryId */
 $base = '/admin/s/' . Str::h((string) $site['slug']);
+$categories = is_array($categories ?? null) ? $categories : [];
+$categoryId = (string) ($categoryId ?? '');
+$catMap = [];
+foreach ($categories as $c) {
+    $catMap[(string) $c['id']] = $c;
+}
 ?>
 <div class="page-head">
   <div>
@@ -8,13 +14,31 @@ $base = '/admin/s/' . Str::h((string) $site['slug']);
     <div class="sub">商品目录（WooCommerce 式独立商品模型）；购物车 / 订单 / 优惠券在后续交付拆分中接入。</div>
   </div>
   <div class="row">
+    <a class="btn btn-sm" href="<?= $base ?>/shop/categories">分类</a>
     <a class="btn btn-primary" href="<?= $base ?>/shop/products/new">新建商品</a>
   </div>
 </div>
 
+<?php if ($categories): ?>
+  <form method="get" class="card" style="margin-bottom:var(--s3)">
+    <div class="card-pad row" style="gap:var(--s2);align-items:center">
+      <label for="cat-filter" class="muted" style="font-size:13px">按分类筛选</label>
+      <select id="cat-filter" name="category" onchange="this.form.submit()" style="min-width:200px">
+        <option value="">全部分类</option>
+        <?php foreach ($categories as $c): ?>
+          <option value="<?= Str::h((string) $c['id']) ?>" <?= (string) $c['id'] === $categoryId ? 'selected' : '' ?>>
+            <?= Str::h(str_repeat('　', (int) ($c['depth'] ?? 0)) . (string) $c['name']) ?>
+          </option>
+        <?php endforeach; ?>
+      </select>
+      <?php if ($categoryId !== ''): ?><a class="btn btn-sm" href="<?= $base ?>/shop/products">清除</a><?php endif; ?>
+    </div>
+  </form>
+<?php endif; ?>
+
 <?php if (!$products): ?>
   <?= Views::render('partial/empty', [
-      'title' => '还没有商品',
+      'title' => $categoryId !== '' ? '该分类下还没有商品' : '还没有商品',
       'desc' => '先建一个商品试试，或点右上角「新建商品」。',
       'cta' => ['href' => $base . '/shop/products/new', 'label' => '新建商品'],
   ]) ?>
@@ -25,6 +49,7 @@ $base = '/admin/s/' . Str::h((string) $site['slug']);
         <tr>
           <th>商品</th>
           <th style="width:110px">价格</th>
+          <th style="width:120px">分类</th>
           <th style="width:90px">SKU</th>
           <th style="width:80px">库存</th>
           <th style="width:90px">状态</th>
@@ -34,6 +59,7 @@ $base = '/admin/s/' . Str::h((string) $site['slug']);
       <tbody>
       <?php foreach ($products as $p): ?>
         <?php $attrs = json_decode((string) ($p['attrs_json'] ?? '{}'), true); ?>
+        <?php $pc = $catMap[(string) ($p['category_id'] ?? '')] ?? null; ?>
         <tr>
           <td>
             <div class="row" style="gap:var(--s2)">
@@ -43,6 +69,7 @@ $base = '/admin/s/' . Str::h((string) $site['slug']);
             <div class="mono muted" style="font-size:11.5px">/shop/<?= Str::h((string) $p['slug']) ?></div>
           </td>
           <td class="mono"><?= Str::h(Shop::priceLabel($p, $currency)) ?></td>
+          <td class="muted" style="font-size:13px"><?= $pc !== null ? Str::h((string) $pc['name']) : '—' ?></td>
           <td class="mono muted"><?= Str::h((string) ($p['sku'] !== '' ? $p['sku'] : '—')) ?></td>
           <td><?= (int) $p['stock'] < 0 ? '<span class="muted">不限</span>' : (int) $p['stock'] ?></td>
           <td><?= (int) $p['enabled'] ? Views::orderBadge('active') : Views::orderBadge('cancelled') ?></td>

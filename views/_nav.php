@@ -52,6 +52,7 @@ $navGroups = [
         'label' => '商城',
         'items' => [
             ['key' => 'shop-products', 'label' => '商品', 'icon' => 'shop', 'href' => $base . '/shop/products'],
+            ['key' => 'shop-categories', 'label' => '分类', 'icon' => 'tag', 'href' => $base . '/shop/categories'],
             ['key' => 'shop-orders', 'label' => '订单', 'icon' => 'file', 'href' => $base . '/shop/orders'],
             ['key' => 'shop-coupons', 'label' => '优惠券', 'icon' => 'tag', 'href' => $base . '/shop/coupons'],
             ['key' => 'shop-settings', 'label' => '商城设置', 'icon' => 'settings', 'href' => $base . '/shop/settings'],

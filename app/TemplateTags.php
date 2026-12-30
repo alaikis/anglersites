@@ -119,6 +119,8 @@ final class TemplateTags
             ['tag' => '[[field:title when="device=mobile"]]', 'desc' => '通用参数：条件成立才输出（支持 soul:名称 与 ! 取反）'],
             ['tag' => '[[page:hero-fb when="soul:fb-ad-target"]]', 'desc' => '引用 pages 条目 body（发布快照，支持 when/variant/嵌套标签）'],
             ['tag' => '[[shop:products list=8]]', 'desc' => '商品列表（商城启用时渲染）；list 控制条数'],
+            ['tag' => '[[shop:products category=slug]]', 'desc' => '按分类 slug 过滤商品列表（含子分类）'],
+            ['tag' => '[[shop:categories]]', 'desc' => '分类导航（树形展平）'],
             ['tag' => '[[shop:product <slug>]]', 'desc' => '单个商品详情（含加购按钮）'],
             ['tag' => '[[shop:cart]]', 'desc' => '当前购物车（游客 cookie 隔离，按站点）'],
             ['tag' => '[[shop:checkout]]', 'desc' => '结算表单（收件信息 + 优惠券 + 运费）'],
@@ -231,6 +233,9 @@ final class TemplateTags
             case 'products':
             case 'list':
                 return Shop::productsListHtml($site, $args);
+            case 'categories':
+            case 'category-nav':
+                return Shop::categoriesHtml($site, $args);
             case 'cart':
                 return Shop::cartHtml($site);
             case 'checkout':

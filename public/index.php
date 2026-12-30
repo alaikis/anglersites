@@ -262,6 +262,13 @@ $r->get('/admin/s/{site}/shop/products/{id}', [Admin::class, 'shopProductEdit'])
 $r->post('/admin/s/{site}/shop/products/{id}', [Admin::class, 'shopProductUpdate']);
 $r->post('/admin/s/{site}/shop/products/{id}/toggle', [Admin::class, 'shopProductToggle']);
 $r->post('/admin/s/{site}/shop/products/{id}/delete', [Admin::class, 'shopProductDelete']);
+$r->get('/admin/s/{site}/shop/categories', [Admin::class, 'shopCategories']);
+$r->get('/admin/s/{site}/shop/categories/new', [Admin::class, 'shopCategoryNew']);
+$r->post('/admin/s/{site}/shop/categories/new', [Admin::class, 'shopCategoryStore']);
+$r->get('/admin/s/{site}/shop/categories/{id}', [Admin::class, 'shopCategoryEdit']);
+$r->post('/admin/s/{site}/shop/categories/{id}', [Admin::class, 'shopCategoryUpdate']);
+$r->post('/admin/s/{site}/shop/categories/{id}/toggle', [Admin::class, 'shopCategoryToggle']);
+$r->post('/admin/s/{site}/shop/categories/{id}/delete', [Admin::class, 'shopCategoryDelete']);
 
 // 商城：订单 / 优惠券 / 商城设置（收款走手动核销）
 $r->get('/admin/s/{site}/shop/orders', [Admin::class, 'shopOrders']);
@@ -673,8 +680,22 @@ if (!$isReserved) {
             Shop::checkoutForm($site, Req::body());
         }
         if (preg_match('#^/shop/?$#', $path)) {
+            $catArg = trim((string) (Req::query('category') ?? ''));
+            $args = ['list' => 24];
+            $title = '全部商品';
+            if ($catArg !== '') {
+                $args['category'] = $catArg;
+                $cat = Shop::category((string) $site['id'], $catArg);
+                if ($cat !== null) {
+                    $title = (string) $cat['name'];
+                }
+            }
             Res::securityHeaders();
-            Res::html(PublicSiteShell::page($site, '全部商品', Shop::productsListHtml($site, ['list' => 24]), '/shop'));
+            Res::html(PublicSiteShell::page($site, $title, Shop::productsListHtml($site, $args), '/shop'));
+        }
+        if (preg_match('#^/shop/category/([a-z0-9-]+)/?$#i', $path, $pm)) {
+            Res::securityHeaders();
+            Res::html(PublicSiteShell::page($site, '商品分类', Shop::categoryPageHtml($site, $pm[1]), '/shop/category/' . rawurlencode($pm[1])));
         }
         if (preg_match('#^/shop/([a-z0-9-]+)/?$#i', $path, $pm)) {
             $detail = Shop::productDetailHtml($site, $pm[1]);

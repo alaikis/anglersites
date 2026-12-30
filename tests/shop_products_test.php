@@ -233,6 +233,7 @@ ok('attrs 表单键值落库', json_decode((string) ($created['attrs_json'] ?? '
 
 $edit = http2('GET', $base . '/admin/s/' . $slug . '/shop/products/' . rawurlencode((string) $created['id']), array_merge($host, [$cookie, 'Host: ' . $domain]));
 ok('编辑页 200 且回填', $edit['status'] === 200 && str_contains($edit['body'], 'HTTP 建的商品'));
+ok('编辑页含分类选择', str_contains($edit['body'], 'name="category_id"'));
 
 // 后台图片：按媒体 ID 添加 + 编辑页回显
 $r = $mkPost('/admin/s/' . $slug . '/shop/products/' . rawurlencode((string) $created['id']), [
@@ -300,6 +301,20 @@ ok('上下架切换', $st1 + $st2 === 1, "states={$st1},{$st2}");
 $r = $mkPost('/admin/s/' . $slug . '/shop/products/' . rawurlencode((string) $created['id']) . '/delete', []);
 ok('HTTP 删除走 PRG', $r['status'] === 303 && str_contains(header1($r, 'location'), 'ok='), 'loc=' . header1($r, 'location'));
 ok('删除后列表不再显示', !str_contains(http2('GET', $base . '/admin/s/' . $slug . '/shop/products', array_merge($host, [$cookie, 'Host: ' . $domain]))['body'], 'HTTP 改的名字'));
+
+// 后台分类页
+$adminCat = Shop::createCategory($siteId, ['name' => '后台分类', 'slug' => 'admin-cat', 'enabled' => '1']);
+$catPageHttp = http2('GET', $base . '/admin/s/' . $slug . '/shop/categories', array_merge($host, [$cookie, 'Host: ' . $domain]));
+ok('后台分类列表 200 且列出分类', $catPageHttp['status'] === 200 && str_contains($catPageHttp['body'], '后台分类'));
+$r = $mkPost('/admin/s/' . $slug . '/shop/categories/new', ['name' => 'HTTP 建分类', 'slug' => 'http-cat', 'enabled' => '1']);
+ok('HTTP 新建分类走 PRG', $r['status'] === 303 && str_contains(header1($r, 'location'), '/shop/categories'));
+$httpCat = Shop::categoryBySlug($siteId, 'http-cat');
+ok('库里确有 HTTP 分类', $httpCat !== null && (string) ($httpCat['name'] ?? '') === 'HTTP 建分类');
+$r = $mkPost('/admin/s/' . $slug . '/shop/categories/' . rawurlencode((string) $httpCat['id']), ['name' => 'HTTP 改分类', 'slug' => 'http-cat', 'enabled' => '1']);
+$httpCat2 = Shop::categoryBySlug($siteId, 'http-cat');
+ok('HTTP 改分类名生效', (string) ($httpCat2['name'] ?? '') === 'HTTP 改分类');
+$r = $mkPost('/admin/s/' . $slug . '/shop/categories/' . rawurlencode((string) $httpCat['id']) . '/delete', []);
+ok('HTTP 删除分类走 PRG', $r['status'] === 303 && str_contains(header1($r, 'location'), 'ok='));
 
 // ------------------------------------------------------------ 6. 结算下单 / 订单状态机 / 优惠券 / 运费 / 前台路由
 $cp = Shop::createCoupon($siteId, ['code' => 'HALF', 'type' => 'percent', 'value' => '50', 'min_total_cents' => '10000', 'enabled' => '1']);
@@ -432,6 +447,52 @@ $detailHtml = Shop::productDetailHtml(['id' => $siteId], (string) $pImg2['slug']
 ok('详情页画廊渲染（主图 + 缩略图）', str_contains($detailHtml, 'shop-gallery') && str_contains($detailHtml, 'src="/media/' . $imgB . '"') && str_contains($detailHtml, 'src="/media/' . $imgA . '"'));
 $pNoImg = Shop::create($siteId, ['name' => '无图商品', 'price_cents' => '100', 'stock' => '1']);
 ok('无图商品不渲染 img', !str_contains(Shop::productDetailHtml(['id' => $siteId], (string) $pNoImg['slug']), '<img'));
+
+// ------------------------------------------------------------ 商品分类（S2）
+$cRoot = Shop::createCategory($siteId, ['name' => '服装', 'slug' => 'clothing', 'enabled' => '1']);
+$cChild = Shop::createCategory($siteId, ['name' => 'T恤', 'parent_id' => (string) $cRoot['id'], 'enabled' => '1']);
+ok('分类创建 + 父子', (string) ($cRoot['slug'] ?? '') === 'clothing' && (string) ($cChild['parent_id'] ?? '') === (string) $cRoot['id']);
+$flat = Shop::categoryFlat($siteId, true);
+$flatById = [];
+foreach ($flat as $fc) { $flatById[(string) $fc['id']] = $fc; }
+ok('分类树展平含深度', isset($flatById[(string) $cRoot['id']], $flatById[(string) $cChild['id']])
+    && (int) $flatById[(string) $cRoot['id']]['depth'] === 0
+    && (int) $flatById[(string) $cChild['id']]['depth'] === 1, json_encode(array_map(static fn($c) => [$c['name'], $c['depth']], $flat), JSON_UNESCAPED_UNICODE));
+$dupSlug = Shop::createCategory($siteId, ['name' => '服装2', 'slug' => 'clothing', 'enabled' => '1']);
+ok('slug 冲突自动加序号', (string) ($dupSlug['slug'] ?? '') === 'clothing-2', 'slug=' . (string) ($dupSlug['slug'] ?? ''));
+$pCat = Shop::create($siteId, ['name' => '分类商品', 'price_cents' => '500', 'stock' => '2', 'category_id' => (string) $cChild['id']]);
+ok('商品归属分类', (string) ($pCat['category_id'] ?? '') === (string) $cChild['id']);
+$pCat2 = Shop::create($siteId, ['name' => '顶级分类商品', 'price_cents' => '600', 'stock' => '2', 'category_id' => 'clothing']);
+ok('商品按分类 slug 归属', (string) ($pCat2['category_id'] ?? '') === (string) $cRoot['id']);
+$byRoot = Shop::list($siteId, false, false, (string) $cRoot['id']);
+ok('按分类过滤含子分类商品', count($byRoot) === 2, 'count=' . count($byRoot));
+$byChild = Shop::list($siteId, false, false, (string) $cChild['id']);
+ok('按子分类过滤只含子分类商品', count($byChild) === 1 && (string) $byChild[0]['id'] === (string) $pCat['id']);
+$listCatHtml = Shop::productsListHtml(['id' => $siteId], ['category' => 'clothing']);
+ok('列表按分类 slug 过滤渲染', str_contains($listCatHtml, '分类商品') && !str_contains($listCatHtml, '测试商品 A'));
+$catPage = Shop::categoryPageHtml(['id' => $siteId], 'clothing');
+ok('分类页渲染分类名 + 商品', str_contains($catPage, '服装') && str_contains($catPage, '分类商品'));
+$navHtml = Shop::categoriesHtml(['id' => $siteId]);
+ok('分类导航渲染', str_contains($navHtml, 'shop-categories') && str_contains($navHtml, '/shop/category/clothing'));
+$detailCat = Shop::productDetailHtml(['id' => $siteId], (string) $pCat['slug']);
+ok('详情页显示分类链接', str_contains($detailCat, '/shop/category/'));
+$updCat = Shop::updateCategory($siteId, (string) $cRoot['id'], ['name' => '服饰']);
+ok('分类改名', (string) ($updCat['name'] ?? '') === '服饰');
+$tgCat = Shop::toggleCategory($siteId, (string) $cRoot['id']);
+ok('分类停用', (int) ($tgCat['enabled'] ?? 1) === 0);
+ok('停用分类不在启用树', !in_array((string) $cRoot['id'], array_column(Shop::categoryFlat($siteId, true), 'id'), true));
+Shop::toggleCategory($siteId, (string) $cRoot['id']);
+$cycleErr = null;
+try {
+    Shop::updateCategory($siteId, (string) $cRoot['id'], ['parent_id' => (string) $cChild['id']]);
+} catch (HttpError $e) {
+    $cycleErr = $e;
+}
+ok('父分类不能是子孙', $cycleErr instanceof HttpError && $cycleErr->errorCode === 'SHOP_CATEGORY_PARENT_INVALID');
+Shop::deleteCategory($siteId, (string) $cRoot['id']);
+ok('删分类后商品归未分类 + 子分类上移', (string) (Shop::get($siteId, (string) $pCat2['id'])['category_id'] ?? 'x') === ''
+    && (string) (Shop::category($siteId, (string) $cChild['id'])['parent_id'] ?? 'x') === ''
+    && (string) (Shop::get($siteId, (string) $pCat['id'])['category_id'] ?? '') === (string) $cChild['id']);
 
 // ------------------------------------------------------------ 汇总
 fwrite(STDOUT, "\n---- {$pass} passed, {$fail} failed ----\n");
