@@ -20,6 +20,9 @@ final class Notifications
     public const EVENTS = [
         'contact.submitted' => '联系表单提交',
         'notify.test' => '测试通知',
+        'shop.order.created' => '商城新订单（待收款）',
+        'shop.order.paid' => '商城订单已收款',
+        'shop.order.shipped' => '商城订单已发货',
     ];
 
     /** 测试注入：['http' => fn(url, body, headers, timeout): [code, resp], 'smtp' => fn(cfg, mail): [ok, err]] */

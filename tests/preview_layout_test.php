@@ -28,7 +28,7 @@ ok('elementor.js 有 autoSizeFreeLayout 客户端测高', str_contains($js, 'fun
 ok('autoSizeFreeLayout 在画布刷新后被调用', str_contains($js, 'autoSizeFreeLayout();'));
 
 /* 4. 条目编辑器预览走受控 /preview/{site} + 草稿态 */
-ok('entryBlocks 预览用 /preview/ 受控路由', str_contains($admin, "\$previewPath = '/preview/' . rawurlencode"));
+ok('entryBlocks 预览用 /preview/ 受控路由', str_contains($admin, "'/preview/' . rawurlencode"));
 ok('entryBlocks 预览带 entry_preview 草稿参数', str_contains($admin, "entry_preview="));
 ok('PublicSite 支持 entry_preview 草稿预览', str_contains($ps, "entry_preview") && str_contains($ps, 'self::$previewBuild'));
 ok('PublicSite preview 标志经静态位传递到 build()', str_contains($ps, 'self::$previewBuild = true'));

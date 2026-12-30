@@ -6002,4 +6002,314 @@ final class Admin
             'pageDesignCount' => count(PageDesign::listOf($sid)),
         ], $c, '导入导出'));
     }
+
+    /* ---------------- 商城（商品目录） ---------------- */
+
+    public static function shopProducts(array $args): void
+    {
+        $c = self::ctx((string) $args['site'], 'shop-products');
+        $sid = (string) $c['site']['id'];
+        Res::html(Views::admin('shop_products', [
+            'site' => $c['site'],
+            'products' => Shop::list($sid, false, false),
+            'currency' => Shop::settings($sid)['currency'],
+        ], $c, '商品'));
+    }
+
+    public static function shopProductNew(array $args): void
+    {
+        $c = self::ctx((string) $args['site'], 'shop-products');
+        Res::html(Views::admin('shop_product_edit', [
+            'site' => $c['site'],
+            'product' => null,
+            'currency' => Shop::settings((string) $c['site']['id'])['currency'],
+            'attrs' => [],
+        ], $c, '新建商品'));
+    }
+
+    public static function shopProductStore(array $args): void
+    {
+        $c = self::ctx((string) $args['site'], 'shop-products');
+        Auth::assertCsrf();
+        $in = self::shopProductInput();
+        try {
+            $created = Shop::create((string) $c['site']['id'], $in);
+            self::go((string) $c['site']['slug'], '/shop/products/' . rawurlencode((string) $created['id']), '商品已创建');
+            return;
+        } catch (HttpError $e) {
+            self::go((string) $c['site']['slug'], '/shop/products/new', '', $e->getMessage());
+            return;
+        }
+    }
+
+    public static function shopProductEdit(array $args): void
+    {
+        $c = self::ctx((string) $args['site'], 'shop-products');
+        $sid = (string) $c['site']['id'];
+        $product = Shop::get($sid, (string) $args['id']);
+        if (!$product) {
+            self::go((string) $c['site']['slug'], '/shop/products', '', '商品不存在或已删除');
+            return;
+        }
+        Res::html(Views::admin('shop_product_edit', [
+            'site' => $c['site'],
+            'product' => $product,
+            'currency' => (string) $product['currency'],
+            'attrs' => json_decode((string) ($product['attrs_json'] ?? '{}'), true) ?: [],
+        ], $c, '编辑商品'));
+    }
+
+    public static function shopProductUpdate(array $args): void
+    {
+        $c = self::ctx((string) $args['site'], 'shop-products');
+        Auth::assertCsrf();
+        $sid = (string) $c['site']['id'];
+        $in = self::shopProductInput();
+        try {
+            Shop::update($sid, (string) $args['id'], $in);
+            self::go((string) $c['site']['slug'], '/shop/products', '商品已保存');
+            return;
+        } catch (HttpError $e) {
+            self::go((string) $c['site']['slug'], '/shop/products/' . rawurlencode((string) $args['id']), '', $e->getMessage());
+            return;
+        }
+    }
+
+    public static function shopProductToggle(array $args): void
+    {
+        $c = self::ctx((string) $args['site'], 'shop-products');
+        Auth::assertCsrf();
+        try {
+            $p = Shop::toggle((string) $c['site']['id'], (string) $args['id']);
+            self::go((string) $c['site']['slug'], '/shop/products', empty($p['enabled']) ? '商品已下架' : '商品已上架');
+        } catch (HttpError $e) {
+            self::go((string) $c['site']['slug'], '/shop/products', '', $e->getMessage());
+        }
+    }
+
+    public static function shopProductDelete(array $args): void
+    {
+        $c = self::ctx((string) $args['site'], 'shop-products');
+        Auth::assertCsrf();
+        try {
+            Shop::delete((string) $c['site']['id'], (string) $args['id']);
+            self::go((string) $c['site']['slug'], '/shop/products', '商品已删除');
+        } catch (HttpError $e) {
+            self::go((string) $c['site']['slug'], '/shop/products', '', $e->getMessage());
+        }
+    }
+
+    /** 商品表单入参规整（新建/编辑共用）。表单价格单位是元（两位小数），入参时 ×100 落整数分。 */
+    private static function shopProductInput(): array
+    {
+        $in = Req::body();
+        $attrs = [];
+        $rawAttrs = is_array($in['attrs'] ?? null) ? $in['attrs'] : [];
+        foreach ($rawAttrs as $k => $v) {
+            if (!is_array($v)) {
+                continue;
+            }
+            $key = trim((string) ($v['key'] ?? $k));
+            $val = trim((string) ($v['value'] ?? ''));
+            if ($key !== '') {
+                $attrs[$key] = $val;
+            }
+        }
+        return [
+            'slug' => (string) ($in['slug'] ?? ''),
+            'name' => (string) ($in['name'] ?? ''),
+            'summary' => (string) ($in['summary'] ?? ''),
+            'body_html' => (string) ($in['body_html'] ?? ''),
+            'price_cents' => (string) Shop::yuanToCents((string) ($in['price_cents'] ?? '0')),
+            'currency' => (string) ($in['currency'] ?? ''),
+            'sku' => (string) ($in['sku'] ?? ''),
+            'stock' => (string) ($in['stock'] ?? '-1'),
+            'weight_g' => (string) ($in['weight_g'] ?? '0'),
+            'sort_order' => (string) ($in['sort_order'] ?? '0'),
+            'enabled' => !empty($in['enabled']),
+            'attrs' => $attrs,
+        ];
+    }
+
+    /* ---------------- 商城：订单 / 优惠券 / 设置 ---------------- */
+
+    public static function shopOrders(array $args): void
+    {
+        $c = self::ctx((string) $args['site'], 'shop-orders');
+        $sid = (string) $c['site']['id'];
+        $status = trim((string) (Req::query('status') ?? ''));
+        $allowed = ['pending', 'paid', 'shipped', 'cancelled', 'refunded'];
+        if ($status !== '' && !in_array($status, $allowed, true)) {
+            $status = '';
+        }
+        Res::html(Views::admin('shop_orders', [
+            'site' => $c['site'],
+            'orders' => Shop::orders($sid, $status, 100),
+            'status' => $status,
+            'currency' => Shop::settings($sid)['currency'],
+        ], $c, '订单'));
+    }
+
+    public static function shopOrderEdit(array $args): void
+    {
+        $c = self::ctx((string) $args['site'], 'shop-orders');
+        $order = Shop::order((string) $c['site']['id'], (string) $args['id']);
+        if (!$order) {
+            self::go((string) $c['site']['slug'], '/shop/orders', '', '订单不存在或已删除');
+            return;
+        }
+        Res::html(Views::admin('shop_order_edit', [
+            'site' => $c['site'],
+            'order' => $order,
+            'currency' => Shop::settings((string) $c['site']['id'])['currency'],
+        ], $c, '订单 ' . (string) $order['order_no']));
+    }
+
+    /** 订单状态流转：?to=paid|shipped|cancelled|refunded&ref=…（手动核销/发货） */
+    public static function shopOrderStatus(array $args): void
+    {
+        $c = self::ctx((string) $args['site'], 'shop-orders');
+        Auth::assertCsrf();
+        $to = trim((string) Req::input('to', ''));
+        $ref = trim((string) Req::input('ref', ''));
+        try {
+            Shop::setOrderStatus((string) $c['site']['id'], (string) $args['id'], $to, $ref);
+            self::go((string) $c['site']['slug'], '/shop/orders/' . rawurlencode((string) $args['id']), '订单已更新');
+        } catch (HttpError $e) {
+            self::go((string) $c['site']['slug'], '/shop/orders/' . rawurlencode((string) $args['id']), '', $e->getMessage());
+        }
+    }
+
+    /* ---------------- 优惠券 ---------------- */
+
+    public static function shopCoupons(array $args): void
+    {
+        $c = self::ctx((string) $args['site'], 'shop-coupons');
+        Res::html(Views::admin('shop_coupons', [
+            'site' => $c['site'],
+            'coupons' => Shop::coupons((string) $c['site']['id']),
+        ], $c, '优惠券'));
+    }
+
+    public static function shopCouponNew(array $args): void
+    {
+        $c = self::ctx((string) $args['site'], 'shop-coupons');
+        Res::html(Views::admin('shop_coupon_edit', ['site' => $c['site'], 'coupon' => null, 'values' => []], $c, '新建优惠券'));
+    }
+
+    public static function shopCouponStore(array $args): void
+    {
+        $c = self::ctx((string) $args['site'], 'shop-coupons');
+        Auth::assertCsrf();
+        $in = self::shopCouponInput();
+        try {
+            Shop::createCoupon((string) $c['site']['id'], $in);
+            self::go((string) $c['site']['slug'], '/shop/coupons', '优惠券已创建');
+        } catch (HttpError $e) {
+            self::go((string) $c['site']['slug'], '/shop/coupons/new', '', $e->getMessage());
+        }
+    }
+
+    public static function shopCouponEdit(array $args): void
+    {
+        $c = self::ctx((string) $args['site'], 'shop-coupons');
+        $coupon = Shop::coupon((string) $c['site']['id'], (string) $args['id']);
+        if (!$coupon) {
+            self::go((string) $c['site']['slug'], '/shop/coupons', '', '优惠券不存在');
+            return;
+        }
+        Res::html(Views::admin('shop_coupon_edit', [
+            'site' => $c['site'],
+            'coupon' => $coupon,
+            'values' => ['percent' => '折扣（% 0-100）', 'fixed' => '立减（分）'],
+        ], $c, '编辑优惠券'));
+    }
+
+    public static function shopCouponUpdate(array $args): void
+    {
+        $c = self::ctx((string) $args['site'], 'shop-coupons');
+        Auth::assertCsrf();
+        $in = self::shopCouponInput();
+        try {
+            Shop::updateCoupon((string) $c['site']['id'], (string) $args['id'], $in);
+            self::go((string) $c['site']['slug'], '/shop/coupons', '优惠券已保存');
+        } catch (HttpError $e) {
+            self::go((string) $c['site']['slug'], '/shop/coupons/' . rawurlencode((string) $args['id']), '', $e->getMessage());
+        }
+    }
+
+    public static function shopCouponToggle(array $args): void
+    {
+        $c = self::ctx((string) $args['site'], 'shop-coupons');
+        Auth::assertCsrf();
+        try {
+            $cp = Shop::toggleCoupon((string) $c['site']['id'], (string) $args['id']);
+            self::go((string) $c['site']['slug'], '/shop/coupons', empty($cp['enabled']) ? '优惠券已停用' : '优惠券已启用');
+        } catch (HttpError $e) {
+            self::go((string) $c['site']['slug'], '/shop/coupons', '', $e->getMessage());
+        }
+    }
+
+    public static function shopCouponDelete(array $args): void
+    {
+        $c = self::ctx((string) $args['site'], 'shop-coupons');
+        Auth::assertCsrf();
+        try {
+            Shop::deleteCoupon((string) $c['site']['id'], (string) $args['id']);
+            self::go((string) $c['site']['slug'], '/shop/coupons', '优惠券已删除');
+        } catch (HttpError $e) {
+            self::go((string) $c['site']['slug'], '/shop/coupons', '', $e->getMessage());
+        }
+    }
+
+    private static function shopCouponInput(): array
+    {
+        $in = Req::body();
+        return [
+            'code' => (string) ($in['code'] ?? ''),
+            'type' => (string) ($in['type'] ?? 'fixed'),
+            'value' => (string) ($in['value'] ?? '0'),
+            'min_total_cents' => (string) Shop::yuanToCents((string) ($in['min_total_yuan'] ?? '0')),
+            'max_uses' => (string) ($in['max_uses'] ?? '0'),
+            'starts_at' => (string) ($in['starts_at'] ?? ''),
+            'ends_at' => (string) ($in['ends_at'] ?? ''),
+            'enabled' => !empty($in['enabled']),
+        ];
+    }
+
+    /* ---------------- 商城设置（开关 / 货币 / 运费 / 下单通知） ---------------- */
+
+    public static function shopSettings(array $args): void
+    {
+        $c = self::ctx((string) $args['site'], 'shop-settings');
+        Res::html(Views::admin('shop_settings', [
+            'site' => $c['site'],
+            'settings' => Shop::settings((string) $c['site']['id']),
+        ], $c, '商城设置'));
+    }
+
+    public static function shopSettingsSave(array $args): void
+    {
+        $c = self::ctx((string) $args['site'], 'shop-settings');
+        Auth::assertCsrf();
+        $in = Req::body();
+        $sid = (string) $c['site']['id'];
+        $enabled = !empty($in['enabled']) ? '1' : '0';
+        $currency = strtoupper(trim((string) ($in['currency'] ?? '')));
+        $mode = (string) ($in['shipping_mode'] ?? 'flat');
+        if (!in_array($mode, ['free', 'flat', 'per_item', 'threshold_free'], true)) {
+            $mode = 'flat';
+        }
+        $notify = !empty($in['notify_on_order']) ? '1' : '0';
+        Shop::setSetting($sid, 'enabled', $enabled);
+        if ($currency !== '') {
+            Shop::setSetting($sid, 'currency', $currency);
+        }
+        Shop::setSetting($sid, 'shipping_mode', $mode);
+        Shop::setSetting($sid, 'shipping_flat_cents', (string) Shop::yuanToCents((string) ($in['shipping_flat_yuan'] ?? '0')));
+        Shop::setSetting($sid, 'shipping_per_item_cents', (string) Shop::yuanToCents((string) ($in['shipping_per_item_yuan'] ?? '0')));
+        Shop::setSetting($sid, 'free_threshold_cents', (string) Shop::yuanToCents((string) ($in['free_threshold_yuan'] ?? '0')));
+        Shop::setSetting($sid, 'notify_on_order', $notify);
+        self::go((string) $c['site']['slug'], '/shop/settings', '商城设置已保存');
+    }
 }

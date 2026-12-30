@@ -32,6 +32,8 @@ $__navIcons = [
     'key'      => '<circle cx="8.5" cy="15.5" r="4.5"/><path d="M11.7 12.3 20 4"/><path d="M17 7l2.5 2.5"/><path d="M14.5 9.5 17 12"/>',
     'book'     => '<path d="M2.5 3.5h5.5a3.5 3.5 0 0 1 3.5 3.5v14a3 3 0 0 0-3-2.5H2.5z"/><path d="M21.5 3.5H16a3.5 3.5 0 0 0-3.5 3.5v14a3 3 0 0 1 3-2.5h6z"/>',
     'terminal' => '<rect x="2.5" y="4" width="19" height="16" rx="2.5"/><path d="M7 9.5 10 12l-3 2.5"/><path d="M13 15h4"/>',
+    // 商城
+    'shop'     => '<path d="M3.5 7.5h17l-1.4 12a1.5 1.5 0 0 1-1.5 1.3H6.4a1.5 1.5 0 0 1-1.5-1.3z"/><path d="M8.5 7.5V5.6A2.6 2.6 0 0 1 11.1 3h1.8a2.6 2.6 0 0 1 2.6 2.6v1.9"/><path d="M8.5 11.5v4"/><path d="M15.5 11.5v4"/>',
 ];
 ?>
 <svg width="0" height="0" style="position:absolute;left:-9999px" aria-hidden="true" focusable="false">

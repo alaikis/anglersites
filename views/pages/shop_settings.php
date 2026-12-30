@@ -1,0 +1,62 @@
+<?php
+/** @var array $site */ /** @var array $settings */
+$base = '/admin/s/' . Str::h((string) $site['slug']);
+$on = static fn(string $k) => ((string) ($settings[$k] ?? '') === '1') ? ' checked' : '';
+?>
+<div class="page-head">
+  <div>
+    <h1>商城设置</h1>
+    <div class="sub">站点级电商开关、货币与运费策略；下单通知走通知中心（事件 shop.order.*）。</div>
+  </div>
+</div>
+
+<form method="post" action="<?= $base ?>/shop/settings" class="card">
+  <input type="hidden" name="_csrf" value="<?= Str::h(Auth::csrf()) ?>">
+  <div class="card-pad">
+    <div class="field">
+      <label class="row" style="gap:var(--s2)">
+        <input type="checkbox" name="enabled" value="1"<?= $on('enabled') ?>>
+        <span>启用商城（下单与前台商品可见）</span>
+      </label>
+    </div>
+    <div class="field">
+      <label class="row" style="gap:var(--s2)">
+        <input type="checkbox" name="notify_on_order" value="1"<?= $on('notify_on_order') ?>>
+        <span>新订单 / 收款 / 发货 推送通知</span>
+      </label>
+    </div>
+    <div class="grid-2">
+      <div class="field">
+        <label for="ss-currency">币种</label>
+        <input type="text" id="ss-currency" name="currency" value="<?= Str::h((string) ($settings['currency'] ?? 'CNY')) ?>" maxlength="8">
+      </div>
+      <div class="field">
+        <label for="ss-mode">运费策略</label>
+        <select id="ss-mode" name="shipping_mode">
+          <option value="free" <?= $settings['shipping_mode'] === 'free' ? 'selected' : '' ?>>包邮</option>
+          <option value="flat" <?= $settings['shipping_mode'] === 'flat' ? 'selected' : '' ?>>固定运费</option>
+          <option value="per_item" <?= $settings['shipping_mode'] === 'per_item' ? 'selected' : '' ?>>按件计</option>
+          <option value="threshold_free" <?= $settings['shipping_mode'] === 'threshold_free' ? 'selected' : '' ?>>满额免邮</option>
+        </select>
+      </div>
+    </div>
+    <div class="grid-2">
+      <div class="field">
+        <label for="ss-flat">固定运费（元）</label>
+        <input type="number" id="ss-flat" name="shipping_flat_yuan" value="<?= number_format(((float) ($settings['shipping_flat_cents'] ?? '0')) / 100, 2, '.', '') ?>" min="0" step="0.01">
+      </div>
+      <div class="field">
+        <label for="ss-per">单件运费（元）</label>
+        <input type="number" id="ss-per" name="shipping_per_item_yuan" value="<?= number_format(((float) ($settings['shipping_per_item_cents'] ?? '0')) / 100, 2, '.', '') ?>" min="0" step="0.01">
+      </div>
+    </div>
+    <div class="field">
+      <label for="ss-th">满额免邮门槛（元，0 = 不启用）</label>
+      <input type="number" id="ss-th" name="free_threshold_yuan" value="<?= number_format(((float) ($settings['free_threshold_cents'] ?? '0')) / 100, 2, '.', '') ?>" min="0" step="0.01">
+      <div class="hint">仅「满额免邮」策略生效：折后小计 ≥ 门槛则运费为 0，否则收固定运费。</div>
+    </div>
+  </div>
+  <div class="card-pad row" style="gap:var(--s2);border-top:1px solid var(--line)">
+    <button class="btn btn-primary" type="submit">保存商城设置</button>
+  </div>
+</form>

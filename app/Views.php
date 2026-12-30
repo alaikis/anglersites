@@ -41,6 +41,10 @@ final class Views
             'published', 'active', 'ready' => '<span class="badge badge-success"><span class="dot"></span>已上线</span>',
             'draft', 'pending', 'uploading' => '<span class="badge badge-warn"><span class="dot"></span>草稿</span>',
             'trashed', 'error' => '<span class="badge badge-danger"><span class="dot"></span>已移除</span>',
+            'paid' => '<span class="badge badge-success"><span class="dot"></span>已收款</span>',
+            'shipped' => '<span class="badge badge-success"><span class="dot"></span>已发货</span>',
+            'cancelled' => '<span class="badge badge-danger"><span class="dot"></span>已取消</span>',
+            'refunded' => '<span class="badge badge-muted"><span class="dot"></span>已退款</span>',
             default => '<span class="badge badge-muted">' . Str::h($status) . '</span>',
         };
     }

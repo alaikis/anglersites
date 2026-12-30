@@ -1009,6 +1009,16 @@ MD;
                 'scope' => 'media:write',
                 'inputSchema' => $obj(['id' => $str('媒体 ID')], ['id']),
             ],
+            /* ---- 商城（商品 / 购物车 / 订单 / 优惠券，首期只读） ---- */
+            [
+                'name' => 'shop_products_list',
+                'description' => '列出站点商品（WooCommerce 式电商目录）；含规格/价格(分)/库存/上下架，按站点隔离',
+                'scope' => 'site:read',
+                'inputSchema' => $obj([
+                    'enabled_only' => $bool('只看上架商品（默认 false，含下架）'),
+                    'q' => $str('按名称/SKU 模糊搜索（可选）'),
+                ]),
+            ],
             [
                 'name' => 'ads_config_get',
                 'description' => '读取广告跟踪配置（Meta/GA4/Google Ads）与一键接入状态；密钥字段打码',
@@ -2110,6 +2120,27 @@ MD;
             case 'media_trash':
                 Media::trash($sid, (string) ($in['id'] ?? ''));
                 return ['ok' => true];
+
+            case 'shop_products_list':
+                $onlyEnabled = !empty($in['enabled_only']);
+                $q = trim((string) ($in['q'] ?? ''));
+                $rows = Shop::list($sid, false, $onlyEnabled);
+                if ($q !== '') {
+                    $needle = mb_strtolower($q);
+                    $rows = array_values(array_filter($rows, static fn(array $p): bool => str_contains(mb_strtolower((string) $p['name']), $needle) || str_contains(mb_strtolower((string) ($p['sku'] ?? '')), $needle)));
+                }
+                return ['count' => count($rows), 'products' => array_map(static fn(array $p): array => [
+                    'id' => (string) $p['id'],
+                    'slug' => (string) $p['slug'],
+                    'name' => (string) $p['name'],
+                    'summary' => (string) ($p['summary'] ?? ''),
+                    'price_cents' => (int) $p['price_cents'],
+                    'currency' => (string) ($p['currency'] ?? 'CNY'),
+                    'sku' => (string) ($p['sku'] ?? ''),
+                    'stock' => (int) $p['stock'],
+                    'enabled' => (bool) $p['enabled'],
+                    'attrs' => json_decode((string) ($p['attrs_json'] ?? '{}'), true) ?: [],
+                ], $rows)];
 
             case 'ads_config_get':
                 $cfg = Ads::config($sid);

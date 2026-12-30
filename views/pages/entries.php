@@ -380,12 +380,6 @@ $colCount = 6 + ($colSlug === 'pages' ? 1 : 0);
               </div>
             <?php else: ?>
               <div class="row" style="gap:var(--s2);justify-content:flex-end;flex-wrap:wrap;align-items:center">
-                <a class="btn btn-sm btn-primary" href="<?= Str::h($base) ?>/entries/<?= Str::h($eid) ?>" title="Elementor 式块编辑器">编辑</a>
-                <?php if ($vc > 0): ?>
-                  <button class="btn btn-sm" type="button" data-ev-toggle="ev-<?= Str::h($eid) ?>"
-                          data-count="<?= $vc ?>" aria-expanded="false"
-                          aria-controls="ev-<?= Str::h($eid) ?>">变体 <?= $vc ?> ▾</button>
-                <?php endif; ?>
                 <details class="row-more" style="position:relative">
                   <summary class="btn btn-sm" style="list-style:none;cursor:pointer" title="更多操作">更多 ▾</summary>
                   <div class="row-more-menu">
@@ -427,11 +421,20 @@ $colCount = 6 + ($colSlug === 'pages' ? 1 : 0);
                       <input type="hidden" name="_csrf" value="<?= Str::h(Auth::csrf()) ?>">
                       <button type="submit" onclick="return confirm('移到回收站？')">移到回收站</button>
                     </form>
+                    <form method="get" action="<?= Str::h($base) ?>/entries/<?= Str::h($eid) ?>?basic=1" style="margin:0">
+                      <button type="submit">基础</button>
+                    </form>
                     <form method="get" action="<?= Str::h($base) ?>/entries/<?= Str::h($eid) ?>/variants" style="margin:0">
                       <button type="submit"><?= $vc > 0 ? '管理变体' : '配变体' ?></button>
                     </form>
                   </div>
                 </details>
+                <?php if ($vc > 0): ?>
+                  <button class="btn btn-sm" type="button" data-ev-toggle="ev-<?= Str::h($eid) ?>"
+                          data-count="<?= $vc ?>" aria-expanded="false"
+                          aria-controls="ev-<?= Str::h($eid) ?>">变体 <?= $vc ?> ▾</button>
+                <?php endif; ?>
+                <a class="btn btn-sm btn-primary" href="<?= Str::h($base) ?>/entries/<?= Str::h($eid) ?>" title="Elementor 式块编辑器">编辑</a>
               </div>
             <?php endif; ?>
           </td>

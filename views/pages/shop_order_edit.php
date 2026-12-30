@@ -1,0 +1,84 @@
+<?php
+/** @var array $site */ /** @var array $order */ /** @var string $currency */
+$base = '/admin/s/' . Str::h((string) $site['slug']);
+$status = (string) $order['status'];
+$allowed = ['pending' => ['paid', 'cancelled'], 'paid' => ['shipped', 'refunded'], 'shipped' => ['refunded']];
+$canMove = $allowed[$status] ?? [];
+$label = ['pending' => '待收款', 'paid' => '已收款', 'shipped' => '已发货', 'cancelled' => '已取消', 'refunded' => '已退款'];
+?>
+<div class="page-head">
+  <div>
+    <h1>订单 <?= Str::h((string) $order['order_no']) ?></h1>
+    <div class="sub">状态：<?= Str::h($label[$status] ?? $status) ?> · 创建 <?= Views::time((string) $order['created_at']) ?></div>
+  </div>
+  <div class="row">
+    <a class="btn btn-sm" href="<?= $base ?>/shop/orders">← 订单列表</a>
+  </div>
+</div>
+
+<?php if ($canMove): ?>
+  <div class="card" style="margin-bottom:var(--s4)">
+    <div class="card-pad">
+      <div class="row" style="gap:var(--s2);flex-wrap:wrap">
+        <form method="post" action="<?= $base ?>/shop/orders/<?= rawurlencode((string) $order['id']) ?>/status" style="display:flex;gap:var(--s2);align-items:center;flex-wrap:wrap">
+          <input type="hidden" name="_csrf" value="<?= Str::h(Auth::csrf()) ?>">
+          <select name="to" class="field">
+            <?php foreach ($canMove as $to): ?>
+              <option value="<?= $to ?>"><?= Str::h($label[$to]) ?></option>
+            <?php endforeach; ?>
+          </select>
+          <?php if (in_array('shipped', $canMove, true) || in_array('paid', $canMove, true)): ?>
+            <input type="text" name="ref" class="field" style="width:220px" placeholder="<?= in_array('shipped', $canMove, true) ? '发货单号（可选）' : '核销备注（可选）' ?>">
+          <?php endif; ?>
+          <button class="btn btn-primary btn-sm" type="submit">流转状态</button>
+        </form>
+      </div>
+    </div>
+  </div>
+<?php endif; ?>
+
+<div class="grid-2" style="gap:var(--s4)">
+  <div class="card">
+    <div class="card-head"><h2>收货信息</h2></div>
+    <div class="card-pad">
+      <dl class="kv">
+        <dt>姓名</dt><dd><?= Str::h((string) $order['buyer_name']) ?: '—' ?></dd>
+        <dt>邮箱</dt><dd class="mono"><?= Str::h((string) $order['buyer_email']) ?: '—' ?></dd>
+        <dt>电话</dt><dd class="mono"><?= Str::h((string) $order['buyer_phone']) ?: '—' ?></dd>
+        <dt>城市</dt><dd><?= Str::h((string) $order['ship_city']) ?: '—' ?></dd>
+        <dt>地址</dt><dd><?= Str::h((string) $order['ship_address']) ?: '—' ?></dd>
+        <dt>邮编</dt><dd><?= Str::h((string) $order['ship_postcode']) ?: '—' ?></dd>
+        <dt>备注</dt><dd><?= Str::h((string) $order['ship_note']) ?: '—' ?></dd>
+        <dt>运费单号</dt><dd class="mono"><?= Str::h((string) $order['tracking_no']) ?: '—' ?></dd>
+      </dl>
+    </div>
+  </div>
+  <div class="card">
+    <div class="card-head"><h2>金额</h2></div>
+    <div class="card-pad">
+      <dl class="kv">
+        <dt>商品小计</dt><dd class="mono"><?= Str::h($currency) ?> <?= number_format(((int) $order['items_total_cents']) / 100, 2) ?></dd>
+        <dt>折扣（<?= Str::h((string) $order['coupon_code']) ?: '无券' ?>）</dt><dd class="mono">-<?= Str::h($currency) ?> <?= number_format(((int) $order['discount_cents']) / 100, 2) ?></dd>
+        <dt>运费</dt><dd class="mono"><?= Str::h($currency) ?> <?= number_format(((int) $order['shipping_cents']) / 100, 2) ?></dd>
+        <dt><strong>合计</strong></dt><dd class="mono"><strong><?= Str::h($currency) ?> <?= number_format(((int) $order['total_cents']) / 100, 2) ?></strong></dd>
+      </dl>
+    </div>
+  </div>
+</div>
+
+<div class="card" style="margin-top:var(--s4)">
+  <div class="card-head"><h2>商品行</h2></div>
+  <table>
+    <thead><tr><th>商品</th><th style="width:100px">单价</th><th style="width:70px">数量</th><th style="width:110px">小计</th></tr></thead>
+    <tbody>
+    <?php foreach ((array) ($order['items'] ?? []) as $it): ?>
+      <tr>
+        <td><?= Str::h((string) $it['product_name']) ?><?php if ($it['sku']): ?> <span class="mono muted" style="font-size:11px"><?= Str::h((string) $it['sku']) ?></span><?php endif; ?></td>
+        <td class="mono"><?= number_format(((int) $it['unit_price_cents']) / 100, 2) ?></td>
+        <td class="mono"><?= (int) $it['qty'] ?></td>
+        <td class="mono"><?= number_format(((int) $it['line_total_cents']) / 100, 2) ?></td>
+      </tr>
+    <?php endforeach; ?>
+    </tbody>
+  </table>
+</div>

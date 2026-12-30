@@ -1,0 +1,379 @@
+<?php
+/**
+ * 商城（商品目录 / 购物车）回归测试：php tests/shop_products_test.php [base_url]
+ *
+ * 覆盖（拆分 1/6：数据层 + 商品 CRUD + 后台管理）：
+ *   1) 迁移 040_shop.sql 建表成功（6 张 shop_* 表都在）
+ *   2) Shop::create / get / bySlug / update / toggle / delete（软删）+ 校验（空名/负价/规格清洗）
+ *   3) 后台：未登录跳登录；登录后 /shop/products 列表页 200；新建/编辑/上下架/删除走 PRG
+ *   4) 购物车（拆分 2/6 的领域层先验）：ensureCart + add + setQty + 剔除已删商品 + 合计
+ *
+ * 前置：需要运行中的站点服务（php -S 127.0.0.1:8100 -t public public/index.php）+ 已迁移的 DB。
+ */
+declare(strict_types=1);
+
+$root = dirname(__DIR__);
+require $root . '/app/Support.php';
+require $root . '/app/Repo.php';
+require $root . '/app/Compliance.php';
+require $root . '/app/Auth.php';
+require $root . '/app/Shortcodes.php';
+require $root . '/app/Templates.php';
+require $root . '/app/DesignTokens.php';
+require $root . '/app/Render.php';
+require $root . '/app/TemplateTags.php';
+require $root . '/app/Shop.php';
+
+Env::load($root . '/.env');
+$dbPath = Env::get('DB_PATH') ?: ($root . '/data/app.sqlite');
+if (!str_starts_with($dbPath, '/') && !preg_match('#^[A-Za-z]:[\\\\/]#', $dbPath)) {
+    $dbPath = $root . '/' . ltrim($dbPath, './');
+}
+Db::init($dbPath);
+
+$base = rtrim($argv[1] ?? 'http://127.0.0.1:8100', '/');
+$pass = 0;
+$fail = 0;
+$failures = [];
+
+function ok(string $name, bool $cond, string $detail = ''): void
+{
+    global $pass, $fail, $failures;
+    if ($cond) {
+        $pass++;
+        fwrite(STDOUT, "PASS  {$name}\n");
+        return;
+    }
+    $fail++;
+    $failures[] = $name . ($detail !== '' ? ' | ' . $detail : '');
+    fwrite(STDOUT, "FAIL  {$name}" . ($detail !== '' ? '  ' . $detail : '') . "\n");
+}
+
+/**
+ * @return array{status:int,headers:array<string,array<int,string>>,body:string}
+ */
+function http2(string $method, string $url, array $headers = [], ?string $body = null): array
+{
+    $h = $headers;
+    if ($body !== null) {
+        $h[] = 'Content-Type: application/x-www-form-urlencoded';
+        $h[] = 'Content-Length: ' . strlen($body);
+    }
+    $opts = [
+        'http' => [
+            'method' => $method,
+            'header' => implode("\r\n", $h),
+            'ignore_errors' => true,
+            'follow_location' => 0,
+            'timeout' => 20,
+        ],
+        'ssl' => ['verify_peer' => false, 'verify_peer_name' => false],
+    ];
+    if ($body !== null) {
+        $opts['http']['content'] = $body;
+    }
+    $res = @file_get_contents($url, false, stream_context_create($opts));
+    $status = 0;
+    $hdrs = [];
+    foreach ($http_response_header ?? [] as $line) {
+        if (preg_match('#^HTTP/\S+\s+(\d{3})#', $line, $m)) {
+            $status = (int) $m[1];
+            continue;
+        }
+        if (str_contains($line, ':')) {
+            [$k, $v] = explode(':', $line, 2);
+            $hdrs[strtolower(trim($k))][] = trim($v);
+        }
+    }
+    return ['status' => $status, 'headers' => $hdrs, 'body' => is_string($res) ? $res : ''];
+}
+
+function header1(array $res, string $name): string
+{
+    return (string) ($res['headers'][strtolower($name)][0] ?? '');
+}
+
+// ------------------------------------------------------------ 1. 迁移建表
+$tables = array_map(
+    static fn(array $r): string => (string) $r['name'],
+    Db::all("SELECT name FROM sqlite_master WHERE type='table' AND name LIKE 'shop_%' ORDER BY name")
+);
+$need = ['shop_coupons', 'shop_carts', 'shop_orders', 'shop_order_items', 'shop_products', 'shop_settings'];
+$missing = array_diff($need, $tables);
+ok('迁移 040 建出全部 shop_* 表', $missing === [], 'missing=' . implode(',', $missing));
+
+// ------------------------------------------------------------ 2. 造站点（域测直接造，绕开 HTTP）
+$stamp = substr((string) time(), -6) . Str::rand(3);
+$ownerId = (string) Db::val("SELECT id FROM users WHERE role = 'owner' ORDER BY created_at ASC LIMIT 1");
+if ($ownerId === '') {
+    $ownerId = Str::ulid();
+    Db::insert('users', [
+        'id' => $ownerId,
+        'email' => 'shop-' . $stamp . '@example.test',
+        'password_hash' => password_hash('x', PASSWORD_DEFAULT),
+        'name' => 'shop tester',
+        'role' => 'owner',
+        'status' => 'active',
+        'created_at' => Str::now(),
+    ]);
+}
+$siteId = Str::ulid();
+Db::insert('sites', [
+    'id' => $siteId,
+    'owner_id' => $ownerId,
+    'slug' => 'shop-' . $stamp,
+    'name' => '商城回归站',
+    'locale' => 'zh-CN',
+    'status' => 'active',
+    'quota_media_bytes' => 1048576,
+    'rating' => Rating::GENERAL,
+    'deployment_mode' => Deployment::SAAS_SHARED,
+    'geo_mode' => GeoPolicy::OFF,
+    'created_at' => Str::now(),
+    'updated_at' => Str::now(),
+]);
+Db::insert('site_members', ['site_id' => $siteId, 'user_id' => $ownerId, 'role' => 'owner', 'created_at' => Str::now()]);
+
+// ------------------------------------------------------------ 3. 领域层 CRUD
+$p = Shop::create($siteId, ['name' => '测试商品 A', 'price_cents' => '1990', 'stock' => '3', 'sku' => 'sku-a', 'attrs' => ['颜色' => '红']]);
+ok('create 返回商品行', (string) ($p['id'] ?? '') !== '' && (int) $p['price_cents'] === 1990, 'id=' . (string) ($p['id'] ?? ''));
+ok('slug 由名称生成', (string) ($p['slug'] ?? '') !== '', 'slug=' . (string) ($p['slug'] ?? ''));
+ok('attrs 序列化', json_decode((string) ($p['attrs_json'] ?? '{}'), true) === ['颜色' => '红']);
+
+$got = Shop::bySlug($siteId, (string) $p['slug']);
+ok('bySlug 取到', $got !== null && (string) $got['id'] === (string) $p['id']);
+
+$up = Shop::update($siteId, (string) $p['id'], ['price_cents' => '2500', 'stock' => '0', 'summary' => 'x']);
+ok('update 价格/库存', (int) $up['price_cents'] === 2500 && (int) $up['stock'] === 0);
+
+$tg = Shop::toggle($siteId, (string) $p['id']);
+ok('toggle 下架', (int) $tg['enabled'] === 0);
+$tg2 = Shop::toggle($siteId, (string) $p['id']);
+ok('toggle 上架', (int) $tg2['enabled'] === 1);
+
+$p2 = Shop::create($siteId, ['name' => '测试商品 B', 'price_cents' => '0']);
+Shop::delete($siteId, (string) $p2['id']);
+ok('delete 软删后 bySlug/get 取不到', Shop::bySlug($siteId, (string) $p2['slug']) === null && Shop::get($siteId, (string) $p2['id']) === null);
+
+try {
+    Shop::create($siteId, ['name' => '  ']);
+    ok('空名被拦', false);
+} catch (HttpError $e) {
+    ok('空名被拦', $e->errorCode === 'SHOP_NAME_REQUIRED', 'code=' . $e->errorCode);
+}
+try {
+    Shop::create($siteId, ['name' => '负价', 'price_cents' => '-5']);
+    ok('负价被拦', false);
+} catch (HttpError $e) {
+    ok('负价被拦', $e->errorCode === 'SHOP_PRICE_INVALID', 'code=' . $e->errorCode);
+}
+
+$p3 = Shop::create($siteId, ['name' => '规格清洗', 'attrs' => ['k' . str_repeat('长', 80) => 'v', 'size' => 'XL']]);
+$attrs3 = json_decode((string) $p3['attrs_json'], true);
+ok('超 64 字规格键被截断/丢弃', isset($attrs3['size']) && (string) $attrs3['size'] === 'XL');
+
+// ------------------------------------------------------------ 4. 购物车（领域层）
+// Shop 内部用 writeCartCookie 同步 $_COOKIE，add/setQty/remove 串同一辆车；测试直接走 cookie 链。
+unset($_COOKIE['ac_shop_cart']);
+$c = Shop::add($siteId, (string) $p['id'], 2);
+ok('加购生成行 + 合计', (int) $c['count'] === 2 && (int) $c['total_cents'] === 5000, 'total=' . (string) $c['total_cents']);
+$c2 = Shop::setQty($siteId, (string) $p['id'], 5);
+ok('改量重算合计', (int) $c2['count'] === 5 && (int) $c2['total_cents'] === 12500, 'total=' . (string) $c2['total_cents']);
+$removed = Shop::remove($siteId, (string) $p['id']);
+ok('删除行清空车', (int) $removed['count'] === 0 && (int) $removed['total_cents'] === 0);
+
+// ------------------------------------------------------------ 5. 后台 HTTP
+$slug = 'shop-' . $stamp;
+$domain = 'shop-' . $stamp . '.test';
+Db::insert('domains', [
+    'id' => Str::ulid(),
+    'site_id' => $siteId,
+    'hostname' => $domain,
+    'role' => 'primary',
+    'is_primary' => 1,
+    'cf_status' => 'active',
+    'ssl_status' => 'active',
+    'created_at' => Str::now(),
+]);
+$token = Auth::startSession($ownerId);
+$session = 'ac_session=' . $token;
+$host = ['Host: ' . $domain];
+
+$anon = http2('GET', $base . '/admin/s/' . $slug . '/shop/products', $host);
+ok('未登录访问商品页跳登录', in_array($anon['status'], [302, 303], true) && str_contains(header1($anon, 'location'), '/login'), 'status=' . $anon['status']);
+
+$list = http2('GET', $base . '/admin/s/' . $slug . '/shop/products', array_merge($host, ['Cookie: ' . $session]));
+ok('登录后商品列表 200', $list['status'] === 200, 'status=' . $list['status'] . ' body=' . substr(preg_replace('/\s+/', ' ', strip_tags($list['body'])), 0, 120));
+ok('列表渲染已有商品', str_contains($list['body'], '测试商品 A') && str_contains($list['body'], 'shop/products/new'));
+ok('侧栏出现商城分组', str_contains($list['body'], 'data-group="shop"') && str_contains($list['body'], '商城'));
+
+preg_match('/name="_csrf" value="([0-9a-f]{32,64})"/', $list['body'], $cm);
+$csrf = (string) ($cm[1] ?? '');
+ok('列表页下发 CSRF', $csrf !== '');
+
+$cookie = 'Cookie: ' . $session;
+$mkPost = function (string $path, array $form) use ($base, $host, $cookie, $csrf, $domain): array {
+    $form['_csrf'] = $csrf;
+    return http2('POST', $base . $path, array_merge($host, [$cookie, 'Host: ' . $domain]), http_build_query($form));
+};
+
+$r = $mkPost('/admin/s/' . $slug . '/shop/products/new', [
+    'name' => 'HTTP 建的商品',
+    'price_cents' => '99.5',
+    'sku' => 'http-1',
+    'stock' => '-1',
+    'enabled' => '1',
+    'attrs[颜色][key]' => '颜色',
+    'attrs[颜色][value]' => '蓝',
+]);
+ok('HTTP 新建商品走 PRG', $r['status'] === 303 && str_contains(header1($r, 'location'), '/shop/products/'), 'status=' . $r['status'] . ' loc=' . header1($r, 'location'));
+$created = Db::one("SELECT * FROM shop_products WHERE site_id = ? AND name = ?", [$siteId, 'HTTP 建的商品']);
+ok('库里确有该商品且价格 99.5 元=9950 分', $created !== null && (int) $created['price_cents'] === 9950);
+ok('attrs 表单键值落库', json_decode((string) ($created['attrs_json'] ?? '{}'), true) === ['颜色' => '蓝']);
+
+$edit = http2('GET', $base . '/admin/s/' . $slug . '/shop/products/' . rawurlencode((string) $created['id']), array_merge($host, [$cookie, 'Host: ' . $domain]));
+ok('编辑页 200 且回填', $edit['status'] === 200 && str_contains($edit['body'], 'HTTP 建的商品'));
+
+$r = $mkPost('/admin/s/' . $slug . '/shop/products/' . rawurlencode((string) $created['id']), [
+    'name' => 'HTTP 改的名字',
+    'price_cents' => '88',
+    'sku' => 'http-1',
+    'stock' => '-1',
+    'enabled' => '1',
+]);
+ok('HTTP 保存走 PRG', $r['status'] === 303 && str_contains(header1($r, 'location'), 'ok='), 'loc=' . header1($r, 'location'));
+$upd = Shop::get($siteId, (string) $created['id']);
+ok('改名+改价生效', (string) ($upd['name'] ?? '') === 'HTTP 改的名字' && (int) ($upd['price_cents'] ?? 0) === 8800);
+
+$r = $mkPost('/admin/s/' . $slug . '/shop/products/' . rawurlencode((string) $created['id']) . '/toggle', []);
+$st1 = (int) (Shop::get($siteId, (string) $created['id'])['enabled'] ?? 0);
+$r = $mkPost('/admin/s/' . $slug . '/shop/products/' . rawurlencode((string) $created['id']) . '/toggle', []);
+$st2 = (int) (Shop::get($siteId, (string) $created['id'])['enabled'] ?? 0);
+ok('上下架切换', $st1 + $st2 === 1, "states={$st1},{$st2}");
+
+$r = $mkPost('/admin/s/' . $slug . '/shop/products/' . rawurlencode((string) $created['id']) . '/delete', []);
+ok('HTTP 删除走 PRG', $r['status'] === 303 && str_contains(header1($r, 'location'), 'ok='), 'loc=' . header1($r, 'location'));
+ok('删除后列表不再显示', !str_contains(http2('GET', $base . '/admin/s/' . $slug . '/shop/products', array_merge($host, [$cookie, 'Host: ' . $domain]))['body'], 'HTTP 改的名字'));
+
+// ------------------------------------------------------------ 6. 结算下单 / 订单状态机 / 优惠券 / 运费 / 前台路由
+$cp = Shop::createCoupon($siteId, ['code' => 'HALF', 'type' => 'percent', 'value' => '50', 'min_total_cents' => '10000', 'enabled' => '1']);
+ok('建券成功', (string) ($cp['id'] ?? '') !== '', 'id=' . (string) ($cp['id'] ?? ''));
+
+$cpBad = null;
+try {
+    Shop::createCoupon($siteId, ['code' => 'HALF', 'type' => 'fixed', 'value' => '100']);
+} catch (HttpError $e) {
+    $cpBad = $e;
+}
+ok('重复券码被拦', $cpBad instanceof HttpError && $cpBad->errorCode === 'SHOP_COUPON_EXISTS');
+
+// 前台路由：登录站点（Host 头）+ 建一个上架商品（限量库存，便于验证扣减）
+$pB = Shop::create($siteId, ['name' => '前台商品', 'price_cents' => '20000', 'stock' => '5', 'enabled' => '1']);
+$siteRow = ['id' => $siteId, 'slug' => $slug, 'name' => '商城回归站', 'locale' => 'zh-CN', 'status' => 'active', 'owner_id' => $ownerId, 'created_at' => Str::now()];
+
+$shopList = http2('GET', $base . '/shop', $host);
+ok('前台 /shop 200', $shopList['status'] === 200, 'status=' . $shopList['status']);
+ok('/shop 渲染商品列表', str_contains($shopList['body'], '前台商品') && str_contains($shopList['body'], '/shop/'));
+
+$det = http2('GET', $base . '/shop/' . rawurlencode((string) $pB['slug']), $host);
+ok('前台 /shop/{slug} 200 且含加购', $det['status'] === 200 && str_contains($det['body'], '加入购物车') && str_contains($det['body'], '/shop/cart/add'), 'status=' . $det['status']);
+
+$cartPage = http2('GET', $base . '/cart', $host);
+ok('前台 /cart 200', $cartPage['status'] === 200, 'status=' . $cartPage['status']);
+$coPage = http2('GET', $base . '/checkout', $host);
+ok('前台 /checkout 200', $coPage['status'] === 200, 'status=' . $coPage['status']);
+
+// 模板标签渲染
+$t1 = TemplateTags::expand('[[shop:products list=4]]', $siteRow);
+ok('模板标签 [[shop:products]] 渲染列表', str_contains($t1, '前台商品'), 'out=' . substr($t1, 0, 80));
+$t2 = TemplateTags::expand('[[shop:product ' . $pB['slug'] . ']]', $siteRow);
+ok('模板标签 [[shop:product <slug>]] 渲染详情', str_contains($t2, '加入购物车') && str_contains($t2, '前台商品'), 'out=' . substr(strip_tags($t2), 0, 120));
+$t3 = TemplateTags::expand('[[shop:cart]]', $siteRow);
+ok('模板标签 [[shop:cart]] 渲染（空车提示）', str_contains($t3, '购物车') && str_contains($t3, '空'));
+
+// 领域层下单：造车 → 下单（含券 + 运费）。cookie token 串起购物车（Shop::add 内部写 cookie）。
+Shop::setSetting($siteId, 'shipping_mode', 'flat');
+Shop::setSetting($siteId, 'shipping_flat_cents', '500');
+$oc = Shop::add($siteId, (string) $pB['id'], 1);
+$beforeStock = (int) Shop::get($siteId, (string) $pB['id'])['stock'];
+$order = Shop::checkout($siteId, [
+    'name' => '测试买家', 'email' => 'buyer-' . $stamp . '@example.test', 'phone' => '13800000000',
+    'address' => '测试路 1 号', 'city' => '杭州', 'coupon' => 'HALF',
+]);
+ok('下单成功返回订单', (string) ($order['id'] ?? '') !== '' && (string) $order['status'] === 'pending', 'order_no=' . (string) ($order['order_no'] ?? ''));
+ok('订单金额拆分（商品 200.00 - 券 50% = 100.00 + 运费 5.00 = 105.00）', (int) $order['items_total_cents'] === 20000 && (int) $order['discount_cents'] === 10000 && (int) $order['shipping_cents'] === 500 && (int) $order['total_cents'] === 10500, json_encode([
+    'items' => $order['items_total_cents'], 'disc' => $order['discount_cents'], 'ship' => $order['shipping_cents'], 'total' => $order['total_cents'],
+]));
+$afterStock = (int) Shop::get($siteId, (string) $pB['id'])['stock'];
+ok('下单扣减库存', $afterStock === $beforeStock - 1, "before={$beforeStock} after={$afterStock}");
+$used = Shop::coupon($siteId, 'HALF');
+ok('优惠券核销 used_count +1', (int) ($used['used_count'] ?? 0) === 1);
+
+// 幂等：同车重复下单（车已清 → 走新逻辑会报空车；改验 pending 幂等需同 cart 同 email，构造新单前清车已删 cart，故验状态机为主）
+$ord2 = Shop::setOrderStatus($siteId, (string) $order['id'], 'paid', '线下转账');
+ok('订单 pending→paid', (string) ($ord2['status'] ?? '') === 'paid', 'status=' . (string) ($ord2['status'] ?? ''));
+$ord3 = Shop::setOrderStatus($siteId, (string) $order['id'], 'shipped', 'SF123');
+ok('订单 paid→shipped + 单号', (string) ($ord3['status'] ?? '') === 'shipped' && (string) $ord3['tracking_no'] === 'SF123');
+try {
+    Shop::setOrderStatus($siteId, (string) $order['id'], 'paid');
+    ok('非法状态流转被拦', false);
+} catch (HttpError $e) {
+    ok('非法状态流转被拦', $e->errorCode === 'SHOP_ORDER_STATUS_INVALID', 'code=' . $e->errorCode);
+}
+
+try {
+    Shop::setOrderStatus($siteId, (string) $order['id'], 'cancelled');
+    ok('shipped 不可取消被拦', false);
+} catch (HttpError $e) {
+    ok('shipped 不可取消被拦', $e->errorCode === 'SHOP_ORDER_STATUS_INVALID', 'code=' . $e->errorCode);
+}
+
+// 取消回补库存
+$pC = Shop::create($siteId, ['name' => '取消测商品', 'price_cents' => '1000', 'stock' => '5', 'enabled' => '1']);
+Shop::add($siteId, (string) $pC['id'], 1);
+$ordX = Shop::checkout($siteId, ['name' => '甲', 'email' => 'cancel-' . $stamp . '@example.test']);
+$stockBefore = (int) Shop::get($siteId, (string) $pC['id'])['stock'];
+$ordXc = Shop::setOrderStatus($siteId, (string) $ordX['id'], 'cancelled');
+$stockAfter = (int) Shop::get($siteId, (string) $pC['id'])['stock'];
+ok('取消订单回补库存', $stockAfter === $stockBefore + 1, "before={$stockBefore} after={$stockAfter}");
+
+// 库存超卖防护：限量 1，两单串行下单（第一单成功后重新加购再下第二单）
+$pD = Shop::create($siteId, ['name' => '限量品', 'price_cents' => '100', 'stock' => '1', 'enabled' => '1']);
+Shop::add($siteId, (string) $pD['id'], 1);
+$okFirst = true;
+try {
+    Shop::checkout($siteId, ['name' => '先者', 'email' => 'first-' . $stamp . '@example.test']);
+} catch (HttpError) {
+    $okFirst = false;
+}
+Shop::add($siteId, (string) $pD['id'], 1);
+$secondErr = null;
+try {
+    Shop::checkout($siteId, ['name' => '后者', 'email' => 'second-' . $stamp . '@example.test']);
+} catch (HttpError $e) {
+    $secondErr = $e;
+}
+$finalStock = (int) Shop::get($siteId, (string) $pD['id'])['stock'];
+ok('限量 1 防超卖（第二单被拦、库存不 <0）', $okFirst && $secondErr instanceof HttpError && $secondErr->errorCode === 'SHOP_STOCK_SHORT' && $finalStock === 0, 'final=' . $finalStock);
+
+// 运费策略
+Shop::setSetting($siteId, 'shipping_mode', 'threshold_free');
+Shop::setSetting($siteId, 'free_threshold_cents', '10000');
+ok('满额免邮：达门槛运费 0', Shop::shippingCents($siteId, 10000, 1) === 0);
+ok('满额免邮：未达门槛收固定运费', Shop::shippingCents($siteId, 5000, 1) === 500);
+ok('包邮模式运费 0', (function () use ($siteId): int {
+    Shop::setSetting($siteId, 'shipping_mode', 'free');
+    $r = Shop::shippingCents($siteId, 100, 3);
+    Shop::setSetting($siteId, 'shipping_mode', 'flat');
+    return $r;
+})() === 0);
+
+// ------------------------------------------------------------ 汇总
+fwrite(STDOUT, "\n---- {$pass} passed, {$fail} failed ----\n");
+if ($fail > 0) {
+    foreach ($failures as $f) {
+        fwrite(STDOUT, "  ! {$f}\n");
+    }
+    exit(1);
+}
+exit(0);

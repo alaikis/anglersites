@@ -118,6 +118,10 @@ final class TemplateTags
             ['tag' => '[[field:title variant=hero-title]]', 'desc' => '通用参数：用分身覆盖这个标签的结果'],
             ['tag' => '[[field:title when="device=mobile"]]', 'desc' => '通用参数：条件成立才输出（支持 soul:名称 与 ! 取反）'],
             ['tag' => '[[page:hero-fb when="soul:fb-ad-target"]]', 'desc' => '引用 pages 条目 body（发布快照，支持 when/variant/嵌套标签）'],
+            ['tag' => '[[shop:products list=8]]', 'desc' => '商品列表（商城启用时渲染）；list 控制条数'],
+            ['tag' => '[[shop:product <slug>]]', 'desc' => '单个商品详情（含加购按钮）'],
+            ['tag' => '[[shop:cart]]', 'desc' => '当前购物车（游客 cookie 隔离，按站点）'],
+            ['tag' => '[[shop:checkout]]', 'desc' => '结算表单（收件信息 + 优惠券 + 运费）'],
         ];
     }
 
@@ -209,10 +213,40 @@ final class TemplateTags
             'list' => self::listTag($ref, $args, $site, $cls),
             'media' => self::mediaTag($ref, $args, $site, $cls, $locale),
             'page' => self::pageTag($ref, $args, $site, $ctx, $entry, $tokens, $cls, $locale),
+            'shop' => self::shopTag($ref, $args, $site),
             default => in_array($tag, self::LEGACY, true)
                 ? Shortcodes::render($raw, $site)
                 : $raw,
         };
+    }
+
+    /** 商城标签：[[shop:products list=8]] / [[shop:product <slug>]] / [[shop:cart]] / [[shop:checkout]] */
+    private static function shopTag(string $ref, array $args, array $site): string
+    {
+        if (!class_exists('Shop')) {
+            return '';
+        }
+        $ref = strtolower(trim($ref));
+        switch ($ref) {
+            case 'products':
+            case 'list':
+                return Shop::productsListHtml($site, $args);
+            case 'cart':
+                return Shop::cartHtml($site);
+            case 'checkout':
+                return Shop::checkoutHtml($site);
+            case 'product':
+                // [[shop:product <slug>]]：slug 是 args 的第一个 key（裸 token）
+                $slug = '';
+                foreach ($args as $k => $_v) {
+                    $slug = $k;
+                    break;
+                }
+                return $slug !== '' ? Shop::productDetailHtml($site, $slug) : '';
+            default:
+                // [[shop:<slug>]]：ref 即商品 slug
+                return Shop::productDetailHtml($site, $ref);
+        }
     }
 
     private static function fieldTag(string $ref, array $args, ?array $entry, ?array $term, array $ctx, string $cls): string

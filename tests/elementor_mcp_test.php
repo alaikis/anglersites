@@ -337,7 +337,7 @@ ok('element_module_snapshot 条目节点快照', ($ebSnap['ok'] ?? false) === tr
 
 echo "\n== 6. 权限 scope 与未认证 ==\n";
 $noAuth = mcpRequest($mcpUrl, 'Bearer invalid-token', 'tools/call', ['name' => 'element_template_list', 'arguments' => []]);
-ok('无有效令牌 tools/call 报错', isset($noAuth['error']) && (str_contains((string) ($noAuth['error']['message'] ?? ''), '未认证') || str_contains((string) ($noAuth['error']['message'] ?? ''), '凭据')), json_encode($noAuth, JSON_UNESCAPED_UNICODE));
+ok('无有效令牌 tools/call 报错', isset($noAuth['error']) && (str_contains((string) ($noAuth['error']['message'] ?? ''), '鉴权失败：令牌无效或已被撤销') || str_contains((string) ($noAuth['error']['message'] ?? ''), '鉴权失败：未收到 Authorization 头') || str_contains((string) ($noAuth['error']['message'] ?? ''), '鉴权失败：Authorization 头格式不对')), json_encode($noAuth, JSON_UNESCAPED_UNICODE));
 $roWrite = mcpTool($mcpUrl, $roAuth, 'element_template_create', [
     'kind' => 'library', 'type' => 'section', 'name' => 'RO Should Fail', 'doc' => mcpDoc('RO'),
 ]);

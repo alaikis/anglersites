@@ -1,0 +1,1074 @@
+<?php
+declare(strict_types=1);
+
+/**
+ * 电商能力（WooCommerce 式）：商品目录 / 购物车 / 优惠券。
+ *
+ * 金额一律整数分；全部按 site_id 隔离；查询必须带 site_id。
+ * 商品是独立实体（shop_products），不复用 entries 内容模型。
+ * 购物车：游客签名 cookie 携带 cart token → shop_carts（items_json）。
+ *
+ * 订单/结算在后续交付拆分中接入（见 docs/superpowers/specs/2026-12-29-woo-cart-design.md）。
+ *
+ * 依赖：Support（Db/Str/Req/Res/HttpError）、Notifications、Render（sanitizeHtml）。
+ */
+final class Shop
+{
+    private const CART_COOKIE = 'ac_shop_cart';
+    private const CART_TTL = 30 * 86400;
+
+    /* ---------------- 站点商城设置（键值） ---------------- */
+
+    /** 取站点商城设置（未设置给默认值） */
+    public static function settings(string $siteId): array
+    {
+        $rows = Db::all('SELECT `key`, `value` FROM shop_settings WHERE site_id = ?', [$siteId]);
+        $map = [];
+        foreach ($rows as $r) {
+            $map[(string) $r['key']] = (string) $r['value'];
+        }
+        $def = [
+            'enabled' => '1',
+            'currency' => 'CNY',
+            'shipping_mode' => 'flat', // free | flat | per_item | threshold_free
+            'shipping_flat_cents' => '0',
+            'shipping_per_item_cents' => '0',
+            'free_threshold_cents' => '0',
+            'notify_on_order' => '1',
+        ];
+        foreach ($def as $k => $v) {
+            if (!array_key_exists($k, $map)) {
+                $map[$k] = $v;
+            }
+        }
+        return $map;
+    }
+
+    public static function setSetting(string $siteId, string $key, string $value): void
+    {
+        $now = Str::now();
+        Db::q(
+            'INSERT INTO shop_settings (site_id, `key`, `value`, updated_at) VALUES (?, ?, ?, ?)
+             ON CONFLICT(site_id, `key`) DO UPDATE SET `value` = excluded.`value`, updated_at = excluded.updated_at',
+            [$siteId, $key, $value, $now]
+        );
+    }
+
+    /** 站点下单开关（shop_settings.enabled，默认开） */
+    public static function enabled(string $siteId): bool
+    {
+        return self::settings($siteId)['enabled'] === '1';
+    }
+
+    /* ---------------- 商品 ---------------- */
+
+    /** 站点商品（含已停用/已删；前台展示再过滤 enabled 与 deleted_at） */
+    public static function list(string $siteId, bool $includeDeleted = false, bool $onlyEnabled = false): array
+    {
+        $sql = 'SELECT * FROM shop_products WHERE site_id = ?';
+        $args = [$siteId];
+        if (!$includeDeleted) {
+            $sql .= ' AND deleted_at IS NULL';
+        }
+        if ($onlyEnabled) {
+            $sql .= ' AND enabled = 1';
+        }
+        $sql .= ' ORDER BY sort_order ASC, created_at DESC';
+        return Db::all($sql, $args);
+    }
+
+    /** 按 slug 取商品（未删；$enabledOnly 时要求上架） */
+    public static function bySlug(string $siteId, string $slug, bool $enabledOnly = false): ?array
+    {
+        $sql = 'SELECT * FROM shop_products WHERE site_id = ? AND slug = ? AND deleted_at IS NULL';
+        if ($enabledOnly) {
+            $sql .= ' AND enabled = 1';
+        }
+        return Db::one($sql, [$siteId, $slug]);
+    }
+
+    public static function get(string $siteId, string $id): ?array
+    {
+        return Db::one('SELECT * FROM shop_products WHERE id = ? AND site_id = ? AND deleted_at IS NULL', [$id, $siteId]);
+    }
+
+    /** 建商品。返回新行；slug 冲突时自动加序号。 */
+    public static function create(string $siteId, array $in): array
+    {
+        $name = trim((string) ($in['name'] ?? ''));
+        if ($name === '') {
+            throw new HttpError('商品名称不能为空', 422, 'SHOP_NAME_REQUIRED');
+        }
+        $price = self::toInt((string) ($in['price_cents'] ?? '0'));
+        if ($price < 0) {
+            throw new HttpError('价格不能为负', 422, 'SHOP_PRICE_INVALID');
+        }
+        $stock = self::toInt((string) ($in['stock'] ?? '-1'));
+        if ($stock < -1) {
+            $stock = -1;
+        }
+        $sku = strtoupper(trim((string) ($in['sku'] ?? '')));
+        $currency = strtoupper(trim((string) ($in['currency'] ?? ''))) !== ''
+            ? strtoupper(trim((string) $in['currency'])) : self::settings($siteId)['currency'];
+
+        $baseSlug = Str::slug((string) ($in['slug'] ?? ''));
+        if ($baseSlug === '') {
+            $baseSlug = Str::slug($name);
+        }
+        $slug = $baseSlug;
+        $i = 1;
+        while (Db::one('SELECT id FROM shop_products WHERE site_id = ? AND slug = ? AND deleted_at IS NULL', [$siteId, $slug])) {
+            $slug = $baseSlug . '-' . (++$i);
+        }
+
+        $id = Str::ulid();
+        Db::insert('shop_products', [
+            'id' => $id,
+            'site_id' => $siteId,
+            'slug' => $slug,
+            'name' => mb_substr($name, 0, 200),
+            'summary' => mb_substr(trim((string) ($in['summary'] ?? '')), 0, 500),
+            'body_html' => (string) ($in['body_html'] ?? ''),
+            'price_cents' => $price,
+            'currency' => $currency !== '' ? $currency : 'CNY',
+            'sku' => mb_substr($sku, 0, 64),
+            'stock' => $stock,
+            'weight_g' => max(0, self::toInt((string) ($in['weight_g'] ?? '0'))),
+            'attrs_json' => json_encode(self::cleanAttrs($in['attrs'] ?? []), JSON_UNESCAPED_UNICODE),
+            'enabled' => array_key_exists('enabled', $in) ? (empty($in['enabled']) ? 0 : 1) : 1,
+            'sort_order' => self::toInt((string) ($in['sort_order'] ?? '0')),
+        ]);
+        return (array) self::get($siteId, $id);
+    }
+
+    public static function update(string $siteId, string $id, array $in): array
+    {
+        $row = self::get($siteId, $id);
+        if (!$row) {
+            throw new HttpError('商品不存在', 404, 'SHOP_NOT_FOUND');
+        }
+        $patch = [];
+        if (array_key_exists('name', $in)) {
+            $n = trim((string) $in['name']);
+            if ($n === '') {
+                throw new HttpError('商品名称不能为空', 422, 'SHOP_NAME_REQUIRED');
+            }
+            $patch['name'] = mb_substr($n, 0, 200);
+        }
+        if (array_key_exists('summary', $in)) {
+            $patch['summary'] = mb_substr(trim((string) $in['summary']), 0, 500);
+        }
+        if (array_key_exists('body_html', $in)) {
+            $patch['body_html'] = (string) $in['body_html'];
+        }
+        if (array_key_exists('price_cents', $in)) {
+            $p = self::toInt((string) $in['price_cents']);
+            if ($p < 0) {
+                throw new HttpError('价格不能为负', 422, 'SHOP_PRICE_INVALID');
+            }
+            $patch['price_cents'] = $p;
+        }
+        if (array_key_exists('currency', $in)) {
+            $c = strtoupper(trim((string) $in['currency']));
+            if ($c !== '') {
+                $patch['currency'] = $c;
+            }
+        }
+        if (array_key_exists('sku', $in)) {
+            $patch['sku'] = mb_substr(strtoupper(trim((string) $in['sku'])), 0, 64);
+        }
+        if (array_key_exists('stock', $in)) {
+            $s = self::toInt((string) $in['stock']);
+            $patch['stock'] = $s < -1 ? -1 : $s;
+        }
+        if (array_key_exists('weight_g', $in)) {
+            $patch['weight_g'] = max(0, self::toInt((string) $in['weight_g']));
+        }
+        if (array_key_exists('attrs', $in)) {
+            $patch['attrs_json'] = json_encode(self::cleanAttrs($in['attrs']), JSON_UNESCAPED_UNICODE);
+        }
+        if (array_key_exists('enabled', $in)) {
+            $patch['enabled'] = empty($in['enabled']) ? 0 : 1;
+        }
+        if (array_key_exists('sort_order', $in)) {
+            $patch['sort_order'] = self::toInt((string) $in['sort_order']);
+        }
+        if ($patch !== []) {
+            $patch['updated_at'] = Str::now();
+            Db::update('shop_products', $patch, 'id = :id AND site_id = :site_id', ['id' => $id, 'site_id' => $siteId]);
+        }
+        return (array) self::get($siteId, $id);
+    }
+
+    public static function delete(string $siteId, string $id): void
+    {
+        if (!self::get($siteId, $id)) {
+            throw new HttpError('商品不存在', 404, 'SHOP_NOT_FOUND');
+        }
+        Db::q('UPDATE shop_products SET deleted_at = ? WHERE id = ? AND site_id = ?', [Str::now(), $id, $siteId]);
+    }
+
+    public static function toggle(string $siteId, string $id): array
+    {
+        $row = self::get($siteId, $id);
+        if (!$row) {
+            throw new HttpError('商品不存在', 404, 'SHOP_NOT_FOUND');
+        }
+        $next = empty($row['enabled']) ? 1 : 0;
+        Db::q('UPDATE shop_products SET enabled = ?, updated_at = ? WHERE id = ? AND site_id = ?', [$next, Str::now(), $id, $siteId]);
+        $fresh = self::get($siteId, $id);
+        return $fresh !== null ? $fresh : $row;
+    }
+
+    /** 规格键值清洗：最多 12 项，key/value 各 64 字 */
+    public static function cleanAttrs(mixed $in): array
+    {
+        if (!is_array($in)) {
+            return [];
+        }
+        $out = [];
+        $n = 0;
+        foreach ($in as $k => $v) {
+            if ($n >= 12) {
+                break;
+            }
+            $k = trim((string) $k);
+            $v = trim((string) (is_array($v) ? ($v['value'] ?? '') : $v));
+            if ($k === '' || mb_strlen($k) > 64) {
+                continue;
+            }
+            $out[mb_substr($k, 0, 64)] = mb_substr($v, 0, 64);
+            $n++;
+        }
+        return $out;
+    }
+
+    /** 商品金额展示：分 → 币符 + 两位小数 */
+    public static function priceLabel(array $product, ?string $currency = null): string
+    {
+        $c = $currency ?: (string) ($product['currency'] ?? 'CNY');
+        $cents = (int) ($product['price_cents'] ?? 0);
+        return $c . ' ' . number_format($cents / 100, 2);
+    }
+
+    /* ---------------- 购物车 ---------------- */
+
+    /** 当前请求的购物车（无则返回空车；siteId 限定本站） */
+    public static function cartOf(string $siteId): array
+    {
+        $token = trim((string) (Req::cookie(self::CART_COOKIE) ?? ''));
+        $cart = null;
+        if ($token !== '') {
+            $cart = Db::one('SELECT * FROM shop_carts WHERE id = ? AND site_id = ? AND deleted_at IS NULL', [$token, $siteId]);
+        }
+        if (!$cart) {
+            return ['id' => '', 'items' => [], 'lines' => [], 'count' => 0, 'total_cents' => 0, 'currency' => self::settings($siteId)['currency']];
+        }
+        return self::hydrate((array) $cart);
+    }
+
+    /** 建/取得一个可写购物车（游客），并签 cookie。返回车数据 + cookie 是否变更 */
+    public static function ensureCart(string $siteId): array
+    {
+        $cur = self::cartOf($siteId);
+        if ($cur['id'] !== '') {
+            return ['cart' => $cur, 'changed' => false];
+        }
+        $id = Str::ulid();
+        Db::insert('shop_carts', ['id' => $id, 'site_id' => $siteId, 'items_json' => '[]', 'created_at' => Str::now(), 'updated_at' => Str::now()]);
+        self::writeCartCookie($id);
+        return ['cart' => self::hydrate(['id' => $id, 'site_id' => $siteId, 'items_json' => '[]']), 'changed' => true];
+    }
+
+    /** 加购。$productId 必须属于该站点且未删；qty 1..99。返回新购物车。 */
+    public static function add(string $siteId, string $productId, int $qty = 1): array
+    {
+        $qty = max(1, min(99, $qty));
+        $product = self::get($siteId, $productId);
+        if (!$product) {
+            throw new HttpError('商品不存在或已删除', 404, 'SHOP_NOT_FOUND');
+        }
+        if ((int) $product['enabled'] !== 1) {
+            throw new HttpError('商品已下架，不可加购', 422, 'SHOP_PRODUCT_UNAVAILABLE');
+        }
+        $r = self::ensureCart($siteId);
+        $cart = $r['cart'];
+        $items = [];
+        $found = false;
+        foreach ($cart['items'] as $line) {
+            if ((string) ($line['product_id'] ?? '') === $productId) {
+                $line['qty'] = min(99, (int) ($line['qty'] ?? 1) + $qty);
+                $items[] = $line;
+                $found = true;
+            }
+        }
+        if (!$found) {
+            $items[] = ['product_id' => $productId, 'qty' => $qty];
+        }
+        return self::putItems($siteId, $cart['id'], $items);
+    }
+
+    /** 改某行数量；qty=0 表示删除该行 */
+    public static function setQty(string $siteId, string $productId, int $qty): array
+    {
+        $r = self::ensureCart($siteId);
+        $cart = $r['cart'];
+        $items = [];
+        foreach ($cart['items'] as $line) {
+            if ((string) ($line['product_id'] ?? '') !== $productId) {
+                $items[] = $line;
+                continue;
+            }
+            if ($qty > 0) {
+                $line['qty'] = max(1, min(99, $qty));
+                $items[] = $line;
+            }
+        }
+        return self::putItems($siteId, $cart['id'], $items);
+    }
+
+    public static function remove(string $siteId, string $productId): array
+    {
+        return self::setQty($siteId, $productId, 0);
+    }
+
+    /** 清空（软删当前车） */
+    public static function clear(string $siteId): array
+    {
+        $cur = self::cartOf($siteId);
+        if ($cur['id'] !== '') {
+            Db::q('UPDATE shop_carts SET deleted_at = ?, items_json = ?, updated_at = ? WHERE id = ? AND site_id = ?',
+                [Str::now(), '[]', Str::now(), $cur['id'], $siteId]);
+        }
+        self::writeCartCookie('');
+        return ['id' => '', 'items' => [], 'lines' => [], 'count' => 0, 'total_cents' => 0, 'currency' => self::settings($siteId)['currency']];
+    }
+
+    /** 车数据 + 商品行 + 合计（金额分） */
+    private static function putItems(string $siteId, string $cartId, array $items): array
+    {
+        $clean = [];
+        foreach ($items as $it) {
+            $pid = (string) ($it['product_id'] ?? '');
+            $q = max(1, min(99, (int) ($it['qty'] ?? 1)));
+            if ($pid !== '') {
+                $clean[] = ['product_id' => $pid, 'qty' => $q];
+            }
+        }
+        Db::q('UPDATE shop_carts SET items_json = ?, updated_at = ? WHERE id = ? AND site_id = ?',
+            [json_encode($clean, JSON_UNESCAPED_UNICODE), Str::now(), $cartId, $siteId]);
+        $r = self::hydrate(['id' => $cartId, 'site_id' => $siteId, 'items_json' => json_encode($clean)]);
+        // 前台加购/改量后刷新 cookie 值（新 token 或保持）
+        self::writeCartCookie($cartId);
+        return $r;
+    }
+
+    /** 写购物车 cookie（Web 下发 Set-Cookie；同时同步 $_COOKIE 供 CLI/测试复用同一车） */
+    private static function writeCartCookie(string $cartId): void
+    {
+        $_COOKIE[self::CART_COOKIE] = $cartId;
+        if (PHP_SAPI !== 'cli') {
+            if ($cartId === '') {
+                setcookie(self::CART_COOKIE, '', ['expires' => time() - 3600, 'path' => '/', 'httponly' => true, 'samesite' => 'Lax']);
+            } else {
+                setcookie(self::CART_COOKIE, $cartId, [
+                    'expires' => time() + self::CART_TTL,
+                    'path' => '/',
+                    'httponly' => true,
+                    'samesite' => 'Lax',
+                ]);
+            }
+        }
+    }
+
+    /** 把 cart 行展开为带商品信息的行 + 合计 */
+    public static function hydrate(array $cart): array
+    {
+        $siteId = (string) ($cart['site_id'] ?? '');
+        $raw = json_decode((string) ($cart['items_json'] ?? '[]'), true);
+        if (!is_array($raw)) {
+            $raw = [];
+        }
+        $lines = [];
+        $count = 0;
+        $total = 0;
+        foreach ($raw as $it) {
+            $pid = (string) ($it['product_id'] ?? '');
+            $qty = max(1, min(99, (int) ($it['qty'] ?? 1)));
+            $p = $pid !== '' ? self::get($siteId, $pid) : null;
+            if (!$p) {
+                continue; // 商品被删/下架：静默剔除
+            }
+            $lineTotal = (int) $p['price_cents'] * $qty;
+            $lines[] = [
+                'product_id' => $pid,
+                'slug' => (string) $p['slug'],
+                'name' => (string) $p['name'],
+                'sku' => (string) $p['sku'],
+                'unit_price_cents' => (int) $p['price_cents'],
+                'currency' => (string) $p['currency'],
+                'qty' => $qty,
+                'line_total_cents' => $lineTotal,
+                'attrs' => json_decode((string) $p['attrs_json'], true) ?: [],
+            ];
+            $count += $qty;
+            $total += $lineTotal;
+        }
+        return [
+            'id' => (string) ($cart['id'] ?? ''),
+            'items' => $lines,
+            'lines' => $lines,
+            'count' => $count,
+            'total_cents' => $total,
+            'currency' => self::settings($siteId)['currency'],
+        ];
+    }
+
+    /* ---------------- 优惠券（校验 + 核销；后台管理在后续拆分） ---------------- */
+
+    /** 校验优惠券：返回 ['ok'=>bool,'code'=>?string,'type'=>?string,'value'=>int,'discount_cents'=>int] */
+    public static function validateCoupon(string $siteId, string $code, int $itemsTotalCents): array
+    {
+        $code = strtoupper(trim($code));
+        if ($code === '') {
+            return ['ok' => false, 'code' => '', 'type' => '', 'value' => 0, 'discount_cents' => 0];
+        }
+        $row = Db::one('SELECT * FROM shop_coupons WHERE site_id = ? AND upper(code) = ? AND enabled = 1 AND deleted_at IS NULL', [$siteId, $code]);
+        if (!$row) {
+            return ['ok' => false, 'code' => $code, 'type' => '', 'value' => 0, 'discount_cents' => 0];
+        }
+        $now = gmdate('Y-m-d H:i:s');
+        if (!empty($row['starts_at']) && (string) $row['starts_at'] > $now) {
+            return ['ok' => false, 'code' => $code, 'type' => '', 'value' => 0, 'discount_cents' => 0];
+        }
+        if (!empty($row['ends_at']) && (string) $row['ends_at'] <= $now) {
+            return ['ok' => false, 'code' => $code, 'type' => '', 'value' => 0, 'discount_cents' => 0];
+        }
+        $minTotal = (int) ($row['min_total_cents'] ?? 0);
+        if ($itemsTotalCents < $minTotal) {
+            return ['ok' => false, 'code' => $code, 'type' => '', 'value' => 0, 'discount_cents' => 0];
+        }
+        $maxUses = (int) ($row['max_uses'] ?? 0);
+        if ($maxUses > 0 && (int) ($row['used_count'] ?? 0) >= $maxUses) {
+            return ['ok' => false, 'code' => $code, 'type' => '', 'value' => 0, 'discount_cents' => 0];
+        }
+        $type = (string) $row['type'];
+        $value = (int) $row['value'];
+        if ($type === 'percent') {
+            $value = max(0, min(100, $value));
+            $discount = intdiv($itemsTotalCents * $value, 100);
+        } else {
+            $discount = min($value, $itemsTotalCents);
+        }
+        return ['ok' => $discount > 0 || ($type === 'percent' && $value === 0), 'code' => (string) $row['code'], 'type' => $type, 'value' => $value, 'discount_cents' => $discount];
+    }
+
+    /* ---------------- 优惠券管理（拆分 4/6：后台 CRUD） ---------------- */
+
+    /** 站点全部优惠券（未删；含停用） */
+    public static function coupons(string $siteId): array
+    {
+        return Db::all('SELECT * FROM shop_coupons WHERE site_id = ? AND deleted_at IS NULL ORDER BY created_at DESC', [$siteId]);
+    }
+
+    public static function coupon(string $siteId, string $idOrCode): ?array
+    {
+        $row = Db::one('SELECT * FROM shop_coupons WHERE site_id = ? AND ((id = ?) OR (upper(code) = upper(?))) AND deleted_at IS NULL',
+            [$siteId, $idOrCode, $idOrCode]);
+        return $row;
+    }
+
+    /** 建券。type ∈ {percent,fixed}；value：percent 0-100，fixed 为分。 */
+    public static function createCoupon(string $siteId, array $in): array
+    {
+        $code = strtoupper(trim((string) ($in['code'] ?? '')));
+        if ($code === '' || !preg_match('/^[A-Z0-9_-]{3,32}$/', $code)) {
+            throw new HttpError('券码需为 3-32 位大写字母/数字/-/_', 422, 'SHOP_COUPON_CODE_INVALID');
+        }
+        if (Db::one('SELECT id FROM shop_coupons WHERE site_id = ? AND upper(code) = ? AND deleted_at IS NULL', [$siteId, $code])) {
+            throw new HttpError('券码已存在', 422, 'SHOP_COUPON_EXISTS');
+        }
+        $type = (string) ($in['type'] ?? 'fixed');
+        if (!in_array($type, ['percent', 'fixed'], true)) {
+            throw new HttpError('券类型需为 percent / fixed', 422, 'SHOP_COUPON_TYPE_INVALID');
+        }
+        $value = self::toInt((string) ($in['value'] ?? '0'));
+        if ($type === 'percent') {
+            $value = max(0, min(100, $value));
+        } else {
+            $value = max(0, $value);
+        }
+        $minTotal = max(0, self::toInt((string) ($in['min_total_cents'] ?? '0')));
+        $maxUses = max(0, self::toInt((string) ($in['max_uses'] ?? '0')));
+        $id = Str::ulid();
+        Db::insert('shop_coupons', [
+            'id' => $id,
+            'site_id' => $siteId,
+            'code' => $code,
+            'type' => $type,
+            'value' => $value,
+            'min_total_cents' => $minTotal,
+            'max_uses' => $maxUses,
+            'starts_at' => trim((string) ($in['starts_at'] ?? '')) ?: null,
+            'ends_at' => trim((string) ($in['ends_at'] ?? '')) ?: null,
+            'enabled' => empty($in['enabled']) ? 0 : 1,
+            'created_at' => Str::now(),
+            'updated_at' => Str::now(),
+        ]);
+        return (array) self::coupon($siteId, $id);
+    }
+
+    public static function updateCoupon(string $siteId, string $id, array $in): array
+    {
+        $row = self::coupon($siteId, $id);
+        if (!$row) {
+            throw new HttpError('优惠券不存在', 404, 'SHOP_COUPON_NOT_FOUND');
+        }
+        $patch = ['updated_at' => Str::now()];
+        if (array_key_exists('type', $in)) {
+            $type = (string) $in['type'];
+            if (!in_array($type, ['percent', 'fixed'], true)) {
+                throw new HttpError('券类型需为 percent / fixed', 422, 'SHOP_COUPON_TYPE_INVALID');
+            }
+            $patch['type'] = $type;
+        }
+        if (array_key_exists('value', $in)) {
+            $v = self::toInt((string) $in['value']);
+            $patch['value'] = $patch['type'] === 'percent' ? max(0, min(100, $v)) : max(0, $v);
+        }
+        if (array_key_exists('min_total_cents', $in)) {
+            $patch['min_total_cents'] = max(0, self::toInt((string) $in['min_total_cents']));
+        }
+        if (array_key_exists('max_uses', $in)) {
+            $patch['max_uses'] = max(0, self::toInt((string) $in['max_uses']));
+        }
+        if (array_key_exists('starts_at', $in)) {
+            $patch['starts_at'] = trim((string) $in['starts_at']) ?: null;
+        }
+        if (array_key_exists('ends_at', $in)) {
+            $patch['ends_at'] = trim((string) $in['ends_at']) ?: null;
+        }
+        if (array_key_exists('enabled', $in)) {
+            $patch['enabled'] = empty($in['enabled']) ? 0 : 1;
+        }
+        Db::update('shop_coupons', $patch, 'id = :id AND site_id = :site_id', ['id' => (string) $row['id'], 'site_id' => $siteId]);
+        return (array) self::coupon($siteId, (string) $row['id']);
+    }
+
+    public static function toggleCoupon(string $siteId, string $id): array
+    {
+        $row = self::coupon($siteId, $id);
+        if (!$row) {
+            throw new HttpError('优惠券不存在', 404, 'SHOP_COUPON_NOT_FOUND');
+        }
+        $next = empty($row['enabled']) ? 1 : 0;
+        Db::q('UPDATE shop_coupons SET enabled = ?, updated_at = ? WHERE id = ? AND site_id = ?', [$next, Str::now(), (string) $row['id'], $siteId]);
+        return (array) self::coupon($siteId, (string) $row['id']);
+    }
+
+    public static function deleteCoupon(string $siteId, string $id): void
+    {
+        $row = self::coupon($siteId, $id);
+        if (!$row) {
+            throw new HttpError('优惠券不存在', 404, 'SHOP_COUPON_NOT_FOUND');
+        }
+        Db::q('UPDATE shop_coupons SET deleted_at = ? WHERE id = ? AND site_id = ?', [Str::now(), (string) $row['id'], $siteId]);
+    }
+
+    /** 下单成功后核销（used_count +1） */
+    public static function redeemCoupon(string $siteId, string $code): void
+    {
+        if (trim($code) === '') {
+            return;
+        }
+        Db::q('UPDATE shop_coupons SET used_count = used_count + 1 WHERE site_id = ? AND upper(code) = ? AND enabled = 1 AND deleted_at IS NULL',
+            [$siteId, strtoupper(trim($code))]);
+    }
+
+    /* ---------------- 运费 ---------------- */
+
+    /** 按站点设置算运费（分）。$itemsTotalCents 为商品小计。 */
+    public static function shippingCents(string $siteId, int $itemsTotalCents, int $itemCount = 1): int
+    {
+        $s = self::settings($siteId);
+        $mode = (string) $s['shipping_mode'];
+        switch ($mode) {
+            case 'free':
+                return 0;
+            case 'per_item':
+                return (int) $s['shipping_per_item_cents'] * max(1, $itemCount);
+            case 'threshold_free':
+                $threshold = (int) $s['free_threshold_cents'];
+                if ($threshold > 0 && $itemsTotalCents >= $threshold) {
+                    return 0;
+                }
+                return (int) $s['shipping_flat_cents'];
+            case 'flat':
+            default:
+                return (int) $s['shipping_flat_cents'];
+        }
+    }
+
+    /* ---------------- 订单 / 结算（拆分 3/6） ---------------- */
+
+    /** 结算下单（事务）：校验商品与库存 → 算折扣/运费/合计 → 原子扣库存 → 建订单 → 清车。
+     *  幂等：同 cart + 同 buyer_email 一小时内重复结算不重复建单（直接返回既有单）。
+     *  库存超卖防护：UPDATE ... WHERE stock = -1 OR stock >= ?，rows=0 视为库存不足。
+     */
+    public static function checkout(string $siteId, array $in): array
+    {
+        $cart = self::cartOf($siteId);
+        if ($cart['count'] === 0) {
+            throw new HttpError('购物车为空', 422, 'SHOP_CART_EMPTY');
+        }
+        $name = mb_substr(trim((string) ($in['name'] ?? '')), 0, 100);
+        if ($name === '') {
+            throw new HttpError('请填写收货人姓名', 422, 'SHOP_BUYER_NAME_REQUIRED');
+        }
+        $email = strtolower(trim((string) ($in['email'] ?? '')));
+        if ($email !== '' && !filter_var($email, FILTER_VALIDATE_EMAIL)) {
+            throw new HttpError('邮箱格式不正确', 422, 'SHOP_EMAIL_INVALID');
+        }
+        $phone = mb_substr(trim((string) ($in['phone'] ?? '')), 0, 32);
+        $addr = mb_substr(trim((string) ($in['address'] ?? '')), 0, 500);
+        $city = mb_substr(trim((string) ($in['city'] ?? '')), 0, 64);
+        $post = mb_substr(trim((string) ($in['postcode'] ?? '')), 0, 16);
+        $note = mb_substr(trim((string) ($in['note'] ?? '')), 0, 500);
+
+        // 幂等：已有同车同邮箱的 pending 单（1h 内）直接返回
+        if ($email !== '') {
+            $cutoff = gmdate('Y-m-d H:i:s', time() - 3600);
+            $dup = Db::one(
+                'SELECT * FROM shop_orders WHERE site_id = ? AND cart_id = ? AND buyer_email = ? AND status = "pending" AND created_at >= ?',
+                [$siteId, (string) $cart['id'], $email, $cutoff]
+            );
+            if ($dup) {
+                return (array) $dup;
+            }
+        }
+
+        // 金额与运费
+        $itemsTotal = (int) $cart['total_cents'];
+        $coupon = strtoupper(trim((string) ($in['coupon'] ?? '')));
+        $cv = self::validateCoupon($siteId, $coupon, $itemsTotal);
+        if ($coupon !== '' && !$cv['ok']) {
+            throw new HttpError('优惠券不可用（已过期/未达门槛/已用完/不存在）', 422, 'SHOP_COUPON_INVALID');
+        }
+        $discount = (int) $cv['discount_cents'];
+        $itemCount = 0;
+        foreach ($cart['lines'] as $line) {
+            $itemCount += (int) $line['qty'];
+        }
+        $shipping = self::shippingCents($siteId, $itemsTotal, $itemCount);
+        // 免邮门槛按折后小计再算一次（threshold_free 模式）
+        $mode = (string) self::settings($siteId)['shipping_mode'];
+        if ($mode === 'threshold_free') {
+            $th = (int) self::settings($siteId)['free_threshold_cents'];
+            if ($th > 0 && ($itemsTotal - $discount) >= $th) {
+                $shipping = 0;
+            }
+        }
+        $total = max(0, $itemsTotal - $discount + $shipping);
+
+        $pdo = Db::pdo();
+        $pdo->beginTransaction();
+        try {
+            // 原子扣库存 + 建单（SQLite 事务内串行，防超卖）
+            foreach ($cart['lines'] as $line) {
+                $pid = (string) $line['product_id'];
+                $qty = (int) $line['qty'];
+                $p = self::get($siteId, $pid);
+                if (!$p || (int) $p['enabled'] !== 1) {
+                    throw new HttpError('商品已下架或不存在：' . $line['name'], 422, 'SHOP_PRODUCT_UNAVAILABLE');
+                }
+                $st = (int) $p['stock'];
+                if ($st >= 0) {
+                    $upd = $pdo->prepare('UPDATE shop_products SET stock = stock - ?, updated_at = ? WHERE id = ? AND site_id = ? AND (stock = -1 OR stock >= ?)');
+                    $upd->execute([$qty, Str::now(), $pid, $siteId, $qty]);
+                    if ((int) $upd->rowCount() === 0) {
+                        throw new HttpError('库存不足：' . $line['name'], 422, 'SHOP_STOCK_SHORT');
+                    }
+                }
+            }
+
+            // 订单号：SO + 站点序列
+            $seqRow = Db::one('SELECT last_no FROM shop_seq WHERE site_id = ?', [$siteId]);
+            $no = (int) ($seqRow['last_no'] ?? 0) + 1;
+            if ($seqRow) {
+                Db::q('UPDATE shop_seq SET last_no = ? WHERE site_id = ?', [$no, $siteId]);
+            } else {
+                Db::insert('shop_seq', ['site_id' => $siteId, 'last_no' => $no]);
+            }
+            $orderId = Str::ulid();
+            $orderNo = 'SO' . $no;
+            Db::insert('shop_orders', [
+                'id' => $orderId,
+                'site_id' => $siteId,
+                'order_no' => $orderNo,
+                'cart_id' => (string) $cart['id'],
+                'buyer_name' => $name,
+                'buyer_email' => $email,
+                'buyer_phone' => $phone,
+                'ship_address' => $addr,
+                'ship_city' => $city,
+                'ship_postcode' => $post,
+                'ship_note' => $note,
+                'coupon_code' => $cv['ok'] ? (string) $cv['code'] : '',
+                'items_total_cents' => $itemsTotal,
+                'discount_cents' => $discount,
+                'shipping_cents' => $shipping,
+                'total_cents' => $total,
+                'status' => 'pending',
+                'payment_json' => json_encode(['gateway' => 'manual'], JSON_UNESCAPED_UNICODE),
+            ]);
+            $oid = Str::ulid();
+            foreach ($cart['lines'] as $line) {
+                Db::insert('shop_order_items', [
+                    'id' => $oid,
+                    'order_id' => $orderId,
+                    'site_id' => $siteId,
+                    'product_id' => (string) $line['product_id'],
+                    'product_name' => (string) $line['name'],
+                    'sku' => (string) ($line['sku'] ?? ''),
+                    'unit_price_cents' => (int) $line['unit_price_cents'],
+                    'qty' => (int) $line['qty'],
+                    'line_total_cents' => (int) $line['line_total_cents'],
+                    'attrs_json' => json_encode($line['attrs'] ?? [], JSON_UNESCAPED_UNICODE),
+                ]);
+                $oid = Str::ulid();
+            }
+            $pdo->commit();
+        } catch (Throwable $e) {
+            if ($pdo->inTransaction()) {
+                $pdo->rollBack();
+            }
+            if ($e instanceof HttpError) {
+                throw $e;
+            }
+            throw new HttpError('下单失败：' . $e->getMessage(), 500, 'SHOP_CHECKOUT_FAILED');
+        }
+
+        // 核销优惠券 + 清车（车数据保留订单快照在 items）
+        if ($cv['ok']) {
+            self::redeemCoupon($siteId, (string) $cv['code']);
+        }
+        self::clear($siteId);
+
+        // 通知（手动收款：新订单通知）
+        $orderNo2 = $orderNo;
+        try {
+            if ((string) self::settings($siteId)['notify_on_order'] === '1') {
+                Notifications::dispatch($siteId, 'shop.order.created', [
+                    'order' => [
+                        'order_no' => $orderNo2,
+                        'buyer' => $name,
+                        'total_cents' => $total,
+                        'currency' => (string) $cart['currency'],
+                    ],
+                ]);
+            }
+        } catch (Throwable) { /* 通知失败不阻断下单 */ }
+
+        return self::order($siteId, $orderId);
+    }
+
+    public static function order(string $siteId, string $idOrNo): ?array
+    {
+        $row = Db::one('SELECT * FROM shop_orders WHERE site_id = ? AND ((id = ?) OR (order_no = ?)) AND deleted_at IS NULL', [$siteId, $idOrNo, $idOrNo]);
+        if (!$row) {
+            return null;
+        }
+        $row['items'] = Db::all('SELECT * FROM shop_order_items WHERE order_id = ? ORDER BY created_at ASC', [(string) $row['id']]);
+        return $row;
+    }
+
+    public static function orders(string $siteId, string $status = '', int $limit = 50): array
+    {
+        $limit = max(1, min(200, $limit));
+        $sql = 'SELECT * FROM shop_orders WHERE site_id = ? AND deleted_at IS NULL';
+        $args = [$siteId];
+        if ($status !== '') {
+            $sql .= ' AND status = ?';
+            $args[] = $status;
+        }
+        $sql .= ' ORDER BY created_at DESC LIMIT ' . $limit;
+        $rows = Db::all($sql, $args);
+        foreach ($rows as $i => $r) {
+            $rows[$i]['items_count'] = (int) Db::val('SELECT COUNT(*) FROM shop_order_items WHERE order_id = ?', [(string) $r['id']]);
+        }
+        return $rows;
+    }
+
+    /** 订单状态机：pending→paid→shipped→(refunded)；cancelled 仅可从 pending。返回新状态。 */
+    public static function setOrderStatus(string $siteId, string $id, string $to, string $ref = ''): array
+    {
+        $row = self::order($siteId, $id);
+        if (!$row) {
+            throw new HttpError('订单不存在', 404, 'SHOP_ORDER_NOT_FOUND');
+        }
+        $from = (string) $row['status'];
+        $allowed = [
+            'pending' => ['paid', 'cancelled'],
+            'paid' => ['shipped', 'refunded'],
+            'shipped' => ['refunded'],
+            'cancelled' => [],
+            'refunded' => [],
+        ];
+        if (!in_array($to, $allowed[$from] ?? [], true)) {
+            throw new HttpError("订单状态 {$from} 不能流转到 {$to}", 422, 'SHOP_ORDER_STATUS_INVALID');
+        }
+        Db::q('UPDATE shop_orders SET status = ?, updated_at = ? WHERE id = ? AND site_id = ?', [$to, Str::now(), $id, $siteId]);
+        if ($to === 'shipped' && $ref !== '') {
+            Db::q('UPDATE shop_orders SET tracking_no = ? WHERE id = ? AND site_id = ?', [mb_substr($ref, 0, 64), $id, $siteId]);
+        }
+        if ($to === 'paid' && $ref !== '') {
+            $pj = json_decode((string) $row['payment_json'], true) ?: [];
+            $pj['ref'] = $ref;
+            Db::q('UPDATE shop_orders SET payment_json = ? WHERE id = ? AND site_id = ?', [json_encode($pj, JSON_UNESCAPED_UNICODE), $id, $siteId]);
+        }
+        // 取消：库存回补
+        if ($to === 'cancelled') {
+            foreach ($row['items'] as $it) {
+                if ((string) $it['product_id'] !== '') {
+                    Db::q('UPDATE shop_products SET stock = CASE WHEN stock = -1 THEN -1 ELSE stock + ? END WHERE id = ? AND site_id = ?',
+                        [(int) $it['qty'], (string) $it['product_id'], $siteId]);
+                }
+            }
+        }
+        // 通知
+        try {
+            if ($to === 'paid') {
+                Notifications::dispatch($siteId, 'shop.order.paid', ['order' => ['order_no' => (string) $row['order_no']]]);
+            } elseif ($to === 'shipped') {
+                Notifications::dispatch($siteId, 'shop.order.shipped', ['order' => ['order_no' => (string) $row['order_no'], 'tracking' => $ref]]);
+            }
+        } catch (Throwable) { /* 通知失败不阻断 */ }
+        return self::order($siteId, $id);
+    }
+
+    /* ---------------- 前台渲染（模板标签拆分 5/6） ---------------- */
+
+    /** 商品列表 HTML（[[shop:products list=8]] 用）。$args 支持 list / as / class。 */
+    public static function productsListHtml(array $site, array $args = []): string
+    {
+        $siteId = (string) ($site['id'] ?? '');
+        if ($siteId === '' || !self::enabled($siteId)) {
+            return '';
+        }
+        $limit = isset($args['list']) ? max(1, min(50, (int) $args['list'])) : 8;
+        $items = array_slice(self::list($siteId, false, true), 0, $limit);
+        if ($items === []) {
+            return '';
+        }
+        $html = '<ul class="shop-products" style="list-style:none;margin:0;padding:0;display:grid;gap:16px;grid-template-columns:repeat(auto-fill,minmax(220px,1fr))">';
+        foreach ($items as $p) {
+            $attrs = json_decode((string) ($p['attrs_json'] ?? '{}'), true) ?: [];
+            $attrHtml = '';
+            if ($attrs !== []) {
+                $pairs = [];
+                foreach ($attrs as $k => $v) {
+                    $pairs[] = Str::h((string) $k) . '=' . Str::h((string) $v);
+                }
+                $attrHtml = '<div class="shop-product__attrs" style="font-size:12px;color:#6b7280;margin-top:4px">' . implode(' · ', $pairs) . '</div>';
+            }
+            $html .= '<li class="shop-product" style="border:1px solid #e5e7eb;border-radius:12px;padding:14px">'
+                . '<a href="/shop/' . rawurlencode((string) $p['slug']) . '" style="text-decoration:none;color:inherit;display:block">'
+                . '<h3 style="margin:0 0 4px;font-size:15px">' . Str::h((string) $p['name']) . '</h3>'
+                . ($p['summary'] !== '' ? '<p style="margin:0 0 8px;font-size:13px;color:#6b7280">' . Str::h((string) $p['summary']) . '</p>' : '')
+                . $attrHtml
+                . '<div style="font-weight:600;margin-top:6px">' . Str::h(self::priceLabel($p)) . '</div>'
+                . '</a></li>';
+        }
+        $html .= '</ul>';
+        return $html;
+    }
+
+    /** 商品详情 HTML（[[shop:product <slug>]] 用），含加购按钮 */
+    public static function productDetailHtml(array $site, string $slug, array $args = []): string
+    {
+        $siteId = (string) ($site['id'] ?? '');
+        if ($siteId === '' || !self::enabled($siteId)) {
+            return '';
+        }
+        $p = self::bySlug($siteId, $slug, true);
+        if (!$p) {
+            return '<p style="color:#6b7280">商品不存在或已下架。</p>';
+        }
+        $attrs = json_decode((string) ($p['attrs_json'] ?? '{}'), true) ?: [];
+        $attrHtml = '';
+        if ($attrs !== []) {
+            $pairs = [];
+            foreach ($attrs as $k => $v) {
+                $pairs[] = '<span>' . Str::h((string) $k) . '：' . Str::h((string) $v) . '</span>';
+            }
+            $attrHtml = '<div class="shop-product__attrs" style="font-size:13px;color:#6b7280;margin:8px 0">' . implode(' · ', $pairs) . '</div>';
+        }
+        $body = Render::sanitizeHtml((string) $p['body_html']);
+        $stock = (int) $p['stock'];
+        $stockHtml = $stock === 0 ? '<div style="color:#dc2626;font-size:13px;margin:6px 0">库存不足</div>'
+            : ($stock > 0 ? '<div style="color:#6b7280;font-size:12px;margin:6px 0">库存 ' . $stock . '</div>' : '');
+        return '<section class="shop-product-detail" style="max-width:680px;margin:0 auto">'
+            . '<h1 style="font-size:22px;margin:0 0 6px">' . Str::h((string) $p['name']) . '</h1>'
+            . ($p['sku'] !== '' ? '<div class="mono" style="font-size:12px;color:#6b7280">SKU ' . Str::h((string) $p['sku']) . '</div>' : '')
+            . '<div style="font-size:20px;font-weight:700;margin:10px 0">' . Str::h(self::priceLabel($p)) . '</div>'
+            . $stockHtml
+            . $attrHtml
+            . '<form method="post" action="/shop/cart/add" style="display:flex;gap:10px;margin:14px 0">'
+            . '<input type="hidden" name="shop_cart_add" value="1">'
+            . '<input type="hidden" name="slug" value="' . Str::h((string) $p['slug']) . '">'
+            . '<label style="display:flex;align-items:center;gap:6px;font-size:14px">数量 <input type="number" name="qty" value="1" min="1" max="99" style="width:70px"></label>'
+            . '<button type="submit" class="btn btn-primary" style="border:0;cursor:pointer">加入购物车</button>'
+            . '</form>'
+            . ($body !== '' ? '<div class="shop-product__body" style="margin-top:16px">' . $body . '</div>' : '')
+            . '<p style="margin-top:18px"><a href="/cart">查看购物车</a> · <a href="/shop">全部商品</a></p>'
+            . '</section>';
+    }
+
+    /** 购物车页 HTML（[[shop:cart]] / /cart 页） */
+    public static function cartHtml(array $site): string
+    {
+        $siteId = (string) ($site['id'] ?? '');
+        if ($siteId === '' || !self::enabled($siteId)) {
+            return '';
+        }
+        $cart = self::cartOf($siteId);
+        if ($cart['count'] === 0) {
+            return '<div class="shop-cart" style="max-width:640px;margin:0 auto"><h1 style="font-size:20px">购物车</h1>'
+                . '<p style="color:#6b7280">购物车是空的。<a href="/shop">去逛逛</a></p></div>';
+        }
+        $rows = '';
+        foreach ($cart['lines'] as $line) {
+            $rows .= '<tr>'
+                . '<td style="padding:8px 0"><a href="/shop/' . rawurlencode((string) $line['slug']) . '">' . Str::h((string) $line['name']) . '</a></td>'
+                . '<td class="mono" style="text-align:right">' . number_format(((int) $line['unit_price_cents']) / 100, 2) . '</td>'
+                . '<td style="text-align:center"><form method="post" action="/shop/cart/qty" style="display:inline">'
+                . '<input type="hidden" name="shop_cart_qty" value="1"><input type="hidden" name="slug" value="' . Str::h((string) $line['slug']) . '">'
+                . '<input type="number" name="qty" value="' . (int) $line['qty'] . '" min="0" max="99" style="width:60px">'
+                . '<button type="submit" class="btn" style="border:0;cursor:pointer">改</button></form></td>'
+                . '<td class="mono" style="text-align:right">' . number_format(((int) $line['line_total_cents']) / 100, 2) . '</td>'
+                . '</tr>';
+        }
+        return '<div class="shop-cart" style="max-width:640px;margin:0 auto"><h1 style="font-size:20px">购物车</h1>'
+            . '<table style="width:100%;border-collapse:collapse"><thead><tr style="border-bottom:1px solid #e5e7eb;text-align:left">'
+            . '<th style="padding:8px 0">商品</th><th style="text-align:right">单价</th><th style="text-align:center">数量</th><th style="text-align:right">小计</th></tr></thead>'
+            . '<tbody>' . $rows . '</tbody></table>'
+            . '<div style="display:flex;justify-content:space-between;align-items:center;margin:14px 0">'
+            . '<strong>合计（' . Str::h((string) $cart['currency']) . '）：' . number_format(((int) $cart['total_cents']) / 100, 2) . '</strong>'
+            . '<a class="btn btn-primary" href="/checkout" style="border:0;text-decoration:none;cursor:pointer">去结算</a></div>'
+            . '<form method="post" action="/shop/cart/clear"><input type="hidden" name="shop_cart_clear" value="1">'
+            . '<button type="submit" class="btn" style="border:0;cursor:pointer">清空购物车</button></form>'
+            . '</div>';
+    }
+
+    /** 结算页 HTML（/checkout），含收件表单 + 优惠券 + 运费预估 */
+    public static function checkoutHtml(array $site): string
+    {
+        $siteId = (string) ($site['id'] ?? '');
+        if ($siteId === '' || !self::enabled($siteId)) {
+            return '';
+        }
+        $cart = self::cartOf($siteId);
+        if ($cart['count'] === 0) {
+            return '<div style="max-width:560px;margin:0 auto"><h1 style="font-size:20px">结算</h1><p style="color:#6b7280">购物车为空，<a href="/shop">先去逛逛</a>。</p></div>';
+        }
+        $s = self::settings($siteId);
+        $shipping = self::shippingCents($siteId, (int) $cart['total_cents'], $cart['count']);
+        return '<div class="shop-checkout" style="max-width:560px;margin:0 auto"><h1 style="font-size:20px">结算</h1>'
+            . '<form method="post" action="/checkout" style="display:grid;gap:10px">'
+            . '<input type="hidden" name="shop_checkout" value="1">'
+            . '<label style="font-size:13px">收货人<input type="text" name="name" required maxlength="100" style="width:100%;margin-top:4px"></label>'
+            . '<label style="font-size:13px">邮箱（用于订单查询，可空）<input type="email" name="email" maxlength="200" style="width:100%;margin-top:4px"></label>'
+            . '<label style="font-size:13px">电话<input type="text" name="phone" maxlength="32" style="width:100%;margin-top:4px"></label>'
+            . '<label style="font-size:13px">城市<input type="text" name="city" maxlength="64" style="width:100%;margin-top:4px"></label>'
+            . '<label style="font-size:13px">详细地址<input type="text" name="address" required maxlength="500" style="width:100%;margin-top:4px"></label>'
+            . '<label style="font-size:13px">邮编（可空）<input type="text" name="postcode" maxlength="16" style="width:100%;margin-top:4px"></label>'
+            . '<label style="font-size:13px">优惠券（可空）<input type="text" name="coupon" maxlength="32" style="width:100%;margin-top:4px"></label>'
+            . '<label style="font-size:13px">备注（可空）<textarea name="note" rows="2" maxlength="500" style="width:100%;margin-top:4px"></textarea></label>'
+            . '<div style="display:flex;justify-content:space-between;font-size:14px"><span>运费（' . Str::h((string) $cart['currency']) . '）</span><span>' . number_format($shipping / 100, 2) . '</span></div>'
+            . '<div style="display:flex;justify-content:space-between;font-size:16px;font-weight:700"><span>合计</span><span>' . number_format(((int) $cart['total_cents'] + $shipping) / 100, 2) . ' ' . Str::h((string) $cart['currency']) . '</span></div>'
+            . '<button type="submit" class="btn btn-primary" style="border:0;cursor:pointer;width:100%">提交订单（线下收款）</button>'
+            . '</form></div>';
+    }
+
+    /** 下单成功页 */
+    public static function orderPlacedHtml(array $site, array $order): string
+    {
+        $cur = Shop::settings((string) ($site['id'] ?? ''))['currency'];
+        $items = '';
+        foreach ((array) ($order['items'] ?? []) as $it) {
+            $items .= '<div style="display:flex;justify-content:space-between;padding:6px 0;border-bottom:1px solid #f3f4f6">'
+                . '<span>' . Str::h((string) $it['product_name']) . ' × ' . (int) $it['qty'] . '</span>'
+                . '<span class="mono">' . number_format(((int) $it['line_total_cents']) / 100, 2) . '</span></div>';
+        }
+        return '<div class="shop-order-placed" style="max-width:560px;margin:0 auto;text-align:center">'
+            . '<h1 style="font-size:22px;margin:0 0 8px">订单已提交</h1>'
+            . '<p style="font-size:14px;color:#6b7280">订单号 <span class="mono" style="font-weight:700">' . Str::h((string) $order['order_no']) . '</span>，请在店铺页面完成线下收款，发货后我们会通知你。</p>'
+            . '<div style="text-align:left;margin:16px 0">' . $items . '</div>'
+            . '<div style="display:flex;justify-content:space-between;font-size:16px;font-weight:700;margin:8px 0"><span>应付合计（' . Str::h($cur) . '）</span><span>' . number_format(((int) $order['total_cents']) / 100, 2) . '</span></div>'
+            . '<p style="font-size:14px"><a href="/shop">继续购物</a></p>'
+            . '</div>';
+    }
+
+    /** 前台加购（slug + qty），成功后 303 回 /cart */
+    public static function cartAdd(array $site, string $slug, int $qty = 1): never
+    {
+        $siteId = (string) ($site['id'] ?? '');
+        $p = $siteId !== '' ? self::bySlug($siteId, $slug, true) : null;
+        if (!$p) {
+            Res::redirect('/cart');
+        }
+        self::add($siteId, (string) $p['id'], $qty);
+        Res::redirect('/cart');
+    }
+
+    /** 前台改量（slug + qty，0=删除行），成功后 303 回 /cart */
+    public static function cartSetQty(array $site, string $slug, int $qty): never
+    {
+        $siteId = (string) ($site['id'] ?? '');
+        $p = $qty > 0 && $siteId !== '' ? self::bySlug($siteId, $slug, false) : null;
+        if ($p) {
+            self::setQty($siteId, (string) $p['id'], $qty);
+        }
+        Res::redirect('/cart');
+    }
+
+    /** 前台清空车，303 回 /cart */
+    public static function cartClear(array $site): never
+    {
+        self::clear((string) ($site['id'] ?? ''));
+        Res::redirect('/cart');
+    }
+
+    /** 前台结算（POST /checkout），成功后 303 到 /order-placed?order=单号 */
+    public static function checkoutForm(array $site, array $in): never
+    {
+        $siteId = (string) ($site['id'] ?? '');
+        try {
+            $order = self::checkout($siteId, $in);
+            Res::redirect('/order-placed?order=' . rawurlencode((string) $order['order_no']));
+        } catch (HttpError $e) {
+            Res::redirect('/checkout?err=' . rawurlencode($e->getMessage()));
+        }
+    }
+
+    /* ---------------- 内部 ---------------- */
+
+    /** 价格：元（两位小数或整数）→ 整数分。非数字回 0。 */
+    public static function yuanToCents(string $yuan): int
+    {
+        $y = trim($yuan);
+        if (!is_numeric($y)) {
+            return 0;
+        }
+        return (int) round((float) $y * 100);
+    }
+
+    private static function toInt(string $v): int
+    {
+        $v = preg_replace('/[^0-9-]/', '', $v) ?? '';
+        if ($v === '' || $v === '-') {
+            return 0;
+        }
+        return (int) $v;
+    }
+}

@@ -1,0 +1,103 @@
+<?php
+/** @var array $site */ /** @var ?array $product */ /** @var string $currency */ /** @var array $attrs */
+$base = '/admin/s/' . Str::h((string) $site['slug']);
+$isEdit = $product !== null;
+$slug = (string) ($product['slug'] ?? '');
+$name = (string) ($product['name'] ?? '');
+$summary = (string) ($product['summary'] ?? '');
+$body = (string) ($product['body_html'] ?? '');
+$price = (string) ($product['price_cents'] ?? '0');
+$cus = (string) ($product['currency'] ?? $currency);
+$sku = (string) ($product['sku'] ?? '');
+$stock = (string) ($product['stock'] ?? '-1');
+$weight = (string) ($product['weight_g'] ?? '0');
+$sort = (string) ($product['sort_order'] ?? '0');
+$enabled = empty($product['enabled']) ? false : true;
+?>
+<div class="page-head">
+  <div>
+    <h1><?= $isEdit ? '编辑商品' : '新建商品' ?></h1>
+    <div class="sub"><?= $isEdit ? '保存后前台 /shop/' . Str::h($slug) . ' 即刻生效。' : '独立商品模型：SKU / 价格 / 库存 / 规格。购物车与订单在后续拆分中接入。' ?></div>
+  </div>
+  <div class="row">
+    <a class="btn btn-sm" href="<?= $base ?>/shop/products">← 返回商品</a>
+  </div>
+</div>
+
+<form method="post" class="card" action="<?= $isEdit ? $base . '/shop/products/' . rawurlencode((string) $product['id']) : $base . '/shop/products/new' ?>">
+  <input type="hidden" name="_csrf" value="<?= Str::h(Auth::csrf()) ?>">
+  <div class="card-pad">
+    <div class="grid-2">
+      <div class="field">
+        <label for="p-name">名称</label>
+        <input type="text" id="p-name" name="name" value="<?= Str::h($name) ?>" required maxlength="200">
+      </div>
+      <div class="field">
+        <label for="p-slug">路径标识</label>
+        <input type="text" id="p-slug" name="slug" value="<?= Str::h($slug) ?>" pattern="[a-z0-9\-]+" <?= $isEdit ? 'disabled' : 'required' ?>>
+        <div class="hint">小写字母、数字、连字符；留空按名称生成。<?= $isEdit ? '创建后不可改' : '' ?></div>
+      </div>
+    </div>
+    <div class="field">
+      <label for="p-summary">摘要</label>
+      <textarea id="p-summary" name="summary" rows="2" maxlength="500"><?= Str::h($summary) ?></textarea>
+    </div>
+    <div class="field">
+      <label for="p-body">图文正文</label>
+      <textarea id="p-body" name="body_html" rows="6" class="mono"><?= Str::h($body) ?></textarea>
+      <div class="hint">支持 HTML；渲染前过 sanitizeHtml。</div>
+    </div>
+    <div class="grid-2">
+      <div class="field">
+        <label for="p-price">价格（单位：元，内部存分）</label>
+        <input type="number" id="p-price" name="price_cents" value="<?= $price === '0' ? '' : number_format(((float) $price) / 100, 2, '.', '') ?>" min="0" step="0.01">
+        <div class="hint">提交值将 ×100 存为整数分。</div>
+      </div>
+      <div class="field">
+        <label for="p-currency">币种</label>
+        <input type="text" id="p-currency" name="currency" value="<?= Str::h($cus) ?>" maxlength="8" placeholder="CNY">
+      </div>
+    </div>
+    <div class="grid-2">
+      <div class="field">
+        <label for="p-sku">SKU</label>
+        <input type="text" id="p-sku" name="sku" value="<?= Str::h($sku) ?>" maxlength="64" placeholder="SP-001">
+      </div>
+      <div class="field">
+        <label for="p-stock">库存（-1 = 不限量）</label>
+        <input type="number" id="p-stock" name="stock" value="<?= Str::h($stock) ?>" min="-1">
+      </div>
+    </div>
+    <div class="grid-2">
+      <div class="field">
+        <label for="p-weight">重量（克，运费按重计费用）</label>
+        <input type="number" id="p-weight" name="weight_g" value="<?= Str::h($weight) ?>" min="0">
+      </div>
+      <div class="field">
+        <label for="p-sort">排序（小先出）</label>
+        <input type="number" id="p-sort" name="sort_order" value="<?= Str::h($sort) ?>">
+      </div>
+    </div>
+    <div class="field">
+      <label>规格（attrs）</label>
+      <div class="hint" style="margin-top:0;margin-bottom:var(--s2)">键值对；行序即展示顺序，最多 12 项。留空则无规格。</div>
+      <?php foreach ($attrs as $k => $v): ?>
+        <div class="grid-2" style="gap:var(--s2)">
+          <input type="text" name="attrs[<?= Str::h((string) $k) ?>][key]" value="<?= Str::h((string) $k) ?>" disabled>
+          <input type="text" name="attrs[<?= Str::h((string) $k) ?>][value]" value="<?= Str::h((string) $v) ?>">
+        </div>
+      <?php endforeach; ?>
+      <?php if ($attrs === []): ?><div class="muted">（空）</div><?php endif; ?>
+    </div>
+    <div class="field">
+      <label class="row" style="gap:var(--s2)">
+        <input type="checkbox" name="enabled" value="1" <?= $enabled ? 'checked' : '' ?>>
+        <span>上架（前台可见 / 可加购）</span>
+      </label>
+    </div>
+  </div>
+  <div class="card-pad row" style="gap:var(--s2);border-top:1px solid var(--line)">
+    <button class="btn btn-primary" type="submit"><?= $isEdit ? '保存商品' : '创建商品' ?></button>
+    <a class="btn" href="<?= $base ?>/shop/products">取消</a>
+  </div>
+</form>

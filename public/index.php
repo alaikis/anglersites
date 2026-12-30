@@ -36,6 +36,8 @@ require $root . '/app/Blocks.php';
 require $root . '/app/PageDesign.php';
 require $root . '/app/Ai.php';
 require $root . '/app/Shortcodes.php';
+require $root . '/app/Shop.php';
+require $root . '/app/PublicSiteShell.php';
 require $root . '/app/Render.php';
 require $root . '/app/Templates.php';
 require_once $root . '/app/CssScope.php';
@@ -251,6 +253,29 @@ $r->post('/admin/s/{site}/entries/{id}/blocks/variants/{vid}/edit', [Admin::clas
 $r->post('/admin/s/{site}/blocks/variants/save', [Admin::class, 'blockVariantSave']);
 $r->post('/admin/s/{site}/blocks/variants/{id}/toggle', [Admin::class, 'blockVariantToggle']);
 $r->post('/admin/s/{site}/blocks/variants/{id}/delete', [Admin::class, 'blockVariantDelete']);
+
+// ---- 商城（商品目录；购物车/订单/优惠券后续拆分）----
+$r->get('/admin/s/{site}/shop/products', [Admin::class, 'shopProducts']);
+$r->get('/admin/s/{site}/shop/products/new', [Admin::class, 'shopProductNew']);
+$r->post('/admin/s/{site}/shop/products/new', [Admin::class, 'shopProductStore']);
+$r->get('/admin/s/{site}/shop/products/{id}', [Admin::class, 'shopProductEdit']);
+$r->post('/admin/s/{site}/shop/products/{id}', [Admin::class, 'shopProductUpdate']);
+$r->post('/admin/s/{site}/shop/products/{id}/toggle', [Admin::class, 'shopProductToggle']);
+$r->post('/admin/s/{site}/shop/products/{id}/delete', [Admin::class, 'shopProductDelete']);
+
+// 商城：订单 / 优惠券 / 商城设置（收款走手动核销）
+$r->get('/admin/s/{site}/shop/orders', [Admin::class, 'shopOrders']);
+$r->get('/admin/s/{site}/shop/orders/{id}', [Admin::class, 'shopOrderEdit']);
+$r->post('/admin/s/{site}/shop/orders/{id}/status', [Admin::class, 'shopOrderStatus']);
+$r->get('/admin/s/{site}/shop/coupons', [Admin::class, 'shopCoupons']);
+$r->post('/admin/s/{site}/shop/coupons', [Admin::class, 'shopCouponStore']);
+$r->get('/admin/s/{site}/shop/coupons/new', [Admin::class, 'shopCouponNew']);
+$r->get('/admin/s/{site}/shop/coupons/{id}', [Admin::class, 'shopCouponEdit']);
+$r->post('/admin/s/{site}/shop/coupons/{id}', [Admin::class, 'shopCouponUpdate']);
+$r->post('/admin/s/{site}/shop/coupons/{id}/toggle', [Admin::class, 'shopCouponToggle']);
+$r->post('/admin/s/{site}/shop/coupons/{id}/delete', [Admin::class, 'shopCouponDelete']);
+$r->get('/admin/s/{site}/shop/settings', [Admin::class, 'shopSettings']);
+$r->post('/admin/s/{site}/shop/settings', [Admin::class, 'shopSettingsSave']);
 
 // ---- AI 助手（P0/P1/P2）----
 $r->get('/admin/s/{site}/ai', [Admin::class, 'aiIndex']);
@@ -633,6 +658,44 @@ if (!$isReserved) {
         // 站内搜索：/search?q=keyword（按 Host 定位站点后搜 FTS5 / 降级 LIKE）
         if ($path === '/search') {
             PublicSite::render($site, $path);
+        }
+        // 商城前台：商品列表 / 详情 / 购物车 / 结算（POST 拦截 + GET 路由）
+        if (Req::method() === 'POST' && array_key_exists('shop_cart_add', Req::body())) {
+            Shop::cartAdd($site, (string) Req::input('slug', ''), (int) Req::input('qty', 1));
+        }
+        if (Req::method() === 'POST' && array_key_exists('shop_cart_qty', Req::body())) {
+            Shop::cartSetQty($site, (string) Req::input('slug', ''), (int) Req::input('qty', 0));
+        }
+        if (Req::method() === 'POST' && array_key_exists('shop_cart_clear', Req::body())) {
+            Shop::cartClear($site);
+        }
+        if (Req::method() === 'POST' && array_key_exists('shop_checkout', Req::body())) {
+            Shop::checkoutForm($site, Req::body());
+        }
+        if (preg_match('#^/shop/?$#', $path)) {
+            Res::securityHeaders();
+            Res::html(PublicSiteShell::page($site, '全部商品', Shop::productsListHtml($site, ['list' => 24]), '/shop'));
+        }
+        if (preg_match('#^/shop/([a-z0-9-]+)/?$#i', $path, $pm)) {
+            $detail = Shop::productDetailHtml($site, $pm[1]);
+            Res::securityHeaders();
+            Res::html(PublicSiteShell::page($site, '商品', $detail, '/shop/' . rawurlencode($pm[1])));
+        }
+        if ($path === '/cart') {
+            Res::securityHeaders();
+            Res::html(PublicSiteShell::page($site, '购物车', (string) Shop::cartHtml($site), '/cart'));
+        }
+        if ($path === '/checkout') {
+            $err = trim((string) (Req::query('err') ?? ''));
+            $errHtml = $err !== '' ? '<p style="color:#dc2626;font-size:14px;margin:0 0 12px">' . Str::h($err) . '</p>' : '';
+            Res::securityHeaders();
+            Res::html(PublicSiteShell::page($site, '结算', $errHtml . (string) Shop::checkoutHtml($site), '/checkout'));
+        }
+        if ($path === '/order-placed') {
+            $ref = (string) (Req::query('order') ?? '');
+            $o = $ref !== '' ? Shop::order((string) $site['id'], $ref) : null;
+            Res::securityHeaders();
+            Res::html(PublicSiteShell::page($site, '订单已提交', $o ? Shop::orderPlacedHtml($site, $o) : '<p>未找到订单。</p>', '/order-placed'));
         }
         // slug 路由显式入口：/go/{slug}
         if (preg_match('#^/go/([A-Za-z0-9._-]{1,64})/?$#', $path, $m)) {

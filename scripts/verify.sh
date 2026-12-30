@@ -81,6 +81,8 @@ echo "-- 专项：onboarding_test（新建站点入口/已有站点用户可建�
 php tests/onboarding_test.php "${BASE}" || FAIL=1
 echo "-- 专项：sidebar_menu_test（后台侧边栏菜单：无障碍/折叠态交互/状态恢复）--"
 php tests/sidebar_menu_test.php || FAIL=1
+echo "-- 专项：shop_products_test（WooCommerce 式电商：商品/购物车/优惠券/订单/运费/前台路由/模板标签）--"
+php tests/shop_products_test.php "${BASE}" || FAIL=1
 echo "-- 专项：analytics_test（埋点/PV upsert/UV 去重/机器人隔离）--"
 php tests/analytics_test.php "${BASE}" || FAIL=1
 echo "-- 专项：template_tags_test（模板源 body/标签展开/标签分身/净化）--"
