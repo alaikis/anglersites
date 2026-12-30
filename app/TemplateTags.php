@@ -123,6 +123,7 @@ final class TemplateTags
             ['tag' => '[[shop:products tag=新品 vendor=品牌 type=类型 q=关键词]]', 'desc' => '按标签/品牌/类型/关键词过滤商品列表'],
             ['tag' => '[[shop:products sort=price_asc min=10 max=100]]', 'desc' => '排序（newest/price_asc/price_desc/name）与价格区间（元）过滤'],
             ['tag' => '[[shop:categories]]', 'desc' => '分类导航（树形展平）'],
+            ['tag' => '[[shop:related product=slug list=4]]', 'desc' => '相关推荐（商品详情页同款区块）'],
             ['tag' => '[[shop:product <slug>]]', 'desc' => '单个商品详情（含加购按钮）'],
             ['tag' => '[[shop:cart]]', 'desc' => '当前购物车（游客 cookie 隔离，按站点）'],
             ['tag' => '[[shop:checkout]]', 'desc' => '结算表单（收件信息 + 优惠券 + 运费）'],
@@ -238,6 +239,15 @@ final class TemplateTags
             case 'categories':
             case 'category-nav':
                 return Shop::categoriesHtml($site, $args);
+            case 'related':
+                $slug = (string) ($args['product'] ?? '');
+                if ($slug === '') {
+                    foreach ($args as $k => $_v) {
+                        $slug = $k;
+                        break;
+                    }
+                }
+                return $slug !== '' ? Shop::relatedHtml($site, $slug, $args) : '';
             case 'cart':
                 return Shop::cartHtml($site);
             case 'checkout':

@@ -277,6 +277,10 @@ $r->get('/admin/s/{site}/shop/shipping/{id}', [Admin::class, 'shopShippingZoneEd
 $r->post('/admin/s/{site}/shop/shipping/{id}', [Admin::class, 'shopShippingZoneUpdate']);
 $r->post('/admin/s/{site}/shop/shipping/{id}/toggle', [Admin::class, 'shopShippingZoneToggle']);
 $r->post('/admin/s/{site}/shop/shipping/{id}/delete', [Admin::class, 'shopShippingZoneDelete']);
+$r->get('/admin/s/{site}/shop/reviews', [Admin::class, 'shopReviews']);
+$r->post('/admin/s/{site}/shop/reviews/{id}/approve', [Admin::class, 'shopReviewApprove']);
+$r->post('/admin/s/{site}/shop/reviews/{id}/reject', [Admin::class, 'shopReviewReject']);
+$r->post('/admin/s/{site}/shop/reviews/{id}/delete', [Admin::class, 'shopReviewDelete']);
 
 // 商城：订单 / 优惠券 / 商城设置（收款走手动核销）
 $r->get('/admin/s/{site}/shop/orders', [Admin::class, 'shopOrders']);
@@ -692,6 +696,9 @@ if (!$isReserved) {
         if (Req::method() === 'POST' && array_key_exists('shop_checkout', Req::body())) {
             Shop::checkoutForm($site, Req::body());
         }
+        if (Req::method() === 'POST' && array_key_exists('shop_review', Req::body())) {
+            Shop::submitReview($site, (string) Req::input('slug', ''), (string) Req::input('name', ''), (int) Req::input('rating', 5), (string) Req::input('content', ''));
+        }
         if (preg_match('#^/shop/?$#', $path)) {
             $catArg = trim((string) (Req::query('category') ?? ''));
             $args = ['list' => 24];
@@ -729,16 +736,29 @@ if (!$isReserved) {
                 }
             }
             Res::securityHeaders();
-            Res::html(PublicSiteShell::page($site, $title, Shop::productsListHtml($site, $args), '/shop'));
+            $host = (string) ($_SERVER['HTTP_HOST'] ?? '');
+            $head = Shop::metaHeadHtml([
+                'description' => '全部商品列表',
+                'canonical' => $host !== '' ? '//' . $host . '/shop' : '/shop',
+            ]);
+            Res::html(PublicSiteShell::page($site, $title, Shop::productsListHtml($site, $args), '/shop', $head));
         }
         if (preg_match('#^/shop/category/([a-z0-9-]+)/?$#i', $path, $pm)) {
             Res::securityHeaders();
-            Res::html(PublicSiteShell::page($site, '商品分类', Shop::categoryPageHtml($site, $pm[1]), '/shop/category/' . rawurlencode($pm[1])));
+            $cat = Shop::categoryBySlug((string) $site['id'], $pm[1], true);
+            $host = (string) ($_SERVER['HTTP_HOST'] ?? '');
+            $head = $cat !== null ? Shop::metaHeadHtml([
+                'description' => (string) ($cat['description'] ?? '') !== '' ? (string) $cat['description'] : (string) $cat['name'],
+                'canonical' => $host !== '' ? '//' . $host . '/shop/category/' . rawurlencode((string) $cat['slug']) : '/shop/category/' . rawurlencode((string) $cat['slug']),
+            ]) : '';
+            Res::html(PublicSiteShell::page($site, '商品分类', Shop::categoryPageHtml($site, $pm[1]), '/shop/category/' . rawurlencode($pm[1]), $head));
         }
         if (preg_match('#^/shop/([a-z0-9-]+)/?$#i', $path, $pm)) {
+            $p = Shop::bySlug((string) $site['id'], $pm[1], true);
+            $head = $p !== null ? Shop::metaHeadHtml(Shop::productMeta($p)) : '';
             $detail = Shop::productDetailHtml($site, $pm[1]);
             Res::securityHeaders();
-            Res::html(PublicSiteShell::page($site, '商品', $detail, '/shop/' . rawurlencode($pm[1])));
+            Res::html(PublicSiteShell::page($site, $p !== null ? Shop::productMeta($p)['title'] : '商品', $detail, '/shop/' . rawurlencode($pm[1]), $head));
         }
         if ($path === '/cart') {
             Res::securityHeaders();

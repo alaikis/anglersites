@@ -110,6 +110,21 @@ $logs = is_array($logs ?? null) ? $logs : [];
       <input type="text" id="p-tags" name="tags" value="<?= Str::h(implode(',', Shop::tags(is_array($product) ? $product : []))) ?>" maxlength="500" placeholder="逗号分隔，如 新品,热卖">
       <div class="hint">逗号分隔；最多 20 个；前台可用 ?tag= 过滤。</div>
     </div>
+    <div class="grid-2">
+      <div class="field">
+        <label for="p-meta-title">SEO 标题（留空用商品名）</label>
+        <input type="text" id="p-meta-title" name="meta_title" value="<?= Str::h((string) ($product['meta_title'] ?? '')) ?>" maxlength="160">
+      </div>
+      <div class="field">
+        <label for="p-meta-desc">SEO 描述（留空用摘要/正文）</label>
+        <input type="text" id="p-meta-desc" name="meta_description" value="<?= Str::h((string) ($product['meta_description'] ?? '')) ?>" maxlength="300">
+      </div>
+    </div>
+    <div class="field">
+      <label for="p-related">相关推荐 id（逗号分隔，可留空=按同分类自动推荐）</label>
+      <input type="text" id="p-related" name="related" value="<?= Str::h(implode(',', Shop::relatedIds(is_array($product) ? $product : []))) ?>" maxlength="1000">
+      <div class="hint">手动推荐优先，不足按同分类补足；最多 12 个。</div>
+    </div>
     <div class="field">
       <label for="p-category">分类</label>
       <select id="p-category" name="category_id">

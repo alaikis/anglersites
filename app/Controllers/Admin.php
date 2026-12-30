@@ -6237,6 +6237,9 @@ final class Admin
             'vendor' => (string) ($in['vendor'] ?? ''),
             'low_stock_threshold' => (string) ($in['low_stock_threshold'] ?? '0'),
             'allow_backorder' => !empty($in['allow_backorder']),
+            'meta_title' => (string) ($in['meta_title'] ?? ''),
+            'meta_description' => (string) ($in['meta_description'] ?? ''),
+            'related' => (string) ($in['related'] ?? ''),
             'options' => $options,
             'variants' => $variants,
         ];
@@ -6480,6 +6483,68 @@ final class Admin
             'sort_order' => (string) ($in['sort_order'] ?? '0'),
             'enabled' => !empty($in['enabled']),
         ];
+    }
+
+    /* ---------------- 商城：评价 ---------------- */
+
+    public static function shopReviews(array $args): void
+    {
+        $c = self::ctx((string) $args['site'], 'shop-reviews');
+        $sid = (string) $c['site']['id'];
+        $status = trim((string) (Req::query('status') ?? ''));
+        if ($status !== '' && !in_array($status, ['pending', 'approved', 'rejected'], true)) {
+            $status = '';
+        }
+        $rows = Shop::reviews($sid, '', $status);
+        $names = [];
+        foreach (array_unique(array_column($rows, 'product_id')) as $pid) {
+            $p = Shop::get($sid, (string) $pid);
+            if ($p !== null) {
+                $names[(string) $pid] = (string) $p['name'];
+            }
+        }
+        Res::html(Views::admin('shop_reviews', [
+            'site' => $c['site'],
+            'reviews' => $rows,
+            'status' => $status,
+            'productNames' => $names,
+        ], $c, '评价'));
+    }
+
+    public static function shopReviewApprove(array $args): void
+    {
+        $c = self::ctx((string) $args['site'], 'shop-reviews');
+        Auth::assertCsrf();
+        try {
+            Shop::setReviewStatus((string) $c['site']['id'], (string) $args['id'], 'approved');
+            self::go((string) $c['site']['slug'], '/shop/reviews', '评价已通过');
+        } catch (HttpError $e) {
+            self::go((string) $c['site']['slug'], '/shop/reviews', '', $e->getMessage());
+        }
+    }
+
+    public static function shopReviewReject(array $args): void
+    {
+        $c = self::ctx((string) $args['site'], 'shop-reviews');
+        Auth::assertCsrf();
+        try {
+            Shop::setReviewStatus((string) $c['site']['id'], (string) $args['id'], 'rejected');
+            self::go((string) $c['site']['slug'], '/shop/reviews', '评价已拒绝');
+        } catch (HttpError $e) {
+            self::go((string) $c['site']['slug'], '/shop/reviews', '', $e->getMessage());
+        }
+    }
+
+    public static function shopReviewDelete(array $args): void
+    {
+        $c = self::ctx((string) $args['site'], 'shop-reviews');
+        Auth::assertCsrf();
+        try {
+            Shop::deleteReview((string) $c['site']['id'], (string) $args['id']);
+            self::go((string) $c['site']['slug'], '/shop/reviews', '评价已删除');
+        } catch (HttpError $e) {
+            self::go((string) $c['site']['slug'], '/shop/reviews', '', $e->getMessage());
+        }
     }
 
     /* ---------------- 商城：订单 / 优惠券 / 设置 ---------------- */

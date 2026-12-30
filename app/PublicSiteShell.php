@@ -19,7 +19,7 @@ final class PublicSiteShell
      * 包一个完整 HTML 页：$bodyHtml 为主内容。返回字符串（调用方 Res::html 输出）。
      * 不读 DB（除站点已查好的行），避免与 PublicSite 的缓存/SEO 逻辑耦合。
      */
-    public static function page(array $site, string $title, string $bodyHtml, string $activePath = '/'): string
+    public static function page(array $site, string $title, string $bodyHtml, string $activePath = '/', string $headHtml = ''): string
     {
         $siteId = (string) ($site['id'] ?? '');
         $settings = Settings::all($siteId);
@@ -50,6 +50,7 @@ final class PublicSiteShell
             . '<meta name="viewport" content="width=device-width,initial-scale=1">'
             . '<meta name="robots" content="noindex">'
             . '<title>' . $titleSafe . ' · ' . $name . '</title>'
+            . $headHtml
             . ($css !== '' ? '<style>' . $css . '</style>' : '')
             . '<style>body{margin:0;font-family:var(--t-font,-apple-system,sans-serif);color:var(--t-fg,#1b1f24);background:var(--t-bg,#fff);font-size:var(--t-font-size,16px)}'
             . 'main{max-width:var(--t-wrap,1040px);margin:0 auto;padding:24px 20px}</style></head><body>'

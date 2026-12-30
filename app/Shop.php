@@ -228,6 +228,9 @@ final class Shop
             'vendor' => mb_substr(trim((string) ($in['vendor'] ?? '')), 0, 60),
             'low_stock_threshold' => max(0, self::toInt((string) ($in['low_stock_threshold'] ?? '0'))),
             'allow_backorder' => !empty($in['allow_backorder']) ? 1 : 0,
+            'meta_title' => mb_substr(trim((string) ($in['meta_title'] ?? '')), 0, 160),
+            'meta_description' => mb_substr(trim((string) ($in['meta_description'] ?? '')), 0, 300),
+            'related_ids' => json_encode(self::cleanRelated($in['related'] ?? []), JSON_UNESCAPED_UNICODE),
             'enabled' => array_key_exists('enabled', $in) ? (empty($in['enabled']) ? 0 : 1) : 1,
             'sort_order' => self::toInt((string) ($in['sort_order'] ?? '0')),
         ]);
@@ -317,6 +320,15 @@ final class Shop
         if (array_key_exists('allow_backorder', $in)) {
             $patch['allow_backorder'] = empty($in['allow_backorder']) ? 0 : 1;
         }
+        if (array_key_exists('meta_title', $in)) {
+            $patch['meta_title'] = mb_substr(trim((string) $in['meta_title']), 0, 160);
+        }
+        if (array_key_exists('meta_description', $in)) {
+            $patch['meta_description'] = mb_substr(trim((string) $in['meta_description']), 0, 300);
+        }
+        if (array_key_exists('related', $in)) {
+            $patch['related_ids'] = json_encode(self::cleanRelated($in['related']), JSON_UNESCAPED_UNICODE);
+        }
         if ($patch !== []) {
             $patch['updated_at'] = Str::now();
             Db::update('shop_products', $patch, 'id = :id AND site_id = :site_id', ['id' => $id, 'site_id' => $siteId]);
@@ -405,6 +417,298 @@ final class Shop
         $raw = $product['images_json'] ?? '[]';
         $list = is_string($raw) ? (json_decode($raw, true) ?: []) : (is_array($raw) ? $raw : []);
         return self::cleanImages($list);
+    }
+
+    /* ---------------- 相关推荐 ---------------- */
+
+    /** 推荐 id 清洗：数组或逗号分隔；去重；最多 12 */
+    public static function cleanRelated(mixed $in): array
+    {
+        if (is_string($in)) {
+            $in = preg_split('/[,，\s]+/u', $in) ?: [];
+        }
+        if (!is_array($in)) {
+            return [];
+        }
+        $out = [];
+        foreach ($in as $id) {
+            $id = trim((string) $id);
+            if ($id !== '' && !in_array($id, $out, true)) {
+                $out[] = $id;
+            }
+            if (count($out) >= 12) {
+                break;
+            }
+        }
+        return $out;
+    }
+
+    public static function relatedIds(array $product): array
+    {
+        $raw = $product['related_ids'] ?? '[]';
+        $list = is_string($raw) ? (json_decode($raw, true) ?: []) : (is_array($raw) ? $raw : []);
+        return self::cleanRelated($list);
+    }
+
+    /** 相关商品：手动推荐优先，不足按同分类补足；不含自身；仅上架 */
+    public static function related(string $siteId, array $product, int $limit = 4): array
+    {
+        $limit = max(1, min(12, $limit));
+        $selfId = (string) ($product['id'] ?? '');
+        $out = [];
+        foreach (self::relatedIds($product) as $rid) {
+            if ($rid === $selfId) {
+                continue;
+            }
+            $p = self::get($siteId, $rid);
+            if ($p !== null && (int) $p['enabled'] === 1) {
+                $out[$rid] = $p;
+            }
+            if (count($out) >= $limit) {
+                break;
+            }
+        }
+        if (count($out) < $limit) {
+            $catId = (string) ($product['category_id'] ?? '');
+            if ($catId !== '') {
+                foreach (self::list($siteId, false, true, $catId) as $p) {
+                    $pid = (string) $p['id'];
+                    if ($pid === $selfId || isset($out[$pid])) {
+                        continue;
+                    }
+                    $out[$pid] = $p;
+                    if (count($out) >= $limit) {
+                        break;
+                    }
+                }
+            }
+        }
+        return array_slice(array_values($out), 0, $limit);
+    }
+
+    /** 相关推荐区块 HTML（商品详情页 / [[shop:related product=slug]]） */
+    public static function relatedHtml(array $site, string $slug, array $args = []): string
+    {
+        $siteId = (string) ($site['id'] ?? '');
+        if ($siteId === '' || !self::enabled($siteId)) {
+            return '';
+        }
+        $p = self::bySlug($siteId, $slug, true);
+        if ($p === null) {
+            return '';
+        }
+        $limit = isset($args['list']) ? (int) $args['list'] : 4;
+        $items = self::related($siteId, $p, $limit);
+        if ($items === []) {
+            return '';
+        }
+        $html = '<section class="shop-related" style="margin-top:28px;border-top:1px solid #e5e7eb;padding-top:16px">'
+            . '<h2 style="font-size:16px;margin:0 0 10px">相关推荐</h2>'
+            . '<ul style="list-style:none;margin:0;padding:0;display:grid;gap:12px;grid-template-columns:repeat(auto-fill,minmax(160px,1fr))">';
+        foreach ($items as $it) {
+            $html .= '<li><a href="/shop/' . rawurlencode((string) $it['slug']) . '" style="text-decoration:none;color:inherit">'
+                . '<div style="font-size:14px">' . Str::h((string) $it['name']) . '</div>'
+                . '<div style="font-size:13px;color:#6b7280">' . Str::h(self::priceFromLabel($it)) . '</div>'
+                . '</a></li>';
+        }
+        return $html . '</ul></section>';
+    }
+
+    /* ---------------- 商品评价（评分 + 审核） ---------------- */
+
+    /** 评价统计（仅 approved）：count + avg（1 位小数） */
+    public static function reviewStats(string $siteId, string $productId): array
+    {
+        $row = Db::one(
+            "SELECT COUNT(*) AS n, AVG(rating) AS a FROM shop_reviews WHERE site_id = ? AND product_id = ? AND status = 'approved' AND deleted_at IS NULL",
+            [$siteId, $productId]
+        );
+        $n = (int) ($row['n'] ?? 0);
+        return ['count' => $n, 'avg' => $n > 0 ? round((float) ($row['a'] ?? 0), 1) : 0.0];
+    }
+
+    /** 评价列表（按创建倒序）；$status 为空=全部 */
+    public static function reviews(string $siteId, string $productId = '', string $status = 'approved'): array
+    {
+        $sql = 'SELECT * FROM shop_reviews WHERE site_id = ? AND deleted_at IS NULL';
+        $args = [$siteId];
+        if ($productId !== '') {
+            $sql .= ' AND product_id = ?';
+            $args[] = $productId;
+        }
+        if ($status !== '' && in_array($status, ['pending', 'approved', 'rejected'], true)) {
+            $sql .= ' AND status = ?';
+            $args[] = $status;
+        }
+        $sql .= ' ORDER BY created_at DESC';
+        return Db::all($sql, $args);
+    }
+
+    public static function review(string $siteId, string $id): ?array
+    {
+        return Db::one('SELECT * FROM shop_reviews WHERE id = ? AND site_id = ? AND deleted_at IS NULL', [$id, $siteId]);
+    }
+
+    /** 新增评价（默认待审核）；评分 1..5 */
+    public static function addReview(string $siteId, string $productId, string $buyerName, int $rating, string $content, string $status = 'pending'): array
+    {
+        $p = self::get($siteId, $productId);
+        if (!$p) {
+            throw new HttpError('商品不存在', 404, 'SHOP_NOT_FOUND');
+        }
+        $name = mb_substr(trim($buyerName), 0, 60);
+        if ($name === '') {
+            throw new HttpError('请填写昵称', 422, 'SHOP_REVIEW_NAME_REQUIRED');
+        }
+        $rating = max(1, min(5, $rating));
+        $content = mb_substr(trim($content), 0, 1000);
+        if ($content === '') {
+            throw new HttpError('请填写评价内容', 422, 'SHOP_REVIEW_CONTENT_REQUIRED');
+        }
+        $id = Str::ulid();
+        $now = Str::now();
+        Db::insert('shop_reviews', [
+            'id' => $id,
+            'site_id' => $siteId,
+            'product_id' => (string) $p['id'],
+            'buyer_name' => $name,
+            'rating' => $rating,
+            'content' => $content,
+            'status' => in_array($status, ['pending', 'approved', 'rejected'], true) ? $status : 'pending',
+            'created_at' => $now,
+            'updated_at' => $now,
+        ]);
+        return (array) self::review($siteId, $id);
+    }
+
+    /** 审核评价：pending / approved / rejected */
+    public static function setReviewStatus(string $siteId, string $id, string $status): array
+    {
+        if (!in_array($status, ['pending', 'approved', 'rejected'], true)) {
+            throw new HttpError('无效的审核状态', 422, 'SHOP_REVIEW_STATUS_INVALID');
+        }
+        $row = self::review($siteId, $id);
+        if (!$row) {
+            throw new HttpError('评价不存在', 404, 'SHOP_REVIEW_NOT_FOUND');
+        }
+        Db::q('UPDATE shop_reviews SET status = ?, updated_at = ? WHERE id = ? AND site_id = ?', [$status, Str::now(), (string) $row['id'], $siteId]);
+        return (array) self::review($siteId, (string) $row['id']);
+    }
+
+    public static function deleteReview(string $siteId, string $id): void
+    {
+        $row = self::review($siteId, $id);
+        if (!$row) {
+            throw new HttpError('评价不存在', 404, 'SHOP_REVIEW_NOT_FOUND');
+        }
+        $now = Str::now();
+        Db::q('UPDATE shop_reviews SET deleted_at = ?, updated_at = ? WHERE id = ? AND site_id = ?', [$now, $now, (string) $row['id'], $siteId]);
+    }
+
+    /** 前台提交评价（待审核），成功后 303 回商品页 */
+    public static function submitReview(array $site, string $slug, string $name, int $rating, string $content): never
+    {
+        $siteId = (string) ($site['id'] ?? '');
+        $p = $siteId !== '' ? self::bySlug($siteId, $slug, true) : null;
+        if (!$p) {
+            Res::redirect('/shop');
+        }
+        self::addReview($siteId, (string) $p['id'], $name, $rating, $content, 'pending');
+        Res::redirect('/shop/' . rawurlencode($slug));
+    }
+
+    /** 评价区块 HTML（评分汇总 + 已通过评价 + 提交表单） */
+    public static function reviewSectionHtml(string $siteId, array $p): string
+    {
+        $pid = (string) ($p['id'] ?? '');
+        if ($pid === '') {
+            return '';
+        }
+        $stats = self::reviewStats($siteId, $pid);
+        $list = self::reviews($siteId, $pid, 'approved');
+        $html = '<section class="shop-reviews" style="margin-top:28px;border-top:1px solid #e5e7eb;padding-top:16px">'
+            . '<h2 style="font-size:16px;margin:0 0 6px">评价' . ($stats['count'] > 0 ? '（' . $stats['count'] . '）' : '') . '</h2>';
+        if ($stats['count'] > 0) {
+            $html .= '<div style="font-size:14px;margin-bottom:8px">★ ' . number_format($stats['avg'], 1) . ' / 5</div>';
+        } else {
+            $html .= '<div style="font-size:13px;color:#6b7280">暂无评价。</div>';
+        }
+        foreach ($list as $rv) {
+            $r = (int) $rv['rating'];
+            $html .= '<div style="border-bottom:1px solid #f3f4f6;padding:8px 0">'
+                . '<div style="font-size:13px"><strong>' . Str::h((string) $rv['buyer_name']) . '</strong> · '
+                . str_repeat('★', $r) . str_repeat('☆', 5 - $r) . ' · ' . Str::h((string) $rv['created_at']) . '</div>'
+                . '<div style="font-size:14px;margin-top:4px">' . Str::h((string) $rv['content']) . '</div>'
+                . '</div>';
+        }
+        $opts = '';
+        for ($i = 5; $i >= 1; $i--) {
+            $opts .= '<option value="' . $i . '">' . str_repeat('★', $i) . '</option>';
+        }
+        $html .= '<form method="post" action="/shop/review" style="margin-top:14px;display:grid;gap:8px">'
+            . '<input type="hidden" name="shop_review" value="1">'
+            . '<input type="hidden" name="slug" value="' . Str::h((string) $p['slug']) . '">'
+            . '<label style="font-size:13px">昵称<input type="text" name="name" required maxlength="60" style="width:100%;margin-top:4px"></label>'
+            . '<label style="font-size:13px">评分<select name="rating" style="width:100%;margin-top:4px">' . $opts . '</select></label>'
+            . '<label style="font-size:13px">评价<textarea name="content" rows="3" required maxlength="1000" style="width:100%;margin-top:4px"></textarea></label>'
+            . '<button type="submit" class="btn btn-primary" style="border:0;cursor:pointer;justify-self:start">提交评价</button>'
+            . '</form>'
+            . '</section>';
+        return $html;
+    }
+
+    /* ---------------- 商品 SEO ---------------- */
+
+    /** 商品 SEO 元数据（title/description/canonical/JSON-LD 数据） */
+    public static function productMeta(array $product): array
+    {
+        $name = (string) ($product['name'] ?? '');
+        $title = trim((string) ($product['meta_title'] ?? '')) ?: $name;
+        $desc = trim((string) ($product['meta_description'] ?? ''));
+        if ($desc === '') {
+            $desc = trim((string) ($product['summary'] ?? ''));
+        }
+        if ($desc === '') {
+            $desc = trim(strip_tags((string) ($product['body_html'] ?? '')));
+        }
+        $desc = mb_substr($desc, 0, 160);
+        $host = (string) ($_SERVER['HTTP_HOST'] ?? '');
+        $path = '/shop/' . rawurlencode((string) ($product['slug'] ?? ''));
+        $canonical = $host !== '' ? '//' . $host . $path : $path;
+        $price = self::effectivePriceCents($product);
+        $stock = (int) ($product['stock'] ?? 0);
+        $jsonld = [
+            '@context' => 'https://schema.org',
+            '@type' => 'Product',
+            'name' => $name,
+            'description' => $desc,
+            'sku' => (string) ($product['sku'] ?? ''),
+            'image' => array_map(static fn(array $im): string => '/media/' . $im['id'], self::images($product)),
+            'offers' => [
+                '@type' => 'Offer',
+                'price' => number_format($price / 100, 2, '.', ''),
+                'priceCurrency' => (string) ($product['currency'] ?? 'CNY'),
+                'availability' => $stock === 0 ? 'https://schema.org/OutOfStock' : 'https://schema.org/InStock',
+                'url' => $canonical,
+            ],
+        ];
+        return ['title' => $title, 'description' => $desc, 'canonical' => $canonical, 'jsonld' => $jsonld];
+    }
+
+    /** SEO head HTML（meta description / canonical / JSON-LD） */
+    public static function metaHeadHtml(array $meta): string
+    {
+        $h = '';
+        if ((string) ($meta['description'] ?? '') !== '') {
+            $h .= '<meta name="description" content="' . Str::h((string) $meta['description']) . '">';
+        }
+        if ((string) ($meta['canonical'] ?? '') !== '') {
+            $h .= '<link rel="canonical" href="' . Str::h((string) $meta['canonical']) . '">';
+        }
+        if (!empty($meta['jsonld'])) {
+            $h .= '<script type="application/ld+json">' . json_encode($meta['jsonld'], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_HEX_TAG) . '</script>';
+        }
+        return $h;
     }
 
     /* ---------------- 商品分类（树形，商品单归属） ---------------- */
@@ -2444,6 +2748,8 @@ final class Shop
             . '</form>'
             . ($body !== '' ? '<div class="shop-product__body" style="margin-top:16px">' . $body . '</div>' : '')
             . '<p style="margin-top:18px"><a href="/cart">查看购物车</a> · <a href="/shop">全部商品</a></p>'
+            . self::reviewSectionHtml($siteId, $p)
+            . self::relatedHtml($site, (string) $p['slug'], ['list' => 4])
             . '</section>';
     }
 

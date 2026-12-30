@@ -1048,6 +1048,9 @@ MD;
                     'stock' => $str('库存，-1=不限量，默认 -1'),
                     'low_stock_threshold' => $str('低库存预警阈值（0=不预警）'),
                     'allow_backorder' => $bool('允许缺货下单（backorder）'),
+                    'meta_title' => $str('SEO 标题（可选）'),
+                    'meta_description' => $str('SEO 描述（可选）'),
+                    'related' => ['type' => 'array', 'description' => '相关推荐商品 id 数组（≤12）', 'items' => ['type' => 'string']],
                     'weight_g' => $str('重量克（可选，0）'),
                     'attrs' => ['type' => 'object', 'description' => '规格键值（颜色/尺码等），≤12 项', 'additionalProperties' => ['type' => 'string']],
                     'images' => ['type' => 'array', 'description' => '商品图片（首张为主图）；元素为媒体 id 字符串或 {id, alt} 对象，≤20 张', 'items' => ['type' => 'object', 'properties' => ['id' => ['type' => 'string'], 'alt' => ['type' => 'string']]]],
@@ -1076,6 +1079,9 @@ MD;
                     'stock' => $str('库存，-1=不限量'),
                     'low_stock_threshold' => $str('低库存预警阈值'),
                     'allow_backorder' => $bool('允许缺货下单'),
+                    'meta_title' => $str('SEO 标题'),
+                    'meta_description' => $str('SEO 描述'),
+                    'related' => ['type' => 'array', 'description' => '相关推荐商品 id 数组', 'items' => ['type' => 'string']],
                     'weight_g' => $str('重量克'),
                     'attrs' => ['type' => 'object', 'description' => '规格键值', 'additionalProperties' => ['type' => 'string']],
                     'images' => ['type' => 'array', 'description' => '商品图片（首张为主图）；元素为媒体 id 字符串或 {id, alt} 对象，≤20 张', 'items' => ['type' => 'object', 'properties' => ['id' => ['type' => 'string'], 'alt' => ['type' => 'string']]]],
@@ -2481,13 +2487,16 @@ MD;
                     throw new HttpError('缺少商品 ID', 422, 'VALIDATION');
                 }
                 $patch = [];
-                foreach (['name', 'summary', 'body_html', 'price_cents', 'currency', 'sku', 'stock', 'weight_g', 'sort_order', 'product_type', 'vendor', 'low_stock_threshold'] as $k) {
+                foreach (['name', 'summary', 'body_html', 'price_cents', 'currency', 'sku', 'stock', 'weight_g', 'sort_order', 'product_type', 'vendor', 'low_stock_threshold', 'meta_title', 'meta_description'] as $k) {
                     if (array_key_exists($k, $in)) {
                         $patch[$k] = (string) $in[$k];
                     }
                 }
                 if (array_key_exists('allow_backorder', $in)) {
                     $patch['allow_backorder'] = !empty($in['allow_backorder']);
+                }
+                if (array_key_exists('related', $in)) {
+                    $patch['related'] = is_array($in['related']) ? $in['related'] : (string) $in['related'];
                 }
                 if (array_key_exists('tags', $in)) {
                     $patch['tags'] = is_array($in['tags']) ? $in['tags'] : (string) $in['tags'];
@@ -3858,6 +3867,9 @@ MD;
             'vendor' => (string) ($p['vendor'] ?? ''),
             'low_stock_threshold' => (int) ($p['low_stock_threshold'] ?? 0),
             'allow_backorder' => (bool) ($p['allow_backorder'] ?? false),
+            'meta_title' => (string) ($p['meta_title'] ?? ''),
+            'meta_description' => (string) ($p['meta_description'] ?? ''),
+            'related' => Shop::relatedIds($p),
             'options' => Shop::options($p),
             'variants' => array_map(static fn(array $v): array => [
                 'id' => (string) $v['id'],

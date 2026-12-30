@@ -852,6 +852,35 @@ ok('后台库存调整走 PRG', $r['status'] === 303 && (int) Shop::get($siteId,
 $prodListLow = http2('GET', $base . '/admin/s/' . $slug . '/shop/products', array_merge($host, [$cookie, 'Host: ' . $domain]));
 ok('后台商品列表显示低库存标记', str_contains($prodListLow['body'], '低库存'));
 
+// ------------------------------------------------------------ 商品 SEO（S14）
+$pSeo = Shop::create($siteId, ['name' => 'SEO 商品', 'price_cents' => '1234', 'sku' => 'SEO-1', 'stock' => '5', 'enabled' => '1', 'meta_title' => '自定义 SEO 标题', 'meta_description' => '自定义 SEO 描述']);
+$metaSeo = Shop::productMeta($pSeo);
+ok('商品 SEO 元数据', $metaSeo['title'] === '自定义 SEO 标题' && $metaSeo['description'] === '自定义 SEO 描述' && str_contains($metaSeo['canonical'], '/shop/') && ($metaSeo['jsonld']['@type'] ?? '') === 'Product');
+ok('JSON-LD 含价格/货币/库存', ($metaSeo['jsonld']['offers']['price'] ?? '') === '12.34' && ($metaSeo['jsonld']['offers']['priceCurrency'] ?? '') === 'CNY' && ($metaSeo['jsonld']['offers']['availability'] ?? '') === 'https://schema.org/InStock');
+$seoHead = Shop::metaHeadHtml($metaSeo);
+ok('SEO head 渲染', str_contains($seoHead, 'name="description"') && str_contains($seoHead, 'rel="canonical"') && str_contains($seoHead, 'application/ld+json'));
+$pSeo2 = Shop::create($siteId, ['name' => 'SEO 回落商品', 'price_cents' => '100', 'summary' => '摘要文本', 'stock' => '0', 'enabled' => '1']);
+$metaSeo2 = Shop::productMeta($pSeo2);
+ok('SEO 回落商品名/摘要 + OutOfStock', $metaSeo2['title'] === 'SEO 回落商品' && $metaSeo2['description'] === '摘要文本' && ($metaSeo2['jsonld']['offers']['availability'] ?? '') === 'https://schema.org/OutOfStock');
+$seoDetail = http2('GET', $base . '/shop/' . rawurlencode((string) $pSeo['slug']), $host);
+ok('商品详情页输出 SEO head', $seoDetail['status'] === 200 && str_contains($seoDetail['body'], '自定义 SEO 标题') && str_contains($seoDetail['body'], 'application/ld+json') && str_contains($seoDetail['body'], 'rel="canonical"'));
+
+// ------------------------------------------------------------ 相关推荐（S16）
+$cRel = Shop::createCategory($siteId, ['name' => '推荐分类', 'slug' => 'rel-cat', 'enabled' => '1']);
+$pRelA = Shop::create($siteId, ['name' => '推荐 A', 'price_cents' => '100', 'stock' => '5', 'enabled' => '1', 'category_id' => (string) $cRel['id']]);
+$pRelB = Shop::create($siteId, ['name' => '推荐 B', 'price_cents' => '200', 'stock' => '5', 'enabled' => '1', 'category_id' => (string) $cRel['id']]);
+$pRelC = Shop::create($siteId, ['name' => '推荐 C', 'price_cents' => '300', 'stock' => '5', 'enabled' => '1', 'category_id' => (string) $cRel['id']]);
+$pRelMain = Shop::create($siteId, ['name' => '推荐主商品', 'price_cents' => '400', 'stock' => '5', 'enabled' => '1', 'category_id' => (string) $cRel['id'], 'related' => [(string) $pRelC['id']]]);
+$rel = Shop::related($siteId, $pRelMain, 2);
+ok('相关推荐手动优先', count($rel) === 2 && (string) $rel[0]['id'] === (string) $pRelC['id'], json_encode(array_map(static fn($x) => $x['name'], $rel)));
+ok('相关推荐同分类补足且不含自身', count($rel) === 2 && (string) $rel[1]['id'] !== (string) $pRelMain['id']);
+$relHtml = Shop::relatedHtml(['id' => $siteId], (string) $pRelMain['slug'], ['list' => 2]);
+ok('相关推荐区块渲染', str_contains($relHtml, '相关推荐') && str_contains($relHtml, '推荐 C'));
+$relDetail = Shop::productDetailHtml(['id' => $siteId], (string) $pRelMain['slug']);
+ok('详情页含相关推荐区块', str_contains($relDetail, 'shop-related'));
+$relTag = TemplateTags::expand('[[shop:related product=' . $pRelMain['slug'] . ']]', $siteRow);
+ok('模板标签 [[shop:related]]', str_contains($relTag, '相关推荐'));
+
 // ------------------------------------------------------------ 汇总
 fwrite(STDOUT, "\n---- {$pass} passed, {$fail} failed ----\n");
 if ($fail > 0) {
