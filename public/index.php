@@ -751,6 +751,31 @@ if (!$isReserved) {
             Res::securityHeaders();
             Res::html(PublicSiteShell::page($site, '订单已提交', $o ? Shop::orderPlacedHtml($site, $o) : '<p>未找到订单。</p>', '/order-placed'));
         }
+        if (preg_match('#^/order-lookup/?$#', $path)) {
+            $siteId = (string) $site['id'];
+            if (Req::method() === 'POST') {
+                $o = Shop::orderLookup($siteId, (string) Req::input('order_no', ''), (string) Req::input('email', ''));
+                if ($o !== null) {
+                    Res::securityHeaders();
+                    Res::html(PublicSiteShell::page($site, '订单详情', Shop::orderLookupHtml($site, $o), '/order-lookup'));
+                }
+                Res::securityHeaders();
+                Res::html(PublicSiteShell::page($site, '订单查询', Shop::orderLookupFormHtml($site, '订单号或邮箱不匹配'), '/order-lookup'));
+            }
+            $no = trim((string) (Req::query('order') ?? ''));
+            $em = trim((string) (Req::query('email') ?? ''));
+            if ($no !== '' && $em !== '') {
+                $o = Shop::orderLookup($siteId, $no, $em);
+                if ($o !== null) {
+                    Res::securityHeaders();
+                    Res::html(PublicSiteShell::page($site, '订单详情', Shop::orderLookupHtml($site, $o), '/order-lookup'));
+                }
+                Res::securityHeaders();
+                Res::html(PublicSiteShell::page($site, '订单查询', Shop::orderLookupFormHtml($site, '订单号或邮箱不匹配'), '/order-lookup'));
+            }
+            Res::securityHeaders();
+            Res::html(PublicSiteShell::page($site, '订单查询', Shop::orderLookupFormHtml($site), '/order-lookup'));
+        }
         // slug 路由显式入口：/go/{slug}
         if (preg_match('#^/go/([A-Za-z0-9._-]{1,64})/?$#', $path, $m)) {
             Routes::dispatch($site, $m[1]);

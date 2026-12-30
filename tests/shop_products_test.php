@@ -666,6 +666,24 @@ Shop::setSetting($siteId, 'shipping_mode', 'flat');
 Shop::setSetting($siteId, 'shipping_flat_cents', '0');
 Shop::setSetting($siteId, 'shipping_weight_per_kg_cents', '0');
 
+// ------------------------------------------------------------ 游客订单查询（S8）
+$ordLookup = Shop::order($siteId, (string) $ordTax['id']);
+$foundOrd = Shop::orderLookup($siteId, (string) $ordLookup['order_no'], (string) $ordLookup['buyer_email']);
+ok('订单查询：订单号+邮箱匹配', $foundOrd !== null && (string) $foundOrd['order_no'] === (string) $ordLookup['order_no']);
+ok('订单查询：邮箱不匹配返回 null', Shop::orderLookup($siteId, (string) $ordLookup['order_no'], 'wrong@example.test') === null);
+ok('订单查询：订单号不存在返回 null', Shop::orderLookup($siteId, 'SO999999', (string) $ordLookup['buyer_email']) === null);
+$lookupHtml = Shop::orderLookupHtml(['id' => $siteId], $ordLookup);
+ok('查询结果页渲染状态/商品/合计', str_contains($lookupHtml, (string) $ordLookup['order_no']) && str_contains($lookupHtml, '待付款') && str_contains($lookupHtml, '税测商品') && str_contains($lookupHtml, '合计'));
+$lookupForm = Shop::orderLookupFormHtml(['id' => $siteId]);
+ok('查询表单渲染', str_contains($lookupForm, 'name="order_no"') && str_contains($lookupForm, 'name="email"'));
+ok('下单成功页含查询链接', str_contains(Shop::orderPlacedHtml(['id' => $siteId], $ordLookup), '/order-lookup?order=' . $ordLookup['order_no']));
+$lkGet = http2('GET', $base . '/order-lookup', array_merge($host, ['Host: ' . $domain]));
+ok('前台 /order-lookup 200 且含表单', $lkGet['status'] === 200 && str_contains($lkGet['body'], 'name="order_no"'));
+$lkPost = http2('POST', $base . '/order-lookup', array_merge($host, ['Host: ' . $domain]), http_build_query(['order_no' => (string) $ordLookup['order_no'], 'email' => (string) $ordLookup['buyer_email']]));
+ok('前台订单查询 POST 命中', $lkPost['status'] === 200 && str_contains($lkPost['body'], (string) $ordLookup['order_no']));
+$lkBad = http2('POST', $base . '/order-lookup', array_merge($host, ['Host: ' . $domain]), http_build_query(['order_no' => (string) $ordLookup['order_no'], 'email' => 'bad@example.test']));
+ok('前台订单查询不匹配提示', $lkBad['status'] === 200 && str_contains($lkBad['body'], '订单号或邮箱不匹配'));
+
 // ------------------------------------------------------------ 汇总
 fwrite(STDOUT, "\n---- {$pass} passed, {$fail} failed ----\n");
 if ($fail > 0) {

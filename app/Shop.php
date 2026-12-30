@@ -2121,6 +2121,88 @@ final class Shop
             . '</form></div>';
     }
 
+    /** 订单状态文案 */
+    public static function orderStatusLabel(string $status): string
+    {
+        return match ($status) {
+            'pending' => '待付款',
+            'paid' => '已付款',
+            'shipped' => '已发货',
+            'cancelled' => '已取消',
+            'refunded' => '已退款',
+            default => $status,
+        };
+    }
+
+    /** 游客订单查询：按订单号 + 下单邮箱校验（不匹配返回 null，不泄露订单是否存在） */
+    public static function orderLookup(string $siteId, string $orderNo, string $email): ?array
+    {
+        $no = trim($orderNo);
+        $em = strtolower(trim($email));
+        if ($no === '' || $em === '') {
+            return null;
+        }
+        $row = Db::one(
+            'SELECT * FROM shop_orders WHERE site_id = ? AND (order_no = ? OR id = ?) AND lower(buyer_email) = ? AND deleted_at IS NULL',
+            [$siteId, $no, $no, $em]
+        );
+        return $row ? self::order($siteId, (string) $row['id']) : null;
+    }
+
+    /** 订单查询表单 HTML */
+    public static function orderLookupFormHtml(array $site, string $err = ''): string
+    {
+        $siteId = (string) ($site['id'] ?? '');
+        if ($siteId === '' || !self::enabled($siteId)) {
+            return '';
+        }
+        $errHtml = $err !== '' ? '<p style="color:#dc2626;font-size:14px;margin:0 0 12px">' . Str::h($err) . '</p>' : '';
+        return '<div class="shop-order-lookup" style="max-width:480px;margin:0 auto">'
+            . '<h1 style="font-size:20px;margin:0 0 8px">订单查询</h1>'
+            . $errHtml
+            . '<form method="post" action="/order-lookup" style="display:grid;gap:10px">'
+            . '<label style="font-size:13px">订单号<input type="text" name="order_no" required maxlength="32" style="width:100%;margin-top:4px"></label>'
+            . '<label style="font-size:13px">下单邮箱<input type="email" name="email" required maxlength="200" style="width:100%;margin-top:4px"></label>'
+            . '<button type="submit" class="btn btn-primary" style="border:0;cursor:pointer;width:100%">查询</button>'
+            . '</form></div>';
+    }
+
+    /** 订单详情 HTML（游客查询结果页） */
+    public static function orderLookupHtml(array $site, array $order): string
+    {
+        $cur = self::settings((string) ($site['id'] ?? ''))['currency'];
+        $items = '';
+        foreach ((array) ($order['items'] ?? []) as $it) {
+            $vl = (string) ($it['variant_label'] ?? '');
+            $items .= '<tr>'
+                . '<td style="padding:6px 0">' . Str::h((string) $it['product_name']) . ($vl !== '' ? '（' . Str::h($vl) . '）' : '') . '</td>'
+                . '<td class="mono" style="text-align:right">' . number_format(((int) $it['unit_price_cents']) / 100, 2) . '</td>'
+                . '<td style="text-align:center">' . (int) $it['qty'] . '</td>'
+                . '<td class="mono" style="text-align:right">' . number_format(((int) $it['line_total_cents']) / 100, 2) . '</td>'
+                . '</tr>';
+        }
+        $tracking = (string) ($order['tracking_no'] ?? '');
+        $money = '<div style="display:grid;gap:4px;margin:12px 0;font-size:14px">'
+            . '<div style="display:flex;justify-content:space-between"><span>商品小计</span><span class="mono">' . number_format(((int) $order['items_total_cents']) / 100, 2) . '</span></div>'
+            . ((int) ($order['discount_cents'] ?? 0) > 0 ? '<div style="display:flex;justify-content:space-between"><span>折扣</span><span class="mono">-' . number_format(((int) $order['discount_cents']) / 100, 2) . '</span></div>' : '')
+            . '<div style="display:flex;justify-content:space-between"><span>运费</span><span class="mono">' . number_format(((int) $order['shipping_cents']) / 100, 2) . '</span></div>'
+            . ((int) ($order['tax_cents'] ?? 0) > 0 ? '<div style="display:flex;justify-content:space-between"><span>税费</span><span class="mono">' . number_format(((int) $order['tax_cents']) / 100, 2) . '</span></div>' : '')
+            . '<div style="display:flex;justify-content:space-between;font-weight:700"><span>合计</span><span class="mono">' . number_format(((int) $order['total_cents']) / 100, 2) . ' ' . Str::h((string) $cur) . '</span></div>'
+            . '</div>';
+        return '<section class="shop-order-lookup" style="max-width:640px;margin:0 auto">'
+            . '<h1 style="font-size:20px;margin:0 0 6px">订单 <span class="mono">' . Str::h((string) $order['order_no']) . '</span></h1>'
+            . '<div style="font-size:14px;margin:4px 0">状态：<strong>' . Str::h(self::orderStatusLabel((string) $order['status'])) . '</strong></div>'
+            . '<div style="font-size:13px;color:#6b7280">下单时间 ' . Str::h((string) $order['created_at']) . '</div>'
+            . ($tracking !== '' ? '<div style="font-size:13px;margin-top:4px">物流单号：<span class="mono">' . Str::h($tracking) . '</span></div>' : '')
+            . '<table style="width:100%;border-collapse:collapse;margin-top:12px"><thead><tr style="border-bottom:1px solid #e5e7eb;text-align:left">'
+            . '<th style="padding:6px 0">商品</th><th style="text-align:right">单价</th><th style="text-align:center">数量</th><th style="text-align:right">小计</th></tr></thead>'
+            . '<tbody>' . $items . '</tbody></table>'
+            . $money
+            . '<div style="font-size:13px;color:#6b7280">收货人：' . Str::h((string) ($order['buyer_name'] ?? '')) . ' · ' . Str::h((string) ($order['ship_city'] ?? '')) . ' ' . Str::h((string) ($order['ship_address'] ?? '')) . '</div>'
+            . '<p style="margin-top:18px"><a href="/order-lookup">重新查询</a> · <a href="/shop">继续购物</a></p>'
+            . '</section>';
+    }
+
     /** 下单成功页 */
     public static function orderPlacedHtml(array $site, array $order): string
     {
@@ -2140,7 +2222,7 @@ final class Shop
                 ? '<div style="display:flex;justify-content:space-between;font-size:14px;margin:4px 0"><span>其中税费（' . Str::h($cur) . '）</span><span>' . number_format(((int) $order['tax_cents']) / 100, 2) . '</span></div>'
                 : '')
             . '<div style="display:flex;justify-content:space-between;font-size:16px;font-weight:700;margin:8px 0"><span>应付合计（' . Str::h($cur) . '）</span><span>' . number_format(((int) $order['total_cents']) / 100, 2) . '</span></div>'
-            . '<p style="font-size:14px"><a href="/shop">继续购物</a></p>'
+            . '<p style="font-size:14px"><a href="/order-lookup?order=' . rawurlencode((string) $order['order_no']) . '">查询订单</a> · <a href="/shop">继续购物</a></p>'
             . '</div>';
     }
 
