@@ -668,10 +668,11 @@ if (!$isReserved) {
         }
         // 商城前台：商品列表 / 详情 / 购物车 / 结算（POST 拦截 + GET 路由）
         if (Req::method() === 'POST' && array_key_exists('shop_cart_add', Req::body())) {
-            Shop::cartAdd($site, (string) Req::input('slug', ''), (int) Req::input('qty', 1));
+            $opts = Req::input('option', []);
+            Shop::cartAdd($site, (string) Req::input('slug', ''), (int) Req::input('qty', 1), is_array($opts) ? $opts : []);
         }
         if (Req::method() === 'POST' && array_key_exists('shop_cart_qty', Req::body())) {
-            Shop::cartSetQty($site, (string) Req::input('slug', ''), (int) Req::input('qty', 0));
+            Shop::cartSetQty($site, (string) Req::input('slug', ''), (int) Req::input('qty', 0), (string) Req::input('variant_id', ''));
         }
         if (Req::method() === 'POST' && array_key_exists('shop_cart_clear', Req::body())) {
             Shop::cartClear($site);

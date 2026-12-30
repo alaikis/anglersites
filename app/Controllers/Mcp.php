@@ -1044,6 +1044,8 @@ MD;
                     'attrs' => ['type' => 'object', 'description' => '规格键值（颜色/尺码等），≤12 项', 'additionalProperties' => ['type' => 'string']],
                     'images' => ['type' => 'array', 'description' => '商品图片（首张为主图）；元素为媒体 id 字符串或 {id, alt} 对象，≤20 张', 'items' => ['type' => 'object', 'properties' => ['id' => ['type' => 'string'], 'alt' => ['type' => 'string']]]],
                     'category' => $str('商品分类（分类 ID 或 slug；留空=未分类）'),
+                    'options' => ['type' => 'array', 'description' => '选项定义 [{name, values[]}]（≤3 项）；有选项=变体商品', 'items' => ['type' => 'object', 'properties' => ['name' => ['type' => 'string'], 'values' => ['type' => 'array', 'items' => ['type' => 'string']]]]],
+                    'variants' => ['type' => 'array', 'description' => '变体 [{id?, options:{选项:值}, price_cents(-1=继承商品价), sku, stock, weight_g, enabled}]'],
                     'enabled' => $bool('上架（默认 true）'),
                     'sort_order' => $str('排序，越小越前（可选，0）'),
                 ], ['name']),
@@ -1065,6 +1067,8 @@ MD;
                     'attrs' => ['type' => 'object', 'description' => '规格键值', 'additionalProperties' => ['type' => 'string']],
                     'images' => ['type' => 'array', 'description' => '商品图片（首张为主图）；元素为媒体 id 字符串或 {id, alt} 对象，≤20 张', 'items' => ['type' => 'object', 'properties' => ['id' => ['type' => 'string'], 'alt' => ['type' => 'string']]]],
                     'category' => $str('商品分类（分类 ID 或 slug；空串=未分类）'),
+                    'options' => ['type' => 'array', 'description' => '选项定义 [{name, values[]}]（≤3 项）'],
+                    'variants' => ['type' => 'array', 'description' => '变体矩阵 [{id?, options:{选项:值}, price_cents(-1=继承), sku, stock, weight_g, enabled}]'],
                     'enabled' => $bool('上下架'),
                     'sort_order' => $str('排序'),
                 ], ['id']),
@@ -2381,6 +2385,12 @@ MD;
                 if (array_key_exists('images', $in)) {
                     $patch['images'] = is_array($in['images']) ? $in['images'] : [];
                 }
+                if (array_key_exists('options', $in) && is_array($in['options'])) {
+                    $patch['options'] = $in['options'];
+                }
+                if (array_key_exists('variants', $in) && is_array($in['variants'])) {
+                    $patch['variants'] = $in['variants'];
+                }
                 if (array_key_exists('category', $in) && !array_key_exists('category_id', $in)) {
                     $patch['category_id'] = (string) $in['category'];
                 }
@@ -3629,6 +3639,17 @@ MD;
             'attrs' => json_decode((string) ($p['attrs_json'] ?? '{}'), true) ?: [],
             'images' => Shop::images($p),
             'category_id' => (string) ($p['category_id'] ?? ''),
+            'options' => Shop::options($p),
+            'variants' => array_map(static fn(array $v): array => [
+                'id' => (string) $v['id'],
+                'options' => $v['options'] ?? [],
+                'label' => (string) $v['label'],
+                'price_cents' => (int) $v['price_cents'],
+                'sku' => (string) $v['sku'],
+                'stock' => (int) $v['stock'],
+                'weight_g' => (int) $v['weight_g'],
+                'enabled' => (bool) $v['enabled'],
+            ], Shop::variants((string) ($p['site_id'] ?? ''), (string) ($p['id'] ?? ''))),
             'created_at' => (string) ($p['created_at'] ?? ''),
             'updated_at' => (string) ($p['updated_at'] ?? ''),
         ];

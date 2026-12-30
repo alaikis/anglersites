@@ -6029,6 +6029,8 @@ final class Admin
             'attrs' => [],
             'images' => [],
             'categories' => Shop::categoryFlat((string) $c['site']['id'], false),
+            'options' => [],
+            'matrix' => [],
         ], $c, '新建商品'));
     }
 
@@ -6063,6 +6065,8 @@ final class Admin
             'attrs' => json_decode((string) ($product['attrs_json'] ?? '{}'), true) ?: [],
             'images' => Shop::images($product),
             'categories' => Shop::categoryFlat($sid, false),
+            'options' => Shop::options($product),
+            'matrix' => Shop::variantMatrix($product),
         ], $c, '编辑商品'));
     }
 
@@ -6173,6 +6177,37 @@ final class Admin
                 $images[] = ['id' => (string) $m['id'], 'alt' => ''];
             }
         }
+        // 选项定义（最多 3 个）+ 变体矩阵
+        $options = [];
+        $rawOptions = is_array($in['options'] ?? null) ? $in['options'] : [];
+        foreach ($rawOptions as $o) {
+            if (!is_array($o)) {
+                continue;
+            }
+            $name = trim((string) ($o['name'] ?? ''));
+            if ($name === '') {
+                continue;
+            }
+            $options[] = ['name' => $name, 'values' => (string) ($o['values'] ?? '')];
+        }
+        $variants = [];
+        $rawVariants = is_array($in['variants'] ?? null) ? $in['variants'] : [];
+        foreach ($rawVariants as $v) {
+            if (!is_array($v) || !empty($v['remove'])) {
+                continue;
+            }
+            $opts = is_array($v['options'] ?? null) ? $v['options'] : [];
+            $priceRaw = trim((string) ($v['price_cents'] ?? ''));
+            $variants[] = [
+                'id' => (string) ($v['id'] ?? ''),
+                'options' => $opts,
+                'price_cents' => $priceRaw === '' ? -1 : Shop::yuanToCents($priceRaw),
+                'sku' => (string) ($v['sku'] ?? ''),
+                'stock' => (string) ($v['stock'] ?? '-1'),
+                'weight_g' => (string) ($v['weight_g'] ?? '0'),
+                'enabled' => !empty($v['enabled']),
+            ];
+        }
         return [
             'slug' => (string) ($in['slug'] ?? ''),
             'name' => (string) ($in['name'] ?? ''),
@@ -6188,6 +6223,8 @@ final class Admin
             'attrs' => $attrs,
             'images' => $images,
             'category_id' => (string) ($in['category_id'] ?? ''),
+            'options' => $options,
+            'variants' => $variants,
         ];
     }
 

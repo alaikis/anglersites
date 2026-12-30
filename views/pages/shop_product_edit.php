@@ -16,6 +16,8 @@ $enabled = empty($product['enabled']) ? false : true;
 $images = is_array($images ?? null) ? $images : [];
 $categories = is_array($categories ?? null) ? $categories : [];
 $categoryId = (string) ($product['category_id'] ?? '');
+$options = is_array($options ?? null) ? $options : [];
+$matrix = is_array($matrix ?? null) ? $matrix : [];
 ?>
 <div class="page-head">
   <div>
@@ -109,6 +111,50 @@ $categoryId = (string) ($product['category_id'] ?? '');
         <input type="file" name="images_upload[]" accept="image/*" multiple>
         <input type="text" name="images_add" placeholder="或填媒体库 ID（逗号分隔）" style="min-width:220px">
       </div>
+    </div>
+    <div class="field">
+      <label>选项 / 变体</label>
+      <div class="hint" style="margin-top:0;margin-bottom:var(--s2)">最多 3 个选项，值用逗号分隔；保存后按选项生成变体矩阵，再填各变体价格/SKU/库存。无选项=普通商品。</div>
+      <?php for ($oi = 0; $oi < 3; $oi++): $o = $options[$oi] ?? null; ?>
+        <div class="grid-2" style="gap:var(--s2);margin-bottom:var(--s2)">
+          <input type="text" name="options[<?= $oi ?>][name]" value="<?= Str::h((string) ($o['name'] ?? '')) ?>" placeholder="选项名（如 颜色）" maxlength="40">
+          <input type="text" name="options[<?= $oi ?>][values]" value="<?= Str::h(implode(',', (array) ($o['values'] ?? []))) ?>" placeholder="选项值（逗号分隔，如 红,蓝）">
+        </div>
+      <?php endfor; ?>
+      <?php if ($matrix !== []): ?>
+        <table>
+          <thead>
+            <tr>
+              <th>变体</th>
+              <th style="width:120px">价格（元，留空=商品价）</th>
+              <th style="width:120px">SKU</th>
+              <th style="width:80px">库存</th>
+              <th style="width:80px">重量(g)</th>
+              <th style="width:60px">启用</th>
+              <th style="width:60px">删除</th>
+            </tr>
+          </thead>
+          <tbody>
+          <?php foreach ($matrix as $vi => $row): ?>
+            <tr>
+              <td>
+                <?= Str::h((string) $row['label']) ?>
+                <input type="hidden" name="variants[<?= $vi ?>][id]" value="<?= Str::h((string) $row['id']) ?>">
+                <?php foreach ((array) $row['options'] as $ok => $ov): ?>
+                  <input type="hidden" name="variants[<?= $vi ?>][options][<?= Str::h((string) $ok) ?>]" value="<?= Str::h((string) $ov) ?>">
+                <?php endforeach; ?>
+              </td>
+              <td><input type="number" name="variants[<?= $vi ?>][price_cents]" value="<?= (int) $row['price_cents'] >= 0 ? number_format(((int) $row['price_cents']) / 100, 2, '.', '') : '' ?>" min="0" step="0.01" placeholder="继承"></td>
+              <td><input type="text" name="variants[<?= $vi ?>][sku]" value="<?= Str::h((string) $row['sku']) ?>" maxlength="64"></td>
+              <td><input type="number" name="variants[<?= $vi ?>][stock]" value="<?= (int) $row['stock'] ?>" min="-1"></td>
+              <td><input type="number" name="variants[<?= $vi ?>][weight_g]" value="<?= (int) $row['weight_g'] ?>" min="0"></td>
+              <td><input type="checkbox" name="variants[<?= $vi ?>][enabled]" value="1" <?= !empty($row['enabled']) ? 'checked' : '' ?>></td>
+              <td><input type="checkbox" name="variants[<?= $vi ?>][remove]" value="1"></td>
+            </tr>
+          <?php endforeach; ?>
+          </tbody>
+        </table>
+      <?php endif; ?>
     </div>
     <div class="field">
       <label>规格（attrs）</label>

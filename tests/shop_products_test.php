@@ -316,6 +316,25 @@ ok('HTTP 改分类名生效', (string) ($httpCat2['name'] ?? '') === 'HTTP 改�
 $r = $mkPost('/admin/s/' . $slug . '/shop/categories/' . rawurlencode((string) $httpCat['id']) . '/delete', []);
 ok('HTTP 删除分类走 PRG', $r['status'] === 303 && str_contains(header1($r, 'location'), 'ok='));
 
+// 后台变体矩阵：选项 + 变体保存
+$vHttp = Shop::create($siteId, ['name' => 'HTTP 变体商品', 'price_cents' => '1000', 'stock' => '0', 'enabled' => '1']);
+$r = $mkPost('/admin/s/' . $slug . '/shop/products/' . rawurlencode((string) $vHttp['id']), [
+    'name' => 'HTTP 变体商品', 'price_cents' => '10', 'sku' => '', 'stock' => '0', 'enabled' => '1',
+    'options[0][name]' => '颜色', 'options[0][values]' => '红,蓝',
+]);
+$optSaved = Shop::options(Shop::get($siteId, (string) $vHttp['id']));
+ok('后台保存选项定义', count($optSaved) === 1 && $optSaved[0]['values'] === ['红', '蓝']);
+$r = $mkPost('/admin/s/' . $slug . '/shop/products/' . rawurlencode((string) $vHttp['id']), [
+    'name' => 'HTTP 变体商品', 'price_cents' => '10', 'sku' => '', 'stock' => '0', 'enabled' => '1',
+    'options[0][name]' => '颜色', 'options[0][values]' => '红,蓝',
+    'variants[0][options][颜色]' => '红', 'variants[0][price_cents]' => '12.5', 'variants[0][sku]' => 'HR', 'variants[0][stock]' => '4', 'variants[0][weight_g]' => '0', 'variants[0][enabled]' => '1',
+    'variants[1][options][颜色]' => '蓝', 'variants[1][price_cents]' => '', 'variants[1][sku]' => 'HB', 'variants[1][stock]' => '2', 'variants[1][weight_g]' => '0', 'variants[1][enabled]' => '1',
+]);
+$vSaved = Shop::variants($siteId, (string) $vHttp['id']);
+ok('后台保存变体矩阵（元→分 + 留空继承）', count($vSaved) === 2 && (int) $vSaved[0]['price_cents'] === 1250 && (string) $vSaved[0]['sku'] === 'HR' && (int) $vSaved[1]['price_cents'] === -1, json_encode($vSaved, JSON_UNESCAPED_UNICODE));
+$vEdit = http2('GET', $base . '/admin/s/' . $slug . '/shop/products/' . rawurlencode((string) $vHttp['id']), array_merge($host, [$cookie, 'Host: ' . $domain]));
+ok('编辑页渲染变体矩阵', str_contains($vEdit['body'], 'variants[0][sku]') && str_contains($vEdit['body'], '红') && str_contains($vEdit['body'], '蓝'));
+
 // ------------------------------------------------------------ 6. 结算下单 / 订单状态机 / 优惠券 / 运费 / 前台路由
 $cp = Shop::createCoupon($siteId, ['code' => 'HALF', 'type' => 'percent', 'value' => '50', 'min_total_cents' => '10000', 'enabled' => '1']);
 ok('建券成功', (string) ($cp['id'] ?? '') !== '', 'id=' . (string) ($cp['id'] ?? ''));
@@ -493,6 +512,44 @@ Shop::deleteCategory($siteId, (string) $cRoot['id']);
 ok('删分类后商品归未分类 + 子分类上移', (string) (Shop::get($siteId, (string) $pCat2['id'])['category_id'] ?? 'x') === ''
     && (string) (Shop::category($siteId, (string) $cChild['id'])['parent_id'] ?? 'x') === ''
     && (string) (Shop::get($siteId, (string) $pCat['id'])['category_id'] ?? '') === (string) $cChild['id']);
+
+// ------------------------------------------------------------ 商品变体（S3）
+$vProd = Shop::create($siteId, [
+    'name' => '变体商品', 'price_cents' => '1000', 'stock' => '0', 'enabled' => '1',
+    'options' => [['name' => '颜色', 'values' => ['红', '蓝']], ['name' => '尺码', 'values' => ['S', 'M']]],
+]);
+ok('选项定义落库', count(Shop::options($vProd)) === 2 && Shop::options($vProd)[0]['values'] === ['红', '蓝']);
+$matrix = Shop::variantMatrix($vProd);
+ok('变体矩阵 = 笛卡尔积 4 行', count($matrix) === 4 && $matrix[0]['label'] === '红 / S' && $matrix[3]['label'] === '蓝 / M');
+$savedV = Shop::saveVariants($siteId, (string) $vProd['id'], [
+    ['options' => ['颜色' => '红', '尺码' => 'S'], 'price_cents' => 1100, 'sku' => 'RS', 'stock' => 3],
+    ['options' => ['颜色' => '红', '尺码' => 'M'], 'price_cents' => -1, 'sku' => 'RM', 'stock' => -1],
+    ['options' => ['颜色' => '蓝', '尺码' => 'S'], 'price_cents' => 1200, 'sku' => 'BS', 'stock' => 0],
+    ['options' => ['颜色' => '蓝', '尺码' => 'M'], 'price_cents' => 1300, 'sku' => 'BM', 'stock' => 2, 'enabled' => false],
+]);
+ok('保存 4 个变体 + 标签', count($savedV) === 4 && $savedV[0]['label'] === '红 / S' && (string) $savedV[0]['sku'] === 'RS' && (int) $savedV[0]['price_cents'] === 1100);
+$vRedS = Shop::variantByOptions($siteId, (string) $vProd['id'], ['颜色' => '红', '尺码' => 'S']);
+ok('按选项解析变体', $vRedS !== null && (string) $vRedS['sku'] === 'RS');
+ok('未启用的变体不被解析', Shop::variantByOptions($siteId, (string) $vProd['id'], ['颜色' => '蓝', '尺码' => 'M']) === null);
+ok('起价为最低变体价（含继承商品价）', str_contains(Shop::priceFromLabel($vProd), '10.00') && str_contains(Shop::priceFromLabel($vProd), '起'), Shop::priceFromLabel($vProd));
+$vDetail = Shop::productDetailHtml(['id' => $siteId], (string) $vProd['slug']);
+ok('详情页渲染选项下拉', str_contains($vDetail, 'name="option[颜色]"') && str_contains($vDetail, 'name="option[尺码]"'));
+unset($_COOKIE['ac_shop_cart']);
+$cV = Shop::add($siteId, (string) $vProd['id'], 2, (string) $vRedS['id']);
+$line0 = $cV['lines'][0] ?? [];
+ok('加购变体按变体价计价', (int) $cV['count'] === 2 && (int) ($line0['unit_price_cents'] ?? 0) === 1100 && (string) ($line0['variant_label'] ?? '') === '红 / S', json_encode($line0, JSON_UNESCAPED_UNICODE));
+$cV2 = Shop::add($siteId, (string) $vProd['id'], 1, (string) $vRedS['id']);
+ok('同变体加购合并数量', (int) $cV2['count'] === 3);
+$cV3 = Shop::setQty($siteId, (string) $vProd['id'], 1, (string) $vRedS['id']);
+ok('按变体改量', (int) $cV3['count'] === 1);
+$vCartHtml = Shop::cartHtml(['id' => $siteId]);
+ok('购物车显示变体标签', str_contains($vCartHtml, '红 / S'));
+$ordV = Shop::checkout($siteId, ['name' => '变体买家', 'email' => 'variant-' . $stamp . '@example.test']);
+ok('下单扣变体库存', (int) Shop::variant($siteId, (string) $vRedS['id'])['stock'] === 2, 'stock=' . (int) Shop::variant($siteId, (string) $vRedS['id'])['stock']);
+$oItem = Db::one('SELECT * FROM shop_order_items WHERE order_id = ?', [(string) $ordV['id']]);
+ok('订单行快照变体', (string) ($oItem['variant_id'] ?? '') === (string) $vRedS['id'] && (string) ($oItem['variant_label'] ?? '') === '红 / S', json_encode($oItem, JSON_UNESCAPED_UNICODE));
+Shop::setOrderStatus($siteId, (string) $ordV['id'], 'cancelled');
+ok('取消订单回补变体库存', (int) Shop::variant($siteId, (string) $vRedS['id'])['stock'] === 3);
 
 // ------------------------------------------------------------ 汇总
 fwrite(STDOUT, "\n---- {$pass} passed, {$fail} failed ----\n");

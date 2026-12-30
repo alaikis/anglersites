@@ -405,6 +405,25 @@ $catDel = mcpTool($mcpUrl, $basic, 'shop_category_delete', ['id' => 'mcp-cat']);
 $catDelChild = mcpTool($mcpUrl, $basic, 'shop_category_delete', ['id' => $catChildId]);
 ok('shop_category_delete 成功', ($catDel['ok'] ?? false) === true && ($catDelChild['ok'] ?? false) === true, json_encode([$catDel, $catDelChild], JSON_UNESCAPED_UNICODE));
 
+$vProdM = mcpTool($mcpUrl, $basic, 'shop_product_create', [
+    'name' => 'MCP 变体商品',
+    'options' => [['name' => '颜色', 'values' => ['红', '蓝']]],
+    'variants' => [
+        ['options' => ['颜色' => '红'], 'price_cents' => 1500, 'sku' => 'MR', 'stock' => 2],
+        ['options' => ['颜色' => '蓝'], 'price_cents' => -1, 'sku' => 'MB', 'stock' => 1],
+    ],
+]);
+$vProdId = (string) ($vProdM['product']['id'] ?? '');
+ok('shop_product_create 带 options/variants', $vProdId !== '' && count($vProdM['product']['options'] ?? []) === 1 && count($vProdM['product']['variants'] ?? []) === 2, json_encode($vProdM, JSON_UNESCAPED_UNICODE));
+$vGet = mcpTool($mcpUrl, $basic, 'shop_product_get', ['id' => $vProdId]);
+ok('shop_product_get 返回 variants', ($vGet['product']['variants'][0]['label'] ?? '') === '红' && ($vGet['product']['variants'][0]['sku'] ?? '') === 'MR', json_encode($vGet, JSON_UNESCAPED_UNICODE));
+$vUpd = mcpTool($mcpUrl, $basic, 'shop_product_update', ['id' => $vProdId, 'variants' => [
+    ['options' => ['颜色' => '红'], 'price_cents' => 1600, 'sku' => 'MR2', 'stock' => 5],
+]]);
+ok('shop_product_update 替换 variants', count($vUpd['product']['variants'] ?? []) === 1 && ($vUpd['product']['variants'][0]['sku'] ?? '') === 'MR2', json_encode($vUpd, JSON_UNESCAPED_UNICODE));
+$vDel = mcpTool($mcpUrl, $basic, 'shop_product_delete', ['id' => $vProdId]);
+ok('shop_product_delete 变体商品', ($vDel['ok'] ?? false) === true);
+
 $cpn = mcpTool($mcpUrl, $basic, 'shop_coupon_create', [
     'code' => 'MCPDEAL', 'type' => 'percent', 'value' => '20', 'min_total_cents' => '1000',
 ]);

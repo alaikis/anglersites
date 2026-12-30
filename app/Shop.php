@@ -145,6 +145,13 @@ final class Shop
             'enabled' => array_key_exists('enabled', $in) ? (empty($in['enabled']) ? 0 : 1) : 1,
             'sort_order' => self::toInt((string) ($in['sort_order'] ?? '0')),
         ]);
+        if (array_key_exists('options', $in)) {
+            Db::q('UPDATE shop_products SET options_json = ?, updated_at = ? WHERE id = ? AND site_id = ?',
+                [json_encode(self::cleanOptions($in['options']), JSON_UNESCAPED_UNICODE), Str::now(), $id, $siteId]);
+        }
+        if (array_key_exists('variants', $in) && is_array($in['variants'])) {
+            self::saveVariants($siteId, $id, $in['variants']);
+        }
         return (array) self::get($siteId, $id);
     }
 
@@ -206,9 +213,15 @@ final class Shop
         if (array_key_exists('sort_order', $in)) {
             $patch['sort_order'] = self::toInt((string) $in['sort_order']);
         }
+        if (array_key_exists('options', $in)) {
+            $patch['options_json'] = json_encode(self::cleanOptions($in['options']), JSON_UNESCAPED_UNICODE);
+        }
         if ($patch !== []) {
             $patch['updated_at'] = Str::now();
             Db::update('shop_products', $patch, 'id = :id AND site_id = :site_id', ['id' => $id, 'site_id' => $siteId]);
+        }
+        if (array_key_exists('variants', $in) && is_array($in['variants'])) {
+            self::saveVariants($siteId, $id, $in['variants']);
         }
         return (array) self::get($siteId, $id);
     }
@@ -502,6 +515,271 @@ final class Shop
         Db::q('UPDATE shop_products SET category_id = ?, updated_at = ? WHERE site_id = ? AND category_id = ?', ['', $now, $siteId, $cid]);
     }
 
+    /* ---------------- 商品变体（选项定义 + 变体矩阵） ---------------- */
+
+    /** 选项定义清洗：最多 3 个选项；每项 name + values（去重，最多 10 个值，各 40 字） */
+    public static function cleanOptions(mixed $in): array
+    {
+        if (!is_array($in)) {
+            return [];
+        }
+        $out = [];
+        $seenName = [];
+        foreach ($in as $opt) {
+            if (!is_array($opt)) {
+                continue;
+            }
+            $name = trim((string) ($opt['name'] ?? ''));
+            if ($name === '' || isset($seenName[$name]) || mb_strlen($name) > 40) {
+                continue;
+            }
+            $vals = $opt['values'] ?? [];
+            if (is_string($vals)) {
+                $vals = preg_split('/[,，]/u', $vals) ?: [];
+            }
+            if (!is_array($vals)) {
+                $vals = [];
+            }
+            $cleanVals = [];
+            foreach ($vals as $v) {
+                $v = trim((string) $v);
+                if ($v === '' || in_array($v, $cleanVals, true)) {
+                    continue;
+                }
+                $cleanVals[] = mb_substr($v, 0, 40);
+                if (count($cleanVals) >= 10) {
+                    break;
+                }
+            }
+            if ($cleanVals === []) {
+                continue;
+            }
+            $seenName[$name] = true;
+            $out[] = ['name' => mb_substr($name, 0, 40), 'values' => $cleanVals];
+            if (count($out) >= 3) {
+                break;
+            }
+        }
+        return $out;
+    }
+
+    /** 商品选项定义（options_json 解码） */
+    public static function options(array $product): array
+    {
+        $raw = $product['options_json'] ?? '[]';
+        $list = is_string($raw) ? (json_decode($raw, true) ?: []) : (is_array($raw) ? $raw : []);
+        return self::cleanOptions($list);
+    }
+
+    /** 变体标签：按选项定义顺序拼接选项值（如「红 / M」） */
+    public static function variantLabel(array $optionsDef, array $opts): string
+    {
+        $parts = [];
+        foreach ($optionsDef as $o) {
+            $n = (string) ($o['name'] ?? '');
+            if ($n !== '' && array_key_exists($n, $opts)) {
+                $parts[] = (string) $opts[$n];
+            }
+        }
+        return implode(' / ', $parts);
+    }
+
+    /** 选项签名：按选项定义顺序拼接值（用于变体匹配） */
+    public static function optionSig(array $optionsDef, array $opts): string
+    {
+        $parts = [];
+        foreach ($optionsDef as $o) {
+            $n = (string) ($o['name'] ?? '');
+            $parts[] = array_key_exists($n, $opts) ? (string) $opts[$n] : '';
+        }
+        return implode("\x1F", $parts);
+    }
+
+    /** 变体列表（未删；$onlyEnabled 只看启用） */
+    public static function variants(string $siteId, string $productId, bool $onlyEnabled = false): array
+    {
+        $sql = 'SELECT * FROM shop_product_variants WHERE site_id = ? AND product_id = ? AND deleted_at IS NULL';
+        if ($onlyEnabled) {
+            $sql .= ' AND enabled = 1';
+        }
+        $sql .= ' ORDER BY sort_order ASC, created_at ASC';
+        $rows = Db::all($sql, [$siteId, $productId]);
+        foreach ($rows as $i => $r) {
+            $rows[$i]['options'] = json_decode((string) ($r['options_json'] ?? '{}'), true) ?: [];
+        }
+        return $rows;
+    }
+
+    public static function variant(string $siteId, string $variantId): ?array
+    {
+        $r = Db::one('SELECT * FROM shop_product_variants WHERE id = ? AND site_id = ? AND deleted_at IS NULL', [$variantId, $siteId]);
+        if ($r) {
+            $r['options'] = json_decode((string) ($r['options_json'] ?? '{}'), true) ?: [];
+        }
+        return $r;
+    }
+
+    /** 按选项值解析变体（需覆盖商品全部选项；找不到返回 null） */
+    public static function variantByOptions(string $siteId, string $productId, array $opts): ?array
+    {
+        $product = self::get($siteId, $productId);
+        if (!$product) {
+            return null;
+        }
+        $optionsDef = self::options($product);
+        if ($optionsDef === []) {
+            return null;
+        }
+        $need = [];
+        foreach ($opts as $k => $v) {
+            $k = trim((string) $k);
+            if ($k !== '') {
+                $need[$k] = trim((string) $v);
+            }
+        }
+        $sig = self::optionSig($optionsDef, $need);
+        foreach (self::variants($siteId, $productId, true) as $v) {
+            if (self::optionSig($optionsDef, $v['options'] ?? []) === $sig) {
+                return $v;
+            }
+        }
+        return null;
+    }
+
+    /** 变体矩阵：按选项定义笛卡尔积生成行，合并已存变体（按选项签名匹配）；无选项返回 [] */
+    public static function variantMatrix(array $product): array
+    {
+        $siteId = (string) ($product['site_id'] ?? '');
+        $productId = (string) ($product['id'] ?? '');
+        $optionsDef = self::options($product);
+        if ($optionsDef === [] || $productId === '') {
+            return [];
+        }
+        $existing = [];
+        foreach (self::variants($siteId, $productId) as $v) {
+            $existing[self::optionSig($optionsDef, $v['options'] ?? [])] = $v;
+        }
+        $combos = [[]];
+        foreach ($optionsDef as $o) {
+            $next = [];
+            foreach ($combos as $c) {
+                foreach ($o['values'] as $val) {
+                    $nc = $c;
+                    $nc[$o['name']] = $val;
+                    $next[] = $nc;
+                }
+            }
+            $combos = $next;
+        }
+        $out = [];
+        foreach ($combos as $combo) {
+            $v = $existing[self::optionSig($optionsDef, $combo)] ?? null;
+            $out[] = [
+                'id' => $v ? (string) $v['id'] : '',
+                'options' => $combo,
+                'label' => self::variantLabel($optionsDef, $combo),
+                'price_cents' => $v ? (int) $v['price_cents'] : -1,
+                'sku' => $v ? (string) $v['sku'] : '',
+                'stock' => $v ? (int) $v['stock'] : -1,
+                'weight_g' => $v ? (int) $v['weight_g'] : 0,
+                'enabled' => $v ? ((int) $v['enabled'] === 1) : true,
+            ];
+        }
+        return $out;
+    }
+
+    /** 保存变体矩阵（按 id upsert；未出现在提交列表的旧变体软删）。返回最新变体列表。 */
+    public static function saveVariants(string $siteId, string $productId, array $in): array
+    {
+        $product = self::get($siteId, $productId);
+        if (!$product) {
+            throw new HttpError('商品不存在', 404, 'SHOP_NOT_FOUND');
+        }
+        $optionsDef = self::options($product);
+        $names = array_column($optionsDef, 'name');
+        $existing = [];
+        foreach (self::variants($siteId, $productId) as $v) {
+            $existing[(string) $v['id']] = $v;
+        }
+        $kept = [];
+        $order = 0;
+        $now = Str::now();
+        foreach ($in as $v) {
+            if (!is_array($v) || !empty($v['remove'])) {
+                continue;
+            }
+            $opts = [];
+            $rawOpts = is_array($v['options'] ?? null) ? $v['options'] : [];
+            foreach ($rawOpts as $k => $val) {
+                $k = trim((string) $k);
+                if ($k !== '' && in_array($k, $names, true)) {
+                    $opts[$k] = trim((string) $val);
+                }
+            }
+            if ($opts === [] || count($opts) !== count($names)) {
+                continue;
+            }
+            $price = array_key_exists('price_cents', $v) && $v['price_cents'] !== '' && $v['price_cents'] !== null
+                ? self::toInt((string) $v['price_cents']) : -1;
+            if ($price < -1) {
+                $price = -1;
+            }
+            $stock = self::toInt((string) ($v['stock'] ?? '-1'));
+            if ($stock < -1) {
+                $stock = -1;
+            }
+            $row = [
+                'options_json' => json_encode($opts, JSON_UNESCAPED_UNICODE),
+                'label' => mb_substr(self::variantLabel($optionsDef, $opts), 0, 200),
+                'price_cents' => $price,
+                'sku' => mb_substr(strtoupper(trim((string) ($v['sku'] ?? ''))), 0, 64),
+                'stock' => $stock,
+                'weight_g' => max(0, self::toInt((string) ($v['weight_g'] ?? '0'))),
+                'enabled' => array_key_exists('enabled', $v) ? (empty($v['enabled']) ? 0 : 1) : 1,
+                'sort_order' => $order++,
+                'updated_at' => $now,
+            ];
+            $id = trim((string) ($v['id'] ?? ''));
+            if ($id !== '' && isset($existing[$id])) {
+                Db::update('shop_product_variants', $row, 'id = :id AND site_id = :site_id', ['id' => $id, 'site_id' => $siteId]);
+                $kept[] = $id;
+            } else {
+                $id = Str::ulid();
+                Db::insert('shop_product_variants', array_merge($row, [
+                    'id' => $id,
+                    'site_id' => $siteId,
+                    'product_id' => $productId,
+                    'created_at' => $now,
+                ]));
+                $kept[] = $id;
+            }
+        }
+        foreach ($existing as $id => $_v) {
+            if (!in_array($id, $kept, true)) {
+                Db::q('UPDATE shop_product_variants SET deleted_at = ?, updated_at = ? WHERE id = ? AND site_id = ?', [$now, $now, $id, $siteId]);
+            }
+        }
+        return self::variants($siteId, $productId);
+    }
+
+    /** 变体商品起价（最低变体价；继承商品价的按商品价算）；无变体退回商品价 */
+    public static function priceFromLabel(array $product, ?string $currency = null): string
+    {
+        $c = $currency ?: (string) ($product['currency'] ?? 'CNY');
+        $variants = self::variants((string) ($product['site_id'] ?? ''), (string) ($product['id'] ?? ''), true);
+        if ($variants === []) {
+            return self::priceLabel($product, $c);
+        }
+        $min = null;
+        foreach ($variants as $v) {
+            $p = (int) $v['price_cents'] >= 0 ? (int) $v['price_cents'] : (int) ($product['price_cents'] ?? 0);
+            if ($min === null || $p < $min) {
+                $min = $p;
+            }
+        }
+        return $c . ' ' . number_format(((int) $min) / 100, 2) . ' 起';
+    }
+
     /** 商品金额展示：分 → 币符 + 两位小数 */
     public static function priceLabel(array $product, ?string $currency = null): string
     {
@@ -539,8 +817,8 @@ final class Shop
         return ['cart' => self::hydrate(['id' => $id, 'site_id' => $siteId, 'items_json' => '[]']), 'changed' => true];
     }
 
-    /** 加购。$productId 必须属于该站点且未删；qty 1..99。返回新购物车。 */
-    public static function add(string $siteId, string $productId, int $qty = 1): array
+    /** 加购。$productId 必须属于该站点且未删；qty 1..99。$variantId 可选（变体商品）。返回新购物车。 */
+    public static function add(string $siteId, string $productId, int $qty = 1, string $variantId = ''): array
     {
         $qty = max(1, min(99, $qty));
         $product = self::get($siteId, $productId);
@@ -550,31 +828,37 @@ final class Shop
         if ((int) $product['enabled'] !== 1) {
             throw new HttpError('商品已下架，不可加购', 422, 'SHOP_PRODUCT_UNAVAILABLE');
         }
+        if ($variantId !== '') {
+            $v = self::variant($siteId, $variantId);
+            if (!$v || (string) $v['product_id'] !== $productId || (int) $v['enabled'] !== 1) {
+                throw new HttpError('变体不存在或已停用', 422, 'SHOP_VARIANT_UNAVAILABLE');
+            }
+        }
         $r = self::ensureCart($siteId);
         $cart = $r['cart'];
         $items = [];
         $found = false;
         foreach ($cart['items'] as $line) {
-            if ((string) ($line['product_id'] ?? '') === $productId) {
+            if ((string) ($line['product_id'] ?? '') === $productId && (string) ($line['variant_id'] ?? '') === $variantId) {
                 $line['qty'] = min(99, (int) ($line['qty'] ?? 1) + $qty);
                 $items[] = $line;
                 $found = true;
             }
         }
         if (!$found) {
-            $items[] = ['product_id' => $productId, 'qty' => $qty];
+            $items[] = ['product_id' => $productId, 'variant_id' => $variantId, 'qty' => $qty];
         }
         return self::putItems($siteId, $cart['id'], $items);
     }
 
-    /** 改某行数量；qty=0 表示删除该行 */
-    public static function setQty(string $siteId, string $productId, int $qty): array
+    /** 改某行数量；qty=0 表示删除该行（按商品 + 变体定位） */
+    public static function setQty(string $siteId, string $productId, int $qty, string $variantId = ''): array
     {
         $r = self::ensureCart($siteId);
         $cart = $r['cart'];
         $items = [];
         foreach ($cart['items'] as $line) {
-            if ((string) ($line['product_id'] ?? '') !== $productId) {
+            if ((string) ($line['product_id'] ?? '') !== $productId || (string) ($line['variant_id'] ?? '') !== $variantId) {
                 $items[] = $line;
                 continue;
             }
@@ -586,9 +870,9 @@ final class Shop
         return self::putItems($siteId, $cart['id'], $items);
     }
 
-    public static function remove(string $siteId, string $productId): array
+    public static function remove(string $siteId, string $productId, string $variantId = ''): array
     {
-        return self::setQty($siteId, $productId, 0);
+        return self::setQty($siteId, $productId, 0, $variantId);
     }
 
     /** 清空（软删当前车） */
@@ -611,7 +895,7 @@ final class Shop
             $pid = (string) ($it['product_id'] ?? '');
             $q = max(1, min(99, (int) ($it['qty'] ?? 1)));
             if ($pid !== '') {
-                $clean[] = ['product_id' => $pid, 'qty' => $q];
+                $clean[] = ['product_id' => $pid, 'variant_id' => (string) ($it['variant_id'] ?? ''), 'qty' => $q];
             }
         }
         Db::q('UPDATE shop_carts SET items_json = ?, updated_at = ? WHERE id = ? AND site_id = ?',
@@ -653,18 +937,32 @@ final class Shop
         $total = 0;
         foreach ($raw as $it) {
             $pid = (string) ($it['product_id'] ?? '');
+            $vid = (string) ($it['variant_id'] ?? '');
             $qty = max(1, min(99, (int) ($it['qty'] ?? 1)));
             $p = $pid !== '' ? self::get($siteId, $pid) : null;
             if (!$p) {
                 continue; // 商品被删/下架：静默剔除
             }
-            $lineTotal = (int) $p['price_cents'] * $qty;
+            $variant = null;
+            if ($vid !== '') {
+                $variant = self::variant($siteId, $vid);
+                if (!$variant || (string) $variant['product_id'] !== $pid || (int) $variant['enabled'] !== 1) {
+                    continue; // 变体被删/停用：静默剔除
+                }
+            }
+            $unit = $variant !== null && (int) $variant['price_cents'] >= 0
+                ? (int) $variant['price_cents']
+                : (int) $p['price_cents'];
+            $sku = $variant !== null && (string) $variant['sku'] !== '' ? (string) $variant['sku'] : (string) $p['sku'];
+            $lineTotal = $unit * $qty;
             $lines[] = [
                 'product_id' => $pid,
+                'variant_id' => $vid,
+                'variant_label' => $variant !== null ? (string) $variant['label'] : '',
                 'slug' => (string) $p['slug'],
                 'name' => (string) $p['name'],
-                'sku' => (string) $p['sku'],
-                'unit_price_cents' => (int) $p['price_cents'],
+                'sku' => $sku,
+                'unit_price_cents' => $unit,
                 'currency' => (string) $p['currency'],
                 'qty' => $qty,
                 'line_total_cents' => $lineTotal,
@@ -935,10 +1233,25 @@ final class Shop
             // 原子扣库存 + 建单（SQLite 事务内串行，防超卖）
             foreach ($cart['lines'] as $line) {
                 $pid = (string) $line['product_id'];
+                $vid = (string) ($line['variant_id'] ?? '');
                 $qty = (int) $line['qty'];
                 $p = self::get($siteId, $pid);
                 if (!$p || (int) $p['enabled'] !== 1) {
                     throw new HttpError('商品已下架或不存在：' . $line['name'], 422, 'SHOP_PRODUCT_UNAVAILABLE');
+                }
+                if ($vid !== '') {
+                    $v = self::variant($siteId, $vid);
+                    if (!$v || (string) $v['product_id'] !== $pid || (int) $v['enabled'] !== 1) {
+                        throw new HttpError('变体不可用：' . $line['name'], 422, 'SHOP_VARIANT_UNAVAILABLE');
+                    }
+                    if ((int) $v['stock'] >= 0) {
+                        $upd = $pdo->prepare('UPDATE shop_product_variants SET stock = stock - ?, updated_at = ? WHERE id = ? AND site_id = ? AND (stock = -1 OR stock >= ?)');
+                        $upd->execute([$qty, Str::now(), $vid, $siteId, $qty]);
+                        if ((int) $upd->rowCount() === 0) {
+                            throw new HttpError('库存不足：' . $line['name'], 422, 'SHOP_STOCK_SHORT');
+                        }
+                    }
+                    continue;
                 }
                 $st = (int) $p['stock'];
                 if ($st >= 0) {
@@ -987,6 +1300,8 @@ final class Shop
                     'order_id' => $orderId,
                     'site_id' => $siteId,
                     'product_id' => (string) $line['product_id'],
+                    'variant_id' => (string) ($line['variant_id'] ?? ''),
+                    'variant_label' => (string) ($line['variant_label'] ?? ''),
                     'product_name' => (string) $line['name'],
                     'sku' => (string) ($line['sku'] ?? ''),
                     'unit_price_cents' => (int) $line['unit_price_cents'],
@@ -1088,7 +1403,11 @@ final class Shop
         // 取消：库存回补
         if ($to === 'cancelled') {
             foreach ($row['items'] as $it) {
-                if ((string) $it['product_id'] !== '') {
+                $vid = (string) ($it['variant_id'] ?? '');
+                if ($vid !== '') {
+                    Db::q('UPDATE shop_product_variants SET stock = CASE WHEN stock = -1 THEN -1 ELSE stock + ? END WHERE id = ? AND site_id = ?',
+                        [(int) $it['qty'], $vid, $siteId]);
+                } elseif ((string) $it['product_id'] !== '') {
                     Db::q('UPDATE shop_products SET stock = CASE WHEN stock = -1 THEN -1 ELSE stock + ? END WHERE id = ? AND site_id = ?',
                         [(int) $it['qty'], (string) $it['product_id'], $siteId]);
                 }
@@ -1199,7 +1518,7 @@ final class Shop
                 . ($p['summary'] !== '' ? '<p style="margin:0 0 8px;font-size:13px;color:#6b7280">' . Str::h((string) $p['summary']) . '</p>' : '')
                 . $attrHtml
                 . $catLink
-                . '<div style="font-weight:600;margin-top:6px">' . Str::h(self::priceLabel($p)) . '</div>'
+                . '<div style="font-weight:600;margin-top:6px">' . Str::h(self::priceFromLabel($p)) . '</div>'
                 . '</a></li>';
         }
         $html .= '</ul>';
@@ -1235,6 +1554,22 @@ final class Shop
         $catHtml = $pc !== null
             ? '<div class="shop-product__cat" style="font-size:13px;margin:4px 0"><a href="/shop/category/' . rawurlencode((string) $pc['slug']) . '">' . Str::h((string) $pc['name']) . '</a></div>'
             : '';
+        $optionsDef = self::options($p);
+        $variants = $optionsDef !== [] ? self::variants($siteId, (string) $p['id'], true) : [];
+        $optHtml = '';
+        if ($optionsDef !== [] && $variants !== []) {
+            $optHtml = '<div class="shop-product__options" style="display:grid;gap:8px;margin:10px 0">';
+            foreach ($optionsDef as $o) {
+                $oname = (string) $o['name'];
+                $optHtml .= '<label style="font-size:13px">' . Str::h($oname)
+                    . '<select name="option[' . Str::h($oname) . ']" style="width:100%;margin-top:4px">';
+                foreach ($o['values'] as $val) {
+                    $optHtml .= '<option value="' . Str::h((string) $val) . '">' . Str::h((string) $val) . '</option>';
+                }
+                $optHtml .= '</select></label>';
+            }
+            $optHtml .= '</div>';
+        }
         $galleryHtml = '';
         if ($imgs !== []) {
             $main = $imgs[0];
@@ -1258,12 +1593,13 @@ final class Shop
             . '<h1 style="font-size:22px;margin:0 0 6px">' . Str::h((string) $p['name']) . '</h1>'
             . $catHtml
             . ($p['sku'] !== '' ? '<div class="mono" style="font-size:12px;color:#6b7280">SKU ' . Str::h((string) $p['sku']) . '</div>' : '')
-            . '<div style="font-size:20px;font-weight:700;margin:10px 0">' . Str::h(self::priceLabel($p)) . '</div>'
+            . '<div style="font-size:20px;font-weight:700;margin:10px 0">' . Str::h(self::priceFromLabel($p)) . '</div>'
             . $stockHtml
             . $attrHtml
-            . '<form method="post" action="/shop/cart/add" style="display:flex;gap:10px;margin:14px 0">'
+            . '<form method="post" action="/shop/cart/add" style="display:flex;gap:10px;margin:14px 0;flex-wrap:wrap;align-items:flex-end">'
             . '<input type="hidden" name="shop_cart_add" value="1">'
             . '<input type="hidden" name="slug" value="' . Str::h((string) $p['slug']) . '">'
+            . $optHtml
             . '<label style="display:flex;align-items:center;gap:6px;font-size:14px">数量 <input type="number" name="qty" value="1" min="1" max="99" style="width:70px"></label>'
             . '<button type="submit" class="btn btn-primary" style="border:0;cursor:pointer">加入购物车</button>'
             . '</form>'
@@ -1286,11 +1622,15 @@ final class Shop
         }
         $rows = '';
         foreach ($cart['lines'] as $line) {
+            $vlabel = (string) ($line['variant_label'] ?? '');
             $rows .= '<tr>'
-                . '<td style="padding:8px 0"><a href="/shop/' . rawurlencode((string) $line['slug']) . '">' . Str::h((string) $line['name']) . '</a></td>'
+                . '<td style="padding:8px 0"><a href="/shop/' . rawurlencode((string) $line['slug']) . '">' . Str::h((string) $line['name']) . '</a>'
+                . ($vlabel !== '' ? '<div class="muted" style="font-size:12px">' . Str::h($vlabel) . '</div>' : '')
+                . '</td>'
                 . '<td class="mono" style="text-align:right">' . number_format(((int) $line['unit_price_cents']) / 100, 2) . '</td>'
                 . '<td style="text-align:center"><form method="post" action="/shop/cart/qty" style="display:inline">'
                 . '<input type="hidden" name="shop_cart_qty" value="1"><input type="hidden" name="slug" value="' . Str::h((string) $line['slug']) . '">'
+                . '<input type="hidden" name="variant_id" value="' . Str::h((string) ($line['variant_id'] ?? '')) . '">'
                 . '<input type="number" name="qty" value="' . (int) $line['qty'] . '" min="0" max="99" style="width:60px">'
                 . '<button type="submit" class="btn" style="border:0;cursor:pointer">改</button></form></td>'
                 . '<td class="mono" style="text-align:right">' . number_format(((int) $line['line_total_cents']) / 100, 2) . '</td>'
@@ -1344,8 +1684,9 @@ final class Shop
         $cur = Shop::settings((string) ($site['id'] ?? ''))['currency'];
         $items = '';
         foreach ((array) ($order['items'] ?? []) as $it) {
+            $vl = (string) ($it['variant_label'] ?? '');
             $items .= '<div style="display:flex;justify-content:space-between;padding:6px 0;border-bottom:1px solid #f3f4f6">'
-                . '<span>' . Str::h((string) $it['product_name']) . ' × ' . (int) $it['qty'] . '</span>'
+                . '<span>' . Str::h((string) $it['product_name']) . ($vl !== '' ? '（' . Str::h($vl) . '）' : '') . ' × ' . (int) $it['qty'] . '</span>'
                 . '<span class="mono">' . number_format(((int) $it['line_total_cents']) / 100, 2) . '</span></div>';
         }
         return '<div class="shop-order-placed" style="max-width:560px;margin:0 auto;text-align:center">'
@@ -1357,25 +1698,33 @@ final class Shop
             . '</div>';
     }
 
-    /** 前台加购（slug + qty），成功后 303 回 /cart */
-    public static function cartAdd(array $site, string $slug, int $qty = 1): never
+    /** 前台加购（slug + qty + 选项），成功后 303 回 /cart */
+    public static function cartAdd(array $site, string $slug, int $qty = 1, array $options = []): never
     {
         $siteId = (string) ($site['id'] ?? '');
         $p = $siteId !== '' ? self::bySlug($siteId, $slug, true) : null;
         if (!$p) {
             Res::redirect('/cart');
         }
-        self::add($siteId, (string) $p['id'], $qty);
+        $variantId = '';
+        if (self::options($p) !== []) {
+            $v = $options !== [] ? self::variantByOptions($siteId, (string) $p['id'], $options) : null;
+            if ($v === null) {
+                Res::redirect('/shop/' . rawurlencode($slug));
+            }
+            $variantId = (string) $v['id'];
+        }
+        self::add($siteId, (string) $p['id'], $qty, $variantId);
         Res::redirect('/cart');
     }
 
-    /** 前台改量（slug + qty，0=删除行），成功后 303 回 /cart */
-    public static function cartSetQty(array $site, string $slug, int $qty): never
+    /** 前台改量（slug + qty + variant_id，0=删除行），成功后 303 回 /cart */
+    public static function cartSetQty(array $site, string $slug, int $qty, string $variantId = ''): never
     {
         $siteId = (string) ($site['id'] ?? '');
         $p = $qty > 0 && $siteId !== '' ? self::bySlug($siteId, $slug, false) : null;
         if ($p) {
-            self::setQty($siteId, (string) $p['id'], $qty);
+            self::setQty($siteId, (string) $p['id'], $qty, $variantId);
         }
         Res::redirect('/cart');
     }
