@@ -335,7 +335,76 @@ $ebSnap = mcpTool($mcpUrl, $basic, 'element_module_snapshot', [
 ]);
 ok('element_module_snapshot 条目节点快照', ($ebSnap['ok'] ?? false) === true && ($ebSnap['node_id'] ?? '') === $blkId, json_encode($ebSnap, JSON_UNESCAPED_UNICODE));
 
-echo "\n== 6. 权限 scope 与未认证 ==\n";
+echo "\n== 6. 商城（WooCommerce 式）MCP 工具 ==\n";
+$shopTools = [
+    'shop_product_create', 'shop_product_get', 'shop_product_update', 'shop_product_toggle', 'shop_product_delete',
+    'shop_coupons_list', 'shop_coupon_create', 'shop_coupon_update', 'shop_coupon_toggle', 'shop_coupon_delete',
+    'shop_orders_list', 'shop_order_get', 'shop_order_set_status', 'shop_settings_get', 'shop_settings_set',
+];
+foreach ($shopTools as $name) {
+    ok('tools/list 含 ' . $name, isset($tools[$name]));
+}
+
+$prod = mcpTool($mcpUrl, $basic, 'shop_product_create', [
+    'name' => 'MCP 商品', 'price_cents' => '1234', 'stock' => '7', 'sku' => 'MCP-SKU-1',
+    'attrs' => ['颜色' => '红', '尺码' => 'L'],
+]);
+$prodId = (string) ($prod['product']['id'] ?? '');
+ok('shop_product_create 返回商品', $prodId !== '' && ($prod['product']['price_cents'] ?? 0) === 1234
+    && ($prod['product']['attrs']['颜色'] ?? '') === '红', json_encode($prod, JSON_UNESCAPED_UNICODE));
+$prodGet = mcpTool($mcpUrl, $basic, 'shop_product_get', ['id' => $prodId]);
+ok('shop_product_get 读取商品', ($prodGet['product']['name'] ?? '') === 'MCP 商品');
+$prodUpd = mcpTool($mcpUrl, $basic, 'shop_product_update', ['id' => $prodId, 'price_cents' => '2345', 'enabled' => false]);
+ok('shop_product_update 改价下架', ($prodUpd['product']['price_cents'] ?? 0) === 2345
+    && ($prodUpd['product']['enabled'] ?? true) === false, json_encode($prodUpd, JSON_UNESCAPED_UNICODE));
+$prodTgl = mcpTool($mcpUrl, $basic, 'shop_product_toggle', ['id' => $prodId]);
+ok('shop_product_toggle 重新上架', ($prodTgl['product']['enabled'] ?? false) === true);
+$prodDel = mcpTool($mcpUrl, $basic, 'shop_product_delete', ['id' => $prodId]);
+$prodGetDel = mcpTool($mcpUrl, $basic, 'shop_product_get', ['id' => $prodId]);
+ok('shop_product_delete 后读取 404', ($prodDel['ok'] ?? false) === true
+    && isset($prodGetDel['__error']) && str_contains((string) $prodGetDel['__error'], '不存在'), json_encode($prodGetDel, JSON_UNESCAPED_UNICODE));
+
+$cpn = mcpTool($mcpUrl, $basic, 'shop_coupon_create', [
+    'code' => 'MCPDEAL', 'type' => 'percent', 'value' => '20', 'min_total_cents' => '1000',
+]);
+$cpnId = (string) ($cpn['coupon']['id'] ?? '');
+ok('shop_coupon_create 返回券', $cpnId !== '' && ($cpn['coupon']['type'] ?? '') === 'percent'
+    && ($cpn['coupon']['value'] ?? 0) === 20, json_encode($cpn, JSON_UNESCAPED_UNICODE));
+$cpnList = mcpTool($mcpUrl, $basic, 'shop_coupons_list');
+$cpnFound = false;
+foreach (($cpnList['coupons'] ?? []) as $row) {
+    if (($row['code'] ?? '') === 'MCPDEAL') { $cpnFound = true; }
+}
+ok('shop_coupons_list 含新券', ($cpnList['count'] ?? 0) >= 1 && $cpnFound, json_encode($cpnList, JSON_UNESCAPED_UNICODE));
+$cpnUpd = mcpTool($mcpUrl, $basic, 'shop_coupon_update', ['id' => 'MCPDEAL', 'value' => '30']);
+ok('shop_coupon_update 改值', ($cpnUpd['coupon']['value'] ?? 0) === 30, json_encode($cpnUpd, JSON_UNESCAPED_UNICODE));
+$cpnTgl = mcpTool($mcpUrl, $basic, 'shop_coupon_toggle', ['id' => 'MCPDEAL']);
+ok('shop_coupon_toggle 停用', ($cpnTgl['coupon']['enabled'] ?? true) === false, json_encode($cpnTgl, JSON_UNESCAPED_UNICODE));
+$cpnDel = mcpTool($mcpUrl, $basic, 'shop_coupon_delete', ['id' => 'MCPDEAL']);
+ok('shop_coupon_delete 成功', ($cpnDel['ok'] ?? false) === true);
+
+$ordList = mcpTool($mcpUrl, $basic, 'shop_orders_list');
+ok('shop_orders_list 返回结构', is_int($ordList['count'] ?? null) && is_array($ordList['orders'] ?? null), json_encode($ordList, JSON_UNESCAPED_UNICODE));
+$ord404 = mcpTool($mcpUrl, $basic, 'shop_order_get', ['id' => 'no-such-order']);
+ok('shop_order_get 不存在订单 404', isset($ord404['__error']), json_encode($ord404, JSON_UNESCAPED_UNICODE));
+
+$stGet = mcpTool($mcpUrl, $basic, 'shop_settings_get');
+ok('shop_settings_get 默认设置', isset($stGet['settings']) && array_key_exists('currency', $stGet['settings']), json_encode($stGet, JSON_UNESCAPED_UNICODE));
+$stSet = mcpTool($mcpUrl, $basic, 'shop_settings_set', [
+    'enabled' => true, 'currency' => 'USD', 'shipping_mode' => 'flat', 'shipping_flat_yuan' => '5.00',
+]);
+ok('shop_settings_set 生效', ($stSet['settings']['currency'] ?? '') === 'USD'
+    && ($stSet['settings']['shipping_flat_cents'] ?? 0) === 500, json_encode($stSet, JSON_UNESCAPED_UNICODE));
+$stGet2 = mcpTool($mcpUrl, $basic, 'shop_settings_get');
+ok('shop_settings_get 持久化 currency USD', ($stGet2['settings']['currency'] ?? '') === 'USD');
+$stReset = mcpTool($mcpUrl, $basic, 'shop_settings_set', [
+    'enabled' => true, 'notify_on_order' => true, 'currency' => 'CNY',
+    'shipping_mode' => 'free', 'shipping_flat_yuan' => '0', 'free_threshold_yuan' => '0',
+]);
+ok('shop_settings_set 复位默认', ($stReset['settings']['currency'] ?? '') === 'CNY'
+    && ($stReset['settings']['shipping_mode'] ?? '') === 'free' && ($stReset['settings']['shipping_flat_cents'] ?? 0) === 0, json_encode($stReset, JSON_UNESCAPED_UNICODE));
+
+echo "\n== 6b. 权限 scope 与未认证 ==\n";
 $noAuth = mcpRequest($mcpUrl, 'Bearer invalid-token', 'tools/call', ['name' => 'element_template_list', 'arguments' => []]);
 ok('无有效令牌 tools/call 报错', isset($noAuth['error']) && (str_contains((string) ($noAuth['error']['message'] ?? ''), '鉴权失败：令牌无效或已被撤销') || str_contains((string) ($noAuth['error']['message'] ?? ''), '鉴权失败：未收到 Authorization 头') || str_contains((string) ($noAuth['error']['message'] ?? ''), '鉴权失败：Authorization 头格式不对')), json_encode($noAuth, JSON_UNESCAPED_UNICODE));
 $roWrite = mcpTool($mcpUrl, $roAuth, 'element_template_create', [

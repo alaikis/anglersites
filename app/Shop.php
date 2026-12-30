@@ -511,7 +511,7 @@ final class Shop
             'max_uses' => $maxUses,
             'starts_at' => trim((string) ($in['starts_at'] ?? '')) ?: null,
             'ends_at' => trim((string) ($in['ends_at'] ?? '')) ?: null,
-            'enabled' => empty($in['enabled']) ? 0 : 1,
+            'enabled' => array_key_exists('enabled', $in) ? (empty($in['enabled']) ? 0 : 1) : 1,
             'created_at' => Str::now(),
             'updated_at' => Str::now(),
         ]);

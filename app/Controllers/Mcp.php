@@ -1009,7 +1009,7 @@ MD;
                 'scope' => 'media:write',
                 'inputSchema' => $obj(['id' => $str('媒体 ID')], ['id']),
             ],
-            /* ---- 商城（商品 / 购物车 / 订单 / 优惠券，首期只读） ---- */
+            /* ---- 商城（商品 / 优惠券 / 订单 / 商城设置；商品写 + 券 + 订单 + 设置，购物车为游客会话不在 MCP） ---- */
             [
                 'name' => 'shop_products_list',
                 'description' => '列出站点商品（WooCommerce 式电商目录）；含规格/价格(分)/库存/上下架，按站点隔离',
@@ -1017,6 +1017,157 @@ MD;
                 'inputSchema' => $obj([
                     'enabled_only' => $bool('只看上架商品（默认 false，含下架）'),
                     'q' => $str('按名称/SKU 模糊搜索（可选）'),
+                ]),
+            ],
+            [
+                'name' => 'shop_product_get',
+                'description' => '按 ID 或 slug 读取单个商品（未删）',
+                'scope' => 'site:read',
+                'inputSchema' => $obj([
+                    'id' => $str('商品 ID 或 slug（二选一，传哪个查哪个）'),
+                ]),
+            ],
+            [
+                'name' => 'shop_product_create',
+                'description' => '新建商品；价格单位分，stock -1=不限量，attrs 为规格键值数组；slug 留空按名称生成',
+                'scope' => 'site:write',
+                'inputSchema' => $obj([
+                    'name' => $str('商品名称'),
+                    'slug' => $str('路径 slug（可选，缺省按名称生成）'),
+                    'summary' => $str('摘要（可选）'),
+                    'body_html' => $str('图文正文 HTML（可选）'),
+                    'price_cents' => $str('价格（整数分），默认 0'),
+                    'currency' => $str('币种符号，默认站点设置 currency（CNY）'),
+                    'sku' => $str('SKU（可选）'),
+                    'stock' => $str('库存，-1=不限量，默认 -1'),
+                    'weight_g' => $str('重量克（可选，0）'),
+                    'attrs' => ['type' => 'object', 'description' => '规格键值（颜色/尺码等），≤12 项', 'additionalProperties' => ['type' => 'string']],
+                    'enabled' => $bool('上架（默认 true）'),
+                    'sort_order' => $str('排序，越小越前（可选，0）'),
+                ], ['name']),
+            ],
+            [
+                'name' => 'shop_product_update',
+                'description' => '按 ID 更新商品字段（仅改传入字段）',
+                'scope' => 'site:write',
+                'inputSchema' => $obj([
+                    'id' => $str('商品 ID'),
+                    'name' => $str('商品名称'),
+                    'summary' => $str('摘要'),
+                    'body_html' => $str('图文正文 HTML'),
+                    'price_cents' => $str('价格（整数分）'),
+                    'currency' => $str('币种符号'),
+                    'sku' => $str('SKU'),
+                    'stock' => $str('库存，-1=不限量'),
+                    'weight_g' => $str('重量克'),
+                    'attrs' => ['type' => 'object', 'description' => '规格键值', 'additionalProperties' => ['type' => 'string']],
+                    'enabled' => $bool('上下架'),
+                    'sort_order' => $str('排序'),
+                ], ['id']),
+            ],
+            [
+                'name' => 'shop_product_toggle',
+                'description' => '切换商品上下架状态',
+                'scope' => 'site:write',
+                'inputSchema' => $obj(['id' => $str('商品 ID')], ['id']),
+            ],
+            [
+                'name' => 'shop_product_delete',
+                'description' => '软删商品（逻辑删除）',
+                'scope' => 'site:write',
+                'inputSchema' => $obj(['id' => $str('商品 ID')], ['id']),
+            ],
+            [
+                'name' => 'shop_coupons_list',
+                'description' => '列出站点优惠券（未删，含停用；按创建倒序）',
+                'scope' => 'site:read',
+                'inputSchema' => $obj(),
+            ],
+            [
+                'name' => 'shop_coupon_create',
+                'description' => '建优惠券；type=fixed 按立减（value 为分）/percent 折扣（value 0-100）；可设门槛/限次/有效期',
+                'scope' => 'site:write',
+                'inputSchema' => $obj([
+                    'code' => $str('券码 3-32 位大写字母/数字/-/_'),
+                    'type' => ['type' => 'string', 'description' => 'fixed / percent，默认 fixed', 'enum' => ['fixed', 'percent']],
+                    'value' => $str('立减分 或 折扣百分比（0-100）'),
+                    'min_total_cents' => $str('门槛（商品小计，分），默认 0'),
+                    'max_uses' => $str('限次，0=不限，默认 0'),
+                    'starts_at' => $str('生效时间（可选）'),
+                    'ends_at' => $str('失效时间（可选）'),
+                    'enabled' => $bool('启用（默认 true）'),
+                ], ['code']),
+            ],
+            [
+                'name' => 'shop_coupon_update',
+                'description' => '按 ID 或 code 更新优惠券（仅改传入字段）',
+                'scope' => 'site:write',
+                'inputSchema' => $obj([
+                    'id' => $str('优惠券 ID 或 code'),
+                    'type' => ['type' => 'string', 'description' => 'fixed / percent', 'enum' => ['fixed', 'percent']],
+                    'value' => $str('立减分 或 折扣百分比'),
+                    'min_total_cents' => $str('门槛分'),
+                    'max_uses' => $str('限次'),
+                    'starts_at' => $str('生效时间'),
+                    'ends_at' => $str('失效时间'),
+                    'enabled' => $bool('启用'),
+                ], ['id']),
+            ],
+            [
+                'name' => 'shop_coupon_toggle',
+                'description' => '切换优惠券启用/停用',
+                'scope' => 'site:write',
+                'inputSchema' => $obj(['id' => $str('优惠券 ID 或 code')], ['id']),
+            ],
+            [
+                'name' => 'shop_coupon_delete',
+                'description' => '软删优惠券',
+                'scope' => 'site:write',
+                'inputSchema' => $obj(['id' => $str('优惠券 ID 或 code')], ['id']),
+            ],
+            [
+                'name' => 'shop_orders_list',
+                'description' => '列出站点订单（未删，按创建倒序；含商品行数）',
+                'scope' => 'site:read',
+                'inputSchema' => $obj([
+                    'status' => ['type' => 'string', 'description' => '按状态过滤：pending/paid/shipped/cancelled/refunded（可选）', 'enum' => ['pending', 'paid', 'shipped', 'cancelled', 'refunded']],
+                    'limit' => ['type' => 'integer', 'description' => '默认 50，最大 200'],
+                ]),
+            ],
+            [
+                'name' => 'shop_order_get',
+                'description' => '按订单 ID 或 order_no 读取订单（含商品行）',
+                'scope' => 'site:read',
+                'inputSchema' => $obj(['id' => $str('订单 ID 或 order_no')], ['id']),
+            ],
+            [
+                'name' => 'shop_order_set_status',
+                'description' => '订单状态机流转：pending→paid/shipped/refunded/cancelled；ref 作发货单号或核销备注；取消自动回补库存',
+                'scope' => 'site:write',
+                'inputSchema' => $obj([
+                    'id' => $str('订单 ID 或 order_no'),
+                    'to' => ['type' => 'string', 'description' => '目标状态：paid/shipped/cancelled/refunded', 'enum' => ['paid', 'shipped', 'cancelled', 'refunded']],
+                    'ref' => $str('发货单号（to=shipped）或核销备注（to=paid），可选'),
+                ], ['id', 'to']),
+            ],
+            [
+                'name' => 'shop_settings_get',
+                'description' => '读取站点商城设置（启用/货币/运费策略/免邮门槛/下单通知开关）',
+                'scope' => 'site:read',
+                'inputSchema' => $obj(),
+            ],
+            [
+                'name' => 'shop_settings_set',
+                'description' => '保存站点商城设置；金额字段单位为元，自动 ×100 落分；只改传入键',
+                'scope' => 'site:write',
+                'inputSchema' => $obj([
+                    'enabled' => $bool('启用商城（下单与前台商品可见）'),
+                    'notify_on_order' => $bool('新订单/收款/发货 推送通知'),
+                    'currency' => $str('币种符号，如 CNY/USD'),
+                    'shipping_mode' => ['type' => 'string', 'description' => 'free/flat/per_item/threshold_free', 'enum' => ['free', 'flat', 'per_item', 'threshold_free']],
+                    'shipping_flat_yuan' => $str('固定运费（元），默认 0'),
+                    'shipping_per_item_yuan' => $str('单件运费（元），默认 0'),
+                    'free_threshold_yuan' => $str('满额免邮门槛（元，0=不启用），仅 threshold_free 生效'),
                 ]),
             ],
             [
@@ -2142,6 +2293,174 @@ MD;
                     'attrs' => json_decode((string) ($p['attrs_json'] ?? '{}'), true) ?: [],
                 ], $rows)];
 
+            case 'shop_product_get':
+                $key = trim((string) ($in['id'] ?? ''));
+                if ($key === '') {
+                    throw new HttpError('缺少商品 ID/slug', 422, 'VALIDATION');
+                }
+                $p = Shop::get($sid, $key) ?: Shop::bySlug($sid, $key, false);
+                if (!$p) {
+                    throw new HttpError('商品不存在', 404, 'SHOP_NOT_FOUND');
+                }
+                return ['product' => self::shapeShopProduct($p)];
+
+            case 'shop_product_create':
+                $in['enabled'] = array_key_exists('enabled', $in) ? $in['enabled'] : true;
+                $p = Shop::create($sid, $in);
+                Audit::log('shop.product.mcp_create', $sid, 'shop_product', (string) $p['id'], ['name' => (string) $p['name'], 'slug' => (string) $p['slug']]);
+                return ['ok' => true, 'product' => self::shapeShopProduct($p)];
+
+            case 'shop_product_update':
+                $id = trim((string) ($in['id'] ?? ''));
+                if ($id === '') {
+                    throw new HttpError('缺少商品 ID', 422, 'VALIDATION');
+                }
+                $patch = [];
+                foreach (['name', 'summary', 'body_html', 'price_cents', 'currency', 'sku', 'stock', 'weight_g', 'sort_order'] as $k) {
+                    if (array_key_exists($k, $in)) {
+                        $patch[$k] = (string) $in[$k];
+                    }
+                }
+                if (array_key_exists('attrs', $in) && is_array($in['attrs'])) {
+                    $patch['attrs'] = $in['attrs'];
+                }
+                if (array_key_exists('enabled', $in)) {
+                    $patch['enabled'] = !empty($in['enabled']);
+                }
+                $p = Shop::update($sid, $id, $patch);
+                Audit::log('shop.product.mcp_update', $sid, 'shop_product', $id, ['fields' => array_keys($patch)]);
+                return ['ok' => true, 'product' => self::shapeShopProduct($p)];
+
+            case 'shop_product_toggle':
+                $id = trim((string) ($in['id'] ?? ''));
+                if ($id === '') {
+                    throw new HttpError('缺少商品 ID', 422, 'VALIDATION');
+                }
+                $p = Shop::toggle($sid, $id);
+                Audit::log('shop.product.mcp_toggle', $sid, 'shop_product', $id, ['enabled' => (bool) $p['enabled']]);
+                return ['ok' => true, 'product' => self::shapeShopProduct($p)];
+
+            case 'shop_product_delete':
+                $id = trim((string) ($in['id'] ?? ''));
+                if ($id === '') {
+                    throw new HttpError('缺少商品 ID', 422, 'VALIDATION');
+                }
+                Shop::delete($sid, $id);
+                Audit::log('shop.product.mcp_delete', $sid, 'shop_product', $id);
+                return ['ok' => true];
+
+            case 'shop_coupons_list':
+                $rows = Shop::coupons($sid);
+                return ['count' => count($rows), 'coupons' => array_map([self::class, 'shapeShopCoupon'], $rows)];
+
+            case 'shop_coupon_create':
+                $c = Shop::createCoupon($sid, $in);
+                Audit::log('shop.coupon.mcp_create', $sid, 'shop_coupon', (string) $c['id'], ['code' => (string) $c['code'], 'type' => (string) $c['type']]);
+                return ['ok' => true, 'coupon' => self::shapeShopCoupon($c)];
+
+            case 'shop_coupon_update':
+                $key = trim((string) ($in['id'] ?? ''));
+                if ($key === '') {
+                    throw new HttpError('缺少优惠券 ID/code', 422, 'VALIDATION');
+                }
+                $c = Shop::updateCoupon($sid, $key, $in);
+                Audit::log('shop.coupon.mcp_update', $sid, 'shop_coupon', (string) $c['id'], ['fields' => array_keys($in)]);
+                return ['ok' => true, 'coupon' => self::shapeShopCoupon($c)];
+
+            case 'shop_coupon_toggle':
+                $key = trim((string) ($in['id'] ?? ''));
+                if ($key === '') {
+                    throw new HttpError('缺少优惠券 ID/code', 422, 'VALIDATION');
+                }
+                $c = Shop::toggleCoupon($sid, $key);
+                Audit::log('shop.coupon.mcp_toggle', $sid, 'shop_coupon', (string) $c['id'], ['enabled' => (bool) $c['enabled']]);
+                return ['ok' => true, 'coupon' => self::shapeShopCoupon($c)];
+
+            case 'shop_coupon_delete':
+                $key = trim((string) ($in['id'] ?? ''));
+                if ($key === '') {
+                    throw new HttpError('缺少优惠券 ID/code', 422, 'VALIDATION');
+                }
+                Shop::deleteCoupon($sid, $key);
+                Audit::log('shop.coupon.mcp_delete', $sid, 'shop_coupon', $key);
+                return ['ok' => true];
+
+            case 'shop_orders_list':
+                $status = trim((string) ($in['status'] ?? ''));
+                $allowed = ['pending', 'paid', 'shipped', 'cancelled', 'refunded'];
+                if ($status !== '' && !in_array($status, $allowed, true)) {
+                    throw new HttpError('status 需为 pending/paid/shipped/cancelled/refunded', 422, 'VALIDATION');
+                }
+                $limit = isset($in['limit']) ? max(1, min(200, (int) $in['limit'])) : 50;
+                $orders = Shop::orders($sid, $status, $limit);
+                return ['count' => count($orders), 'orders' => array_map([self::class, 'shapeShopOrder'], $orders)];
+
+            case 'shop_order_get':
+                $key = trim((string) ($in['id'] ?? ''));
+                if ($key === '') {
+                    throw new HttpError('缺少订单 ID/order_no', 422, 'VALIDATION');
+                }
+                $o = Shop::order($sid, $key);
+                if (!$o) {
+                    throw new HttpError('订单不存在', 404, 'SHOP_ORDER_NOT_FOUND');
+                }
+                return ['order' => self::shapeShopOrder($o)];
+
+            case 'shop_order_set_status':
+                $key = trim((string) ($in['id'] ?? ''));
+                $to = trim((string) ($in['to'] ?? ''));
+                if ($key === '' || $to === '') {
+                    throw new HttpError('缺少订单 ID 或目标状态', 422, 'VALIDATION');
+                }
+                $o = Shop::setOrderStatus($sid, $key, $to, (string) ($in['ref'] ?? ''));
+                Audit::log('shop.order.mcp_status', $sid, 'shop_order', (string) $o['id'], ['to' => $to, 'ref' => (string) ($in['ref'] ?? '')]);
+                return ['ok' => true, 'order' => self::shapeShopOrder($o)];
+
+            case 'shop_settings_get':
+                $s = Shop::settings($sid);
+                return ['settings' => [
+                    'enabled' => $s['enabled'] === '1',
+                    'currency' => $s['currency'],
+                    'shipping_mode' => $s['shipping_mode'],
+                    'shipping_flat_cents' => (int) $s['shipping_flat_cents'],
+                    'shipping_per_item_cents' => (int) $s['shipping_per_item_cents'],
+                    'free_threshold_cents' => (int) $s['free_threshold_cents'],
+                    'notify_on_order' => $s['notify_on_order'] === '1',
+                ]];
+
+            case 'shop_settings_set':
+                $in2 = $in;
+                if (array_key_exists('enabled', $in2)) {
+                    Shop::setSetting($sid, 'enabled', !empty($in2['enabled']) ? '1' : '0');
+                }
+                if (array_key_exists('notify_on_order', $in2)) {
+                    Shop::setSetting($sid, 'notify_on_order', !empty($in2['notify_on_order']) ? '1' : '0');
+                }
+                if (array_key_exists('currency', $in2) && trim((string) $in2['currency']) !== '') {
+                    Shop::setSetting($sid, 'currency', strtoupper(trim((string) $in2['currency'])));
+                }
+                $modes = ['free', 'flat', 'per_item', 'threshold_free'];
+                if (array_key_exists('shipping_mode', $in2) && in_array((string) $in2['shipping_mode'], $modes, true)) {
+                    Shop::setSetting($sid, 'shipping_mode', (string) $in2['shipping_mode']);
+                }
+                foreach (['shipping_flat_yuan' => 'shipping_flat_cents', 'shipping_per_item_yuan' => 'shipping_per_item_cents', 'free_threshold_yuan' => 'free_threshold_cents'] as $yk => $sk) {
+                    if (array_key_exists($yk, $in2)) {
+                        Shop::setSetting($sid, $sk, (string) Shop::yuanToCents((string) $in2[$yk]));
+                    }
+                }
+                $changed = array_values(array_intersect(array_keys($in2), ['enabled', 'notify_on_order', 'currency', 'shipping_mode', 'shipping_flat_yuan', 'shipping_per_item_yuan', 'free_threshold_yuan']));
+                Audit::log('shop.settings.mcp_update', $sid, 'shop_settings', null, ['fields' => $changed]);
+                $s = Shop::settings($sid);
+                return ['ok' => true, 'settings' => [
+                    'enabled' => $s['enabled'] === '1',
+                    'currency' => $s['currency'],
+                    'shipping_mode' => $s['shipping_mode'],
+                    'shipping_flat_cents' => (int) $s['shipping_flat_cents'],
+                    'shipping_per_item_cents' => (int) $s['shipping_per_item_cents'],
+                    'free_threshold_cents' => (int) $s['free_threshold_cents'],
+                    'notify_on_order' => $s['notify_on_order'] === '1',
+                ]];
+
             case 'ads_config_get':
                 $cfg = Ads::config($sid);
                 $prev = Settings::all($sid);
@@ -3167,6 +3486,80 @@ MD;
             $m = Media::get($sid, (string) $m['id']);
         }
         return ['media' => $m, 'reused' => false];
+    }
+
+    /* ---------------- 商城（WooCommerce 式）工具出参整形 ---------------- */
+
+    /** 商品出参整形（列表/读/写统一） */
+    private static function shapeShopProduct(array $p): array
+    {
+        return [
+            'id' => (string) ($p['id'] ?? ''),
+            'slug' => (string) ($p['slug'] ?? ''),
+            'name' => (string) ($p['name'] ?? ''),
+            'summary' => (string) ($p['summary'] ?? ''),
+            'price_cents' => (int) ($p['price_cents'] ?? 0),
+            'currency' => (string) ($p['currency'] ?? 'CNY'),
+            'sku' => (string) ($p['sku'] ?? ''),
+            'stock' => (int) ($p['stock'] ?? -1),
+            'weight_g' => (int) ($p['weight_g'] ?? 0),
+            'enabled' => (bool) ($p['enabled'] ?? true),
+            'sort_order' => (int) ($p['sort_order'] ?? 0),
+            'attrs' => json_decode((string) ($p['attrs_json'] ?? '{}'), true) ?: [],
+            'created_at' => (string) ($p['created_at'] ?? ''),
+            'updated_at' => (string) ($p['updated_at'] ?? ''),
+        ];
+    }
+
+    /** 优惠券出参整形 */
+    private static function shapeShopCoupon(array $c): array
+    {
+        return [
+            'id' => (string) ($c['id'] ?? ''),
+            'code' => (string) ($c['code'] ?? ''),
+            'type' => (string) ($c['type'] ?? 'fixed'),
+            'value' => (int) ($c['value'] ?? 0),
+            'min_total_cents' => (int) ($c['min_total_cents'] ?? 0),
+            'max_uses' => (int) ($c['max_uses'] ?? 0),
+            'used_count' => (int) ($c['used_count'] ?? 0),
+            'starts_at' => $c['starts_at'] ?? null,
+            'ends_at' => $c['ends_at'] ?? null,
+            'enabled' => (bool) ($c['enabled'] ?? true),
+        ];
+    }
+
+    /** 订单出参整形（含商品行快照） */
+    private static function shapeShopOrder(array $o): array
+    {
+        $items = [];
+        foreach ((array) ($o['items'] ?? []) as $it) {
+            $items[] = [
+                'product_id' => (string) ($it['product_id'] ?? ''),
+                'product_name' => (string) ($it['product_name'] ?? ''),
+                'sku' => (string) ($it['sku'] ?? ''),
+                'unit_price_cents' => (int) ($it['unit_price_cents'] ?? 0),
+                'qty' => (int) ($it['qty'] ?? 1),
+                'line_total_cents' => (int) ($it['line_total_cents'] ?? 0),
+            ];
+        }
+        return [
+            'id' => (string) ($o['id'] ?? ''),
+            'order_no' => (string) ($o['order_no'] ?? ''),
+            'status' => (string) ($o['status'] ?? 'pending'),
+            'buyer_name' => (string) ($o['buyer_name'] ?? ''),
+            'buyer_email' => (string) ($o['buyer_email'] ?? ''),
+            'buyer_phone' => (string) ($o['buyer_phone'] ?? ''),
+            'ship_city' => (string) ($o['ship_city'] ?? ''),
+            'ship_address' => (string) ($o['ship_address'] ?? ''),
+            'coupon_code' => (string) ($o['coupon_code'] ?? ''),
+            'items_total_cents' => (int) ($o['items_total_cents'] ?? 0),
+            'discount_cents' => (int) ($o['discount_cents'] ?? 0),
+            'shipping_cents' => (int) ($o['shipping_cents'] ?? 0),
+            'total_cents' => (int) ($o['total_cents'] ?? 0),
+            'tracking_no' => (string) ($o['tracking_no'] ?? ''),
+            'created_at' => (string) ($o['created_at'] ?? ''),
+            'items' => $items,
+        ];
     }
 
     private static function maskSecret(string $secret): string
