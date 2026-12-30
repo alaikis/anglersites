@@ -50,6 +50,8 @@ $label = ['pending' => '待收款', 'paid' => '已收款', 'shipped' => '已发�
         <dt>邮编</dt><dd><?= Str::h((string) $order['ship_postcode']) ?: '—' ?></dd>
         <dt>备注</dt><dd><?= Str::h((string) $order['ship_note']) ?: '—' ?></dd>
         <dt>运费单号</dt><dd class="mono"><?= Str::h((string) $order['tracking_no']) ?: '—' ?></dd>
+        <?php $pj = json_decode((string) ($order['payment_json'] ?? ''), true) ?: []; ?>
+        <dt>支付方式</dt><dd><?= Str::h((string) ($pj['gateway_name'] ?? ($pj['gateway'] ?? '—'))) ?></dd>
       </dl>
     </div>
   </div>

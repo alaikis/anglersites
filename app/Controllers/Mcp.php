@@ -1287,6 +1287,7 @@ MD;
                     'tax_enabled' => $bool('启用税费'),
                     'tax_rate' => $str('税率（百分比，如 13 表示 13%）'),
                     'tax_inclusive' => $bool('商品价含税（价内税，合计不变）'),
+                    'payment_gateway' => ['type' => 'string', 'description' => '支付网关：manual（线下收款）/cod（货到付款）', 'enum' => ['manual', 'cod']],
                 ]),
             ],
             [
@@ -2683,6 +2684,7 @@ MD;
                     'tax_enabled' => ($s['tax_enabled'] ?? '0') === '1',
                     'tax_rate' => (float) ($s['tax_rate'] ?? 0),
                     'tax_inclusive' => ($s['tax_inclusive'] ?? '0') === '1',
+                    'payment_gateway' => (string) ($s['payment_gateway'] ?? 'manual'),
                 ]];
 
             case 'shop_settings_set':
@@ -2714,7 +2716,13 @@ MD;
                 if (array_key_exists('tax_inclusive', $in2)) {
                     Shop::setSetting($sid, 'tax_inclusive', !empty($in2['tax_inclusive']) ? '1' : '0');
                 }
-                $changed = array_values(array_intersect(array_keys($in2), ['enabled', 'notify_on_order', 'currency', 'shipping_mode', 'shipping_flat_yuan', 'shipping_per_item_yuan', 'free_threshold_yuan', 'shipping_weight_per_kg_yuan', 'tax_enabled', 'tax_rate', 'tax_inclusive']));
+                if (array_key_exists('payment_gateway', $in2)) {
+                    $gwId = (string) $in2['payment_gateway'];
+                    if (array_key_exists($gwId, Shop::gateways($sid))) {
+                        Shop::setSetting($sid, 'payment_gateway', $gwId);
+                    }
+                }
+                $changed = array_values(array_intersect(array_keys($in2), ['enabled', 'notify_on_order', 'currency', 'shipping_mode', 'shipping_flat_yuan', 'shipping_per_item_yuan', 'free_threshold_yuan', 'shipping_weight_per_kg_yuan', 'tax_enabled', 'tax_rate', 'tax_inclusive', 'payment_gateway']));
                 Audit::log('shop.settings.mcp_update', $sid, 'shop_settings', null, ['fields' => $changed]);
                 $s = Shop::settings($sid);
                 return ['ok' => true, 'settings' => [
@@ -2729,6 +2737,7 @@ MD;
                     'tax_enabled' => ($s['tax_enabled'] ?? '0') === '1',
                     'tax_rate' => (float) ($s['tax_rate'] ?? 0),
                     'tax_inclusive' => ($s['tax_inclusive'] ?? '0') === '1',
+                    'payment_gateway' => (string) ($s['payment_gateway'] ?? 'manual'),
                 ]];
 
             case 'ads_config_get':
@@ -3874,6 +3883,7 @@ MD;
             'discount_cents' => (int) ($o['discount_cents'] ?? 0),
             'shipping_cents' => (int) ($o['shipping_cents'] ?? 0),
             'tax_cents' => (int) ($o['tax_cents'] ?? 0),
+            'gateway' => (string) ((json_decode((string) ($o['payment_json'] ?? ''), true) ?: [])['gateway'] ?? ''),
             'total_cents' => (int) ($o['total_cents'] ?? 0),
             'tracking_no' => (string) ($o['tracking_no'] ?? ''),
             'created_at' => (string) ($o['created_at'] ?? ''),

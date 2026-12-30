@@ -6643,6 +6643,11 @@ final class Admin
         }
         Shop::setSetting($sid, 'tax_rate', (string) (float) $taxRate);
         Shop::setSetting($sid, 'tax_inclusive', !empty($in['tax_inclusive']) ? '1' : '0');
+        $gw = (string) ($in['payment_gateway'] ?? 'manual');
+        if (!array_key_exists($gw, Shop::gateways($sid))) {
+            $gw = 'manual';
+        }
+        Shop::setSetting($sid, 'payment_gateway', $gw);
         self::go((string) $c['site']['slug'], '/shop/settings', '商城设置已保存');
     }
 }

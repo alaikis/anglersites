@@ -1,6 +1,8 @@
 <?php
 declare(strict_types=1);
 
+require_once __DIR__ . '/ShopPayment.php';
+
 /**
  * 电商能力（WooCommerce 式）：商品目录 / 购物车 / 优惠券。
  *
@@ -39,6 +41,7 @@ final class Shop
             'tax_enabled' => '0',
             'tax_rate' => '0',
             'tax_inclusive' => '0',
+            'payment_gateway' => 'manual',
         ];
         foreach ($def as $k => $v) {
             if (!array_key_exists($k, $map)) {
@@ -1481,6 +1484,42 @@ final class Shop
         return (string) ($s['shipping_mode'] ?? 'flat');
     }
 
+    /* ---------------- 支付网关（可插拔） ---------------- */
+
+    /** 已注册网关：id => 实现类（新增网关只需在此注册） */
+    public const PAYMENT_GATEWAYS = [
+        'manual' => ShopPaymentManual::class,
+        'cod' => ShopPaymentCod::class,
+    ];
+
+    /** 站点可用网关（id => 实例）；$siteId 为空时返回全部已注册实现 */
+    public static function gateways(string $siteId = ''): array
+    {
+        $out = [];
+        foreach (self::PAYMENT_GATEWAYS as $id => $class) {
+            if (class_exists($class)) {
+                $gw = new $class();
+                if ($siteId === '' || $gw->available($siteId)) {
+                    $out[$id] = $gw;
+                }
+            }
+        }
+        return $out;
+    }
+
+    public static function gateway(string $siteId, string $id): ?ShopPaymentGateway
+    {
+        $gw = self::gateways($siteId)[$id] ?? null;
+        return $gw instanceof ShopPaymentGateway ? $gw : null;
+    }
+
+    /** 站点当前支付网关（设置值不可用时回落 manual） */
+    public static function currentGateway(string $siteId): ShopPaymentGateway
+    {
+        $id = (string) (self::settings($siteId)['payment_gateway'] ?? 'manual');
+        return self::gateway($siteId, $id) ?? (self::gateway($siteId, 'manual') ?? new ShopPaymentManual());
+    }
+
     /* ---------------- 税费 ---------------- */
 
     /** 税率（百分比，如 13 表示 13%）；未启用税返回 0 */
@@ -1628,6 +1667,8 @@ final class Shop
             }
             $orderId = Str::ulid();
             $orderNo = 'SO' . $no;
+            $gw = self::currentGateway($siteId);
+            $gwStart = $gw->start($siteId, ['id' => $orderId, 'order_no' => $orderNo, 'total_cents' => $total, 'currency' => (string) $cart['currency']]);
             Db::insert('shop_orders', [
                 'id' => $orderId,
                 'site_id' => $siteId,
@@ -1647,7 +1688,14 @@ final class Shop
                 'tax_cents' => $tax,
                 'total_cents' => $total,
                 'status' => 'pending',
-                'payment_json' => json_encode(['gateway' => 'manual'], JSON_UNESCAPED_UNICODE),
+                'payment_json' => json_encode([
+                    'gateway' => $gw->id(),
+                    'gateway_name' => $gw->name(),
+                    'type' => (string) ($gwStart['type'] ?? 'manual'),
+                    'status' => (string) ($gwStart['type'] ?? 'manual') === 'redirect' ? 'redirect' : 'pending',
+                    'message' => (string) ($gwStart['message'] ?? ''),
+                    'url' => $gwStart['url'] ?? null,
+                ], JSON_UNESCAPED_UNICODE),
             ]);
             $oid = Str::ulid();
             foreach ($cart['lines'] as $line) {
@@ -2117,6 +2165,7 @@ final class Shop
             . '<div style="display:flex;justify-content:space-between;font-size:14px"><span>运费（' . Str::h((string) $cart['currency']) . '）</span><span>' . number_format($shipping / 100, 2) . '</span></div>'
             . $taxLine
             . '<div style="display:flex;justify-content:space-between;font-size:16px;font-weight:700"><span>合计</span><span>' . number_format($grandTotal / 100, 2) . ' ' . Str::h((string) $cart['currency']) . '</span></div>'
+            . '<div style="font-size:13px;color:#6b7280">支付方式：' . Str::h(self::currentGateway($siteId)->name()) . '</div>'
             . '<button type="submit" class="btn btn-primary" style="border:0;cursor:pointer;width:100%">提交订单（线下收款）</button>'
             . '</form></div>';
     }
@@ -2214,9 +2263,16 @@ final class Shop
                 . '<span>' . Str::h((string) $it['product_name']) . ($vl !== '' ? '（' . Str::h($vl) . '）' : '') . ' × ' . (int) $it['qty'] . '</span>'
                 . '<span class="mono">' . number_format(((int) $it['line_total_cents']) / 100, 2) . '</span></div>';
         }
+        $pj = json_decode((string) ($order['payment_json'] ?? ''), true) ?: [];
+        $payMsg = (string) ($pj['message'] ?? '');
+        if ($payMsg === '') {
+            $payMsg = '请在店铺页面完成线下收款，发货后我们会通知你。';
+        }
+        $gwName = (string) ($pj['gateway_name'] ?? '');
         return '<div class="shop-order-placed" style="max-width:560px;margin:0 auto;text-align:center">'
             . '<h1 style="font-size:22px;margin:0 0 8px">订单已提交</h1>'
-            . '<p style="font-size:14px;color:#6b7280">订单号 <span class="mono" style="font-weight:700">' . Str::h((string) $order['order_no']) . '</span>，请在店铺页面完成线下收款，发货后我们会通知你。</p>'
+            . '<p style="font-size:14px;color:#6b7280">订单号 <span class="mono" style="font-weight:700">' . Str::h((string) $order['order_no']) . '</span>'
+            . ($gwName !== '' ? ' · ' . Str::h($gwName) : '') . '，' . Str::h($payMsg) . '</p>'
             . '<div style="text-align:left;margin:16px 0">' . $items . '</div>'
             . (((int) ($order['tax_cents'] ?? 0)) > 0
                 ? '<div style="display:flex;justify-content:space-between;font-size:14px;margin:4px 0"><span>其中税费（' . Str::h($cur) . '）</span><span>' . number_format(((int) $order['tax_cents']) / 100, 2) . '</span></div>'

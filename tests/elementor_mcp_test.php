@@ -471,6 +471,11 @@ foreach (($ordList['orders'] ?? []) as $row) {
     if (!array_key_exists('tax_cents', $row)) { $ordHasTax = false; }
 }
 ok('shop_orders_list 订单含 tax_cents', $ordHasTax);
+$ordHasGw = true;
+foreach (($ordList['orders'] ?? []) as $row) {
+    if (!array_key_exists('gateway', $row)) { $ordHasGw = false; }
+}
+ok('shop_orders_list 订单含 gateway', $ordHasGw);
 $taxSet = mcpTool($mcpUrl, $basic, 'shop_settings_set', ['tax_enabled' => true, 'tax_rate' => '10', 'tax_inclusive' => false]);
 ok('shop_settings_set 税费', ($taxSet['settings']['tax_enabled'] ?? false) === true
     && (float) ($taxSet['settings']['tax_rate'] ?? 0) === 10.0
@@ -493,6 +498,11 @@ ok('shop_shipping_zone_delete', ($zD['ok'] ?? false) === true, json_encode($zD, 
 $wSet = mcpTool($mcpUrl, $basic, 'shop_settings_set', ['shipping_mode' => 'weight', 'shipping_weight_per_kg_yuan' => '1.5']);
 ok('shop_settings_set 按重量运费', (int) ($wSet['settings']['shipping_weight_per_kg_cents'] ?? 0) === 150, json_encode($wSet, JSON_UNESCAPED_UNICODE));
 mcpTool($mcpUrl, $basic, 'shop_settings_set', ['shipping_mode' => 'flat', 'shipping_weight_per_kg_yuan' => '0']);
+$gwSet = mcpTool($mcpUrl, $basic, 'shop_settings_set', ['payment_gateway' => 'cod']);
+ok('shop_settings_set 支付网关', ($gwSet['settings']['payment_gateway'] ?? '') === 'cod', json_encode($gwSet, JSON_UNESCAPED_UNICODE));
+$gwGet = mcpTool($mcpUrl, $basic, 'shop_settings_get');
+ok('shop_settings_get 支付网关', ($gwGet['settings']['payment_gateway'] ?? '') === 'cod');
+mcpTool($mcpUrl, $basic, 'shop_settings_set', ['payment_gateway' => 'manual']);
 $ord404 = mcpTool($mcpUrl, $basic, 'shop_order_get', ['id' => 'no-such-order']);
 ok('shop_order_get 不存在订单 404', isset($ord404['__error']), json_encode($ord404, JSON_UNESCAPED_UNICODE));
 

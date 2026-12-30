@@ -684,6 +684,30 @@ ok('前台订单查询 POST 命中', $lkPost['status'] === 200 && str_contains($
 $lkBad = http2('POST', $base . '/order-lookup', array_merge($host, ['Host: ' . $domain]), http_build_query(['order_no' => (string) $ordLookup['order_no'], 'email' => 'bad@example.test']));
 ok('前台订单查询不匹配提示', $lkBad['status'] === 200 && str_contains($lkBad['body'], '订单号或邮箱不匹配'));
 
+// ------------------------------------------------------------ 支付网关（S9）
+ok('内置网关注册', array_keys(Shop::gateways($siteId)) === ['manual', 'cod'] && Shop::gateway($siteId, 'manual')->id() === 'manual');
+Shop::setSetting($siteId, 'payment_gateway', 'nonexistent');
+ok('非法网关回落 manual', Shop::currentGateway($siteId)->id() === 'manual');
+Shop::setSetting($siteId, 'payment_gateway', 'cod');
+$gwCod = Shop::currentGateway($siteId);
+ok('currentGateway 按设置', $gwCod->id() === 'cod' && str_contains($gwCod->name(), '货到付款'));
+$pGw = Shop::create($siteId, ['name' => '网关商品', 'price_cents' => '500', 'stock' => '5', 'enabled' => '1']);
+unset($_COOKIE['ac_shop_cart']);
+Shop::add($siteId, (string) $pGw['id'], 1);
+$ordCod = Shop::checkout($siteId, ['name' => '网关买家', 'email' => 'gw-' . $stamp . '@example.test']);
+$pjCod = json_decode((string) $ordCod['payment_json'], true) ?: [];
+ok('COD 下单写入 payment_json', ($pjCod['gateway'] ?? '') === 'cod' && ($pjCod['gateway_name'] ?? '') === '货到付款' && ($pjCod['status'] ?? '') === 'pending', json_encode($pjCod, JSON_UNESCAPED_UNICODE));
+ok('下单成功页显示网关提示', str_contains(Shop::orderPlacedHtml(['id' => $siteId], $ordCod), '货到付款'));
+$pGw2 = Shop::create($siteId, ['name' => '网关商品2', 'price_cents' => '500', 'stock' => '5', 'enabled' => '1']);
+unset($_COOKIE['ac_shop_cart']);
+Shop::add($siteId, (string) $pGw2['id'], 1);
+ok('结算页显示支付方式', str_contains(Shop::checkoutHtml(['id' => $siteId]), '支付方式：货到付款'));
+Shop::setSetting($siteId, 'payment_gateway', 'manual');
+$r = $mkPost('/admin/s/' . $slug . '/shop/settings', ['enabled' => '1', 'currency' => 'CNY', 'shipping_mode' => 'flat', 'payment_gateway' => 'cod']);
+ok('后台保存支付网关', Shop::settings($siteId)['payment_gateway'] === 'cod');
+Shop::setSetting($siteId, 'payment_gateway', 'manual');
+Shop::clear($siteId);
+
 // ------------------------------------------------------------ 汇总
 fwrite(STDOUT, "\n---- {$pass} passed, {$fail} failed ----\n");
 if ($fail > 0) {

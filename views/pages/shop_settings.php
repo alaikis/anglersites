@@ -79,6 +79,15 @@ $on = static fn(string $k) => ((string) ($settings[$k] ?? '') === '1') ? ' check
         </label>
       </div>
     </div>
+    <div class="field">
+      <label for="ss-gw">支付方式</label>
+      <select id="ss-gw" name="payment_gateway">
+        <?php foreach (Shop::gateways((string) $site['id']) as $gid => $gw): ?>
+          <option value="<?= Str::h($gid) ?>" <?= (string) ($settings['payment_gateway'] ?? 'manual') === $gid ? 'selected' : '' ?>><?= Str::h($gw->name()) ?></option>
+        <?php endforeach; ?>
+      </select>
+      <div class="hint">线下收款：订单待付款，后台核销；货到付款：发货时收款。更多网关实现可插拔注册。</div>
+    </div>
   </div>
   <div class="card-pad row" style="gap:var(--s2);border-top:1px solid var(--line)">
     <button class="btn btn-primary" type="submit">保存商城设置</button>
