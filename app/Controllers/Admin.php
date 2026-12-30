@@ -6024,6 +6024,7 @@ final class Admin
             'product' => null,
             'currency' => Shop::settings((string) $c['site']['id'])['currency'],
             'attrs' => [],
+            'images' => [],
         ], $c, '新建商品'));
     }
 
@@ -6031,7 +6032,7 @@ final class Admin
     {
         $c = self::ctx((string) $args['site'], 'shop-products');
         Auth::assertCsrf();
-        $in = self::shopProductInput();
+        $in = self::shopProductInput((string) $c['site']['id']);
         try {
             $created = Shop::create((string) $c['site']['id'], $in);
             self::go((string) $c['site']['slug'], '/shop/products/' . rawurlencode((string) $created['id']), '商品已创建');
@@ -6056,6 +6057,7 @@ final class Admin
             'product' => $product,
             'currency' => (string) $product['currency'],
             'attrs' => json_decode((string) ($product['attrs_json'] ?? '{}'), true) ?: [],
+            'images' => Shop::images($product),
         ], $c, '编辑商品'));
     }
 
@@ -6064,7 +6066,7 @@ final class Admin
         $c = self::ctx((string) $args['site'], 'shop-products');
         Auth::assertCsrf();
         $sid = (string) $c['site']['id'];
-        $in = self::shopProductInput();
+        $in = self::shopProductInput($sid);
         try {
             Shop::update($sid, (string) $args['id'], $in);
             self::go((string) $c['site']['slug'], '/shop/products', '商品已保存');
@@ -6100,7 +6102,7 @@ final class Admin
     }
 
     /** 商品表单入参规整（新建/编辑共用）。表单价格单位是元（两位小数），入参时 ×100 落整数分。 */
-    private static function shopProductInput(): array
+    private static function shopProductInput(string $siteId): array
     {
         $in = Req::body();
         $attrs = [];
@@ -6113,6 +6115,57 @@ final class Admin
             $val = trim((string) ($v['value'] ?? ''));
             if ($key !== '') {
                 $attrs[$key] = $val;
+            }
+        }
+        // 图片：现有行（可删/改 alt/改排序）+ 媒体库 ID 追加 + 上传新图（落媒体库）
+        $images = [];
+        $tmp = [];
+        $rawImages = is_array($in['images'] ?? null) ? $in['images'] : [];
+        foreach ($rawImages as $k => $v) {
+            if (!is_array($v) || !empty($v['remove'])) {
+                continue;
+            }
+            $id = trim((string) ($v['id'] ?? ''));
+            if ($id === '') {
+                continue;
+            }
+            $tmp[] = [
+                'id' => $id,
+                'alt' => trim((string) ($v['alt'] ?? '')),
+                'sort' => (int) ($v['sort'] ?? $k),
+            ];
+        }
+        usort($tmp, static fn(array $a, array $b): int => $a['sort'] <=> $b['sort']);
+        foreach ($tmp as $t) {
+            $images[] = ['id' => $t['id'], 'alt' => $t['alt']];
+        }
+        $add = trim((string) ($in['images_add'] ?? ''));
+        if ($add !== '') {
+            foreach (preg_split('/[\s,，]+/u', $add) ?: [] as $id) {
+                if ($id !== '') {
+                    $images[] = ['id' => $id, 'alt' => ''];
+                }
+            }
+        }
+        $files = $_FILES['images_upload'] ?? null;
+        if (is_array($files) && is_array($files['name'] ?? null)) {
+            $count = count($files['name']);
+            for ($i = 0; $i < $count; $i++) {
+                if (($files['error'][$i] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_OK) {
+                    continue;
+                }
+                if ((int) ($files['size'][$i] ?? 0) > 32 * 1024 * 1024) {
+                    continue;
+                }
+                $mime = (string) ($files['type'][$i] ?? '');
+                if ($mime === '') {
+                    $mime = (string) (mime_content_type((string) $files['tmp_name'][$i]) ?: '');
+                }
+                if (!preg_match('#^image/(png|jpeg|webp|gif|avif)$#i', $mime)) {
+                    continue;
+                }
+                $m = Media::storeFromPath($siteId, (string) $files['tmp_name'][$i], (string) ($files['name'][$i] ?? 'upload'), $mime);
+                $images[] = ['id' => (string) $m['id'], 'alt' => ''];
             }
         }
         return [
@@ -6128,6 +6181,7 @@ final class Admin
             'sort_order' => (string) ($in['sort_order'] ?? '0'),
             'enabled' => !empty($in['enabled']),
             'attrs' => $attrs,
+            'images' => $images,
         ];
     }
 

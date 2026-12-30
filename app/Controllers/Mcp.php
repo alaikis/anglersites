@@ -1042,6 +1042,7 @@ MD;
                     'stock' => $str('库存，-1=不限量，默认 -1'),
                     'weight_g' => $str('重量克（可选，0）'),
                     'attrs' => ['type' => 'object', 'description' => '规格键值（颜色/尺码等），≤12 项', 'additionalProperties' => ['type' => 'string']],
+                    'images' => ['type' => 'array', 'description' => '商品图片（首张为主图）；元素为媒体 id 字符串或 {id, alt} 对象，≤20 张', 'items' => ['type' => 'object', 'properties' => ['id' => ['type' => 'string'], 'alt' => ['type' => 'string']]]],
                     'enabled' => $bool('上架（默认 true）'),
                     'sort_order' => $str('排序，越小越前（可选，0）'),
                 ], ['name']),
@@ -1061,6 +1062,7 @@ MD;
                     'stock' => $str('库存，-1=不限量'),
                     'weight_g' => $str('重量克'),
                     'attrs' => ['type' => 'object', 'description' => '规格键值', 'additionalProperties' => ['type' => 'string']],
+                    'images' => ['type' => 'array', 'description' => '商品图片（首张为主图）；元素为媒体 id 字符串或 {id, alt} 对象，≤20 张', 'items' => ['type' => 'object', 'properties' => ['id' => ['type' => 'string'], 'alt' => ['type' => 'string']]]],
                     'enabled' => $bool('上下架'),
                     'sort_order' => $str('排序'),
                 ], ['id']),
@@ -2291,6 +2293,7 @@ MD;
                     'stock' => (int) $p['stock'],
                     'enabled' => (bool) $p['enabled'],
                     'attrs' => json_decode((string) ($p['attrs_json'] ?? '{}'), true) ?: [],
+                    'images' => Shop::images($p),
                 ], $rows)];
 
             case 'shop_product_get':
@@ -2323,6 +2326,9 @@ MD;
                 }
                 if (array_key_exists('attrs', $in) && is_array($in['attrs'])) {
                     $patch['attrs'] = $in['attrs'];
+                }
+                if (array_key_exists('images', $in)) {
+                    $patch['images'] = is_array($in['images']) ? $in['images'] : [];
                 }
                 if (array_key_exists('enabled', $in)) {
                     $patch['enabled'] = !empty($in['enabled']);
@@ -3506,6 +3512,7 @@ MD;
             'enabled' => (bool) ($p['enabled'] ?? true),
             'sort_order' => (int) ($p['sort_order'] ?? 0),
             'attrs' => json_decode((string) ($p['attrs_json'] ?? '{}'), true) ?: [],
+            'images' => Shop::images($p),
             'created_at' => (string) ($p['created_at'] ?? ''),
             'updated_at' => (string) ($p['updated_at'] ?? ''),
         ];

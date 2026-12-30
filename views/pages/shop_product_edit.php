@@ -1,5 +1,5 @@
 <?php
-/** @var array $site */ /** @var ?array $product */ /** @var string $currency */ /** @var array $attrs */
+/** @var array $site */ /** @var ?array $product */ /** @var string $currency */ /** @var array $attrs */ /** @var array $images */
 $base = '/admin/s/' . Str::h((string) $site['slug']);
 $isEdit = $product !== null;
 $slug = (string) ($product['slug'] ?? '');
@@ -13,6 +13,7 @@ $stock = (string) ($product['stock'] ?? '-1');
 $weight = (string) ($product['weight_g'] ?? '0');
 $sort = (string) ($product['sort_order'] ?? '0');
 $enabled = empty($product['enabled']) ? false : true;
+$images = is_array($images ?? null) ? $images : [];
 ?>
 <div class="page-head">
   <div>
@@ -24,7 +25,7 @@ $enabled = empty($product['enabled']) ? false : true;
   </div>
 </div>
 
-<form method="post" class="card" action="<?= $isEdit ? $base . '/shop/products/' . rawurlencode((string) $product['id']) : $base . '/shop/products/new' ?>">
+<form method="post" class="card" enctype="multipart/form-data" action="<?= $isEdit ? $base . '/shop/products/' . rawurlencode((string) $product['id']) : $base . '/shop/products/new' ?>">
   <input type="hidden" name="_csrf" value="<?= Str::h(Auth::csrf()) ?>">
   <div class="card-pad">
     <div class="grid-2">
@@ -76,6 +77,24 @@ $enabled = empty($product['enabled']) ? false : true;
       <div class="field">
         <label for="p-sort">排序（小先出）</label>
         <input type="number" id="p-sort" name="sort_order" value="<?= Str::h($sort) ?>">
+      </div>
+    </div>
+    <div class="field">
+      <label>商品图片</label>
+      <div class="hint" style="margin-top:0;margin-bottom:var(--s2)">首张为主图；排序小先出；最多 20 张。可上传新图（落媒体库）或填写媒体库 ID（逗号分隔）。</div>
+      <?php foreach ($images as $i => $im): ?>
+        <div class="row" style="gap:var(--s2);align-items:center;margin-bottom:var(--s2)">
+          <img src="/media/<?= Str::h((string) $im['id']) ?>" alt="" style="width:56px;height:56px;object-fit:cover;border-radius:6px;border:1px solid var(--line)">
+          <input type="hidden" name="images[<?= $i ?>][id]" value="<?= Str::h((string) $im['id']) ?>">
+          <input type="text" name="images[<?= $i ?>][alt]" value="<?= Str::h((string) ($im['alt'] ?? '')) ?>" placeholder="alt 文本（可选）" maxlength="200">
+          <input type="number" name="images[<?= $i ?>][sort]" value="<?= $i ?>" min="0" style="width:70px" title="排序（小先出）">
+          <label class="row" style="gap:4px"><input type="checkbox" name="images[<?= $i ?>][remove]" value="1"> 删除</label>
+        </div>
+      <?php endforeach; ?>
+      <?php if ($images === []): ?><div class="muted">（暂无图片）</div><?php endif; ?>
+      <div class="row" style="gap:var(--s2);margin-top:var(--s2);flex-wrap:wrap">
+        <input type="file" name="images_upload[]" accept="image/*" multiple>
+        <input type="text" name="images_add" placeholder="或填媒体库 ID（逗号分隔）" style="min-width:220px">
       </div>
     </div>
     <div class="field">

@@ -135,6 +135,7 @@ final class Shop
             'stock' => $stock,
             'weight_g' => max(0, self::toInt((string) ($in['weight_g'] ?? '0'))),
             'attrs_json' => json_encode(self::cleanAttrs($in['attrs'] ?? []), JSON_UNESCAPED_UNICODE),
+            'images_json' => json_encode(self::cleanImages($in['images'] ?? []), JSON_UNESCAPED_UNICODE),
             'enabled' => array_key_exists('enabled', $in) ? (empty($in['enabled']) ? 0 : 1) : 1,
             'sort_order' => self::toInt((string) ($in['sort_order'] ?? '0')),
         ]);
@@ -186,6 +187,9 @@ final class Shop
         }
         if (array_key_exists('attrs', $in)) {
             $patch['attrs_json'] = json_encode(self::cleanAttrs($in['attrs']), JSON_UNESCAPED_UNICODE);
+        }
+        if (array_key_exists('images', $in)) {
+            $patch['images_json'] = json_encode(self::cleanImages($in['images']), JSON_UNESCAPED_UNICODE);
         }
         if (array_key_exists('enabled', $in)) {
             $patch['enabled'] = empty($in['enabled']) ? 0 : 1;
@@ -241,6 +245,43 @@ final class Shop
             $n++;
         }
         return $out;
+    }
+
+    /** 商品图片清洗：接受 [{id, alt}] 或 id 字符串数组；id 需匹配媒体 id 格式；去重；最多 20 张 */
+    public static function cleanImages(mixed $in): array
+    {
+        if (!is_array($in)) {
+            return [];
+        }
+        $out = [];
+        $seen = [];
+        foreach ($in as $item) {
+            $id = '';
+            $alt = '';
+            if (is_string($item)) {
+                $id = trim($item);
+            } elseif (is_array($item)) {
+                $id = trim((string) ($item['id'] ?? ''));
+                $alt = trim((string) ($item['alt'] ?? ''));
+            }
+            if ($id === '' || !preg_match('/^[A-Za-z0-9]{6,40}$/', $id) || isset($seen[$id])) {
+                continue;
+            }
+            $seen[$id] = true;
+            $out[] = ['id' => $id, 'alt' => mb_substr($alt, 0, 200)];
+            if (count($out) >= 20) {
+                break;
+            }
+        }
+        return $out;
+    }
+
+    /** 商品图片列表（images_json 解码；首张为主图） */
+    public static function images(array $product): array
+    {
+        $raw = $product['images_json'] ?? '[]';
+        $list = is_string($raw) ? (json_decode($raw, true) ?: []) : (is_array($raw) ? $raw : []);
+        return self::cleanImages($list);
     }
 
     /** 商品金额展示：分 → 币符 + 两位小数 */
@@ -871,8 +912,17 @@ final class Shop
                 }
                 $attrHtml = '<div class="shop-product__attrs" style="font-size:12px;color:#6b7280;margin-top:4px">' . implode(' · ', $pairs) . '</div>';
             }
+            $imgs = self::images($p);
+            $imgHtml = '';
+            if ($imgs !== []) {
+                $main = $imgs[0];
+                $imgHtml = '<div class="shop-product__img" style="aspect-ratio:4/3;overflow:hidden;border-radius:8px;background:#f3f4f6;margin-bottom:10px">'
+                    . '<img src="/media/' . rawurlencode($main['id']) . '" alt="' . Str::h($main['alt'] !== '' ? $main['alt'] : (string) $p['name']) . '" loading="lazy" style="width:100%;height:100%;object-fit:cover;display:block">'
+                    . '</div>';
+            }
             $html .= '<li class="shop-product" style="border:1px solid #e5e7eb;border-radius:12px;padding:14px">'
                 . '<a href="/shop/' . rawurlencode((string) $p['slug']) . '" style="text-decoration:none;color:inherit;display:block">'
+                . $imgHtml
                 . '<h3 style="margin:0 0 4px;font-size:15px">' . Str::h((string) $p['name']) . '</h3>'
                 . ($p['summary'] !== '' ? '<p style="margin:0 0 8px;font-size:13px;color:#6b7280">' . Str::h((string) $p['summary']) . '</p>' : '')
                 . $attrHtml
@@ -907,7 +957,27 @@ final class Shop
         $stock = (int) $p['stock'];
         $stockHtml = $stock === 0 ? '<div style="color:#dc2626;font-size:13px;margin:6px 0">库存不足</div>'
             : ($stock > 0 ? '<div style="color:#6b7280;font-size:12px;margin:6px 0">库存 ' . $stock . '</div>' : '');
+        $imgs = self::images($p);
+        $galleryHtml = '';
+        if ($imgs !== []) {
+            $main = $imgs[0];
+            $thumbs = '';
+            if (count($imgs) > 1) {
+                $thumbs = '<div class="shop-gallery__thumbs" style="display:flex;gap:8px;margin-top:8px;overflow-x:auto">';
+                foreach ($imgs as $im) {
+                    $thumbs .= '<a href="/media/' . rawurlencode($im['id']) . '" target="_blank" rel="noopener" style="flex:0 0 auto">'
+                        . '<img src="/media/' . rawurlencode($im['id']) . '" alt="' . Str::h($im['alt'] !== '' ? $im['alt'] : (string) $p['name']) . '" loading="lazy" style="width:64px;height:64px;object-fit:cover;border-radius:6px;border:1px solid #e5e7eb;display:block">'
+                        . '</a>';
+                }
+                $thumbs .= '</div>';
+            }
+            $galleryHtml = '<div class="shop-gallery" style="margin:10px 0">'
+                . '<img src="/media/' . rawurlencode($main['id']) . '" alt="' . Str::h($main['alt'] !== '' ? $main['alt'] : (string) $p['name']) . '" style="max-width:100%;border-radius:10px;display:block">'
+                . $thumbs
+                . '</div>';
+        }
         return '<section class="shop-product-detail" style="max-width:680px;margin:0 auto">'
+            . $galleryHtml
             . '<h1 style="font-size:22px;margin:0 0 6px">' . Str::h((string) $p['name']) . '</h1>'
             . ($p['sku'] !== '' ? '<div class="mono" style="font-size:12px;color:#6b7280">SKU ' . Str::h((string) $p['sku']) . '</div>' : '')
             . '<div style="font-size:20px;font-weight:700;margin:10px 0">' . Str::h(self::priceLabel($p)) . '</div>'

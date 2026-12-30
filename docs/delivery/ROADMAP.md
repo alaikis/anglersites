@@ -1,0 +1,64 @@
+# 商城能力补齐 · 主交付清单（ROADMAP）
+
+> 唯一进度事实源。流程见 `docs/conventions/delivery-process.md`（清单驱动 · 逐项确认 · 清理勾选）。
+> 状态：`待确认` / `进行中` / `已交付`。关联 change 一 capability 一 change。
+> 来源：2026-12-30 商城 vs Shopify 功能差距分析（证据见各条备注）。
+> 约束：金额一律整数分；全部按 `site_id` 隔离；迁移只增不改、幂等；一 capability 一 change。
+
+## 差距分析摘要（当前 vs Shopify）
+
+**已有**：商品 CRUD（名称/slug/摘要/正文/单一价格/币种/SKU/库存/重量/规格键值/上下架/排序）、游客 cookie 购物车、结算下单（收件信息 + 券 + 运费 + 原子扣库存 + 订单号）、订单状态机（pending→paid→shipped→refunded / pending→cancelled）、发货单号、优惠券（fixed/percent + 门槛 + 限次 + 有效期）、运费 4 种模式（free/flat/per_item/threshold_free）、后台商品/订单/券/设置、前台 `/shop` `/shop/{slug}` `/cart` `/checkout` `/order-placed`、模板标签 `[[shop:*]]`、通知事件 `shop.order.created/paid/shipped`、MCP 15 个工具。
+
+**缺失**（按 Shopify 领域）：
+- 目录：图片/画廊、分类/集合、变体、类型/标签/品牌、划线价、草稿/定时、搜索筛选排序、SEO、批量导入导出、相关推荐、评价、多语言、长宽高
+- 库存：多地点、低库存提醒、缺货下单（backorder）、库存流水
+- 结算：税费、运费分区/按重量、在线支付网关、客户账户、弃单挽回、省/州/国家地址字段
+- 订单：部分履约、退款/退货、备注/时间线、订单编辑、草稿单、搜索分页、发票打印
+- 客户：账户/地址簿/订单历史、客户分组
+- 营销：自动折扣、免邮券、商品评价、心愿单、客户邮件、报表
+- 平台：REST API、Webhook、多币种、权限细分
+
+## P0 · 核心闭环（缺失即无法正常卖货）
+
+| ID | 能力项 | 优先级 | 状态 | 关联 change | 备注（证据） |
+|---|---|---|---|---|---|
+| S1 | 商品图片与画廊（多图/主图/alt/排序，复用 media 库） | P0 | 已交付 | `shop-product-images` | `shop_products` 无图片字段（`migrations/040_shop.sql:4-23`）；`Shop.php` 无 image 引用。已交付：`042_shop_media.sql` + `Shop::images/cleanImages` + 后台图片区块 + 前台主图/画廊 + MCP；`shop_products_test` 61 passed / `elementor_mcp_test` 94 passed / `verify.sh` PASS 156 FAIL 0 |
+| S2 | 商品分类/集合（分类树 + 商品归属 + 前台分类页 + `/shop` 过滤 + 后台管理） | P0 | 待确认 | — | 无分类表/字段；`/shop` 无过滤（`public/index.php:675-682`）；后台商城组仅 4 项（`views/_nav.php:54-57`） |
+| S3 | 商品变体（选项/变体矩阵：价格/SKU/库存/重量；购物车/订单携带变体） | P0 | 待确认 | — | 仅 `attrs_json` 展示用键值，不参与定价/库存（`app/Shop.php:865-872`、`732-736`）；无 `product_type` |
+| S4 | 商品类型/标签/品牌（product_type、tags、vendor + 前台筛选） | P0 | 待确认 | — | `shop_products` 无 type/tags/vendor 列（`migrations/040_shop.sql`） |
+| S5 | 前台搜索/筛选/排序（关键词、分类、价格区间、排序） | P0 | 待确认 | — | `Shop::list()` 仅 `sort_order ASC`（`app/Shop.php:66-78`） |
+| S6 | 税费（税率设置、含税/不含税、订单税行） | P0 | 待确认 | — | `shop_orders` 无 tax 字段；`checkout()` 无税计算（`app/Shop.php:650-671`） |
+| S7 | 运费分区与按重量计费（zones + weight-based + 免邮门槛） | P0 | 待确认 | — | 仅全局 4 模式（`app/Shop.php:591-610`）；`weight_g` 已存但未参与计费 |
+| S8 | 客户账户（注册/登录、地址簿、订单历史）或游客订单查询（邮箱+订单号） | P0 | 待确认 | — | 无 customers 表；订单仅按 id/no 查（`app/Shop.php:775-783`） |
+| S9 | 支付网关接口与实现（PaymentGateway 接口 + 手动/线下/COD + 可插拔） | P0 | 待确认 | — | 仅 `payment_json.gateway=manual`（`app/Shop.php:722`）；`shop_payments` 表预留未用（`migrations/041_shop_orders.sql:48-61`） |
+
+## P1 · 经营增强
+
+| ID | 能力项 | 优先级 | 状态 | 关联 change | 备注（证据） |
+|---|---|---|---|---|---|
+| S10 | 退款/退货（部分退款、金额记录、库存回补、退货单） | P1 | 待确认 | — | 仅状态 `refunded`，无退款金额/记录（`app/Shop.php:810-816`） |
+| S11 | 优惠券扩展（免邮券、自动折扣、按商品/分类限定、每客户限次） | P1 | 待确认 | — | 仅 fixed/percent + 门槛 + 限次（`app/Shop.php:430-590`） |
+| S12 | 订单管理增强（备注/时间线、订单编辑、草稿单、搜索分页、发票打印） | P1 | 待确认 | — | 订单仅按状态过滤（`app/Shop.php:785-800`） |
+| S13 | 库存增强（低库存提醒、backorder 缺货下单、库存调整流水、多地点） | P1 | 待确认 | — | 仅 `stock` 单值 + `-1` 不限量（`app/Shop.php:684-691`） |
+| S14 | 商品 SEO（meta 标题/描述、canonical、JSON-LD Product） | P1 | 待确认 | — | `shop_products` 无 SEO 字段 |
+| S15 | 商品评价与评分（评分、审核、聚合） | P1 | 待确认 | — | 无 reviews 表 |
+| S16 | 相关推荐/交叉销售（同分类、手动推荐） | P1 | 待确认 | — | 无推荐字段/逻辑 |
+| S17 | 客户订单邮件通知（订单确认/发货/退款邮件给买家） | P1 | 待确认 | — | 仅站点通知渠道（`app/Notifications.php:20-26`），无买家邮件 |
+| S18 | 销售报表（销售额/订单数/商品排行/趋势） | P1 | 待确认 | — | 无统计/报表 |
+| S19 | 批量导入导出 CSV | P1 | 待确认 | — | 无导入导出 |
+| S20 | REST API 与 Webhook（商城事件出站） | P1 | 待确认 | — | 仅 MCP 工具（`app/Controllers/Mcp.php`），无 REST/Webhook |
+
+## P2 · 进阶（明确后续）
+
+| ID | 能力项 | 优先级 | 状态 | 关联 change | 备注（证据） |
+|---|---|---|---|---|---|
+| S21 | 多币种/市场 | P2 | 待确认 | — | 仅每商品 `currency` 字段（`migrations/040_shop.sql:12`） |
+| S22 | 商品多语言翻译 | P2 | 待确认 | — | 站点 i18n 框架存在，商品未接 |
+| S23 | 弃单挽回 | P2 | 待确认 | — | 购物车 30d 持久化已有（`app/Shop.php:18`），无挽回 |
+| S24 | 心愿单 | P2 | 待确认 | — | 无 |
+| S25 | 订阅 / 礼品卡 / 数字商品 / 捆绑销售 | P2 | 待确认 | — | 明确不做（首期），列后续 |
+
+## 进度日志
+
+- 2026-12-30：完成商城 vs Shopify 差距分析，主清单建立（9 P0 / 11 P1 / 5 P2）。
+- 2026-12-30：**S1 商品图片与画廊 已交付**（change `shop-product-images`，1.3.050）：迁移 `042_shop_media.sql`（`images_json`）、`Shop::images/cleanImages`、前台主图+画廊、后台图片区块（上传/媒体 ID/alt/排序/删除）、MCP `images` 字段；`shop_products_test` 61 passed、`elementor_mcp_test` 94 passed、`verify.sh` PASS 156 FAIL 0。

@@ -52,11 +52,11 @@ function ok(string $name, bool $cond, string $detail = ''): void
 /**
  * @return array{status:int,headers:array<string,array<int,string>>,body:string}
  */
-function http2(string $method, string $url, array $headers = [], ?string $body = null): array
+function http2(string $method, string $url, array $headers = [], ?string $body = null, ?string $contentType = null): array
 {
     $h = $headers;
     if ($body !== null) {
-        $h[] = 'Content-Type: application/x-www-form-urlencoded';
+        $h[] = 'Content-Type: ' . ($contentType ?? 'application/x-www-form-urlencoded');
         $h[] = 'Content-Length: ' . strlen($body);
     }
     $opts = [
@@ -234,6 +234,52 @@ ok('attrs 表单键值落库', json_decode((string) ($created['attrs_json'] ?? '
 $edit = http2('GET', $base . '/admin/s/' . $slug . '/shop/products/' . rawurlencode((string) $created['id']), array_merge($host, [$cookie, 'Host: ' . $domain]));
 ok('编辑页 200 且回填', $edit['status'] === 200 && str_contains($edit['body'], 'HTTP 建的商品'));
 
+// 后台图片：按媒体 ID 添加 + 编辑页回显
+$r = $mkPost('/admin/s/' . $slug . '/shop/products/' . rawurlencode((string) $created['id']), [
+    'name' => 'HTTP 改的名字',
+    'price_cents' => '88',
+    'sku' => 'http-1',
+    'stock' => '-1',
+    'enabled' => '1',
+    'images_add' => 'imgAdd123456, imgAdd654321',
+]);
+$updImg = Shop::images(Shop::get($siteId, (string) $created['id']));
+ok('后台按媒体 ID 添加图片', count($updImg) === 2 && $updImg[0]['id'] === 'imgAdd123456' && $updImg[1]['id'] === 'imgAdd654321', json_encode($updImg, JSON_UNESCAPED_UNICODE));
+$editImg = http2('GET', $base . '/admin/s/' . $slug . '/shop/products/' . rawurlencode((string) $created['id']), array_merge($host, [$cookie, 'Host: ' . $domain]));
+ok('编辑页回显图片', str_contains($editImg['body'], 'imgAdd123456') && str_contains($editImg['body'], '/media/imgAdd123456'));
+
+// 后台图片：上传新图（multipart，落媒体库）+ 改 alt + 删除旧图
+$png = (string) base64_decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==');
+$tmpPng = sys_get_temp_dir() . '/shop-test-' . $stamp . '.png';
+file_put_contents($tmpPng, $png);
+$boundary = '----shopTest' . $stamp;
+$mp = '';
+$mpAdd = static function (string $k, string $v) use (&$mp, $boundary): void {
+    $mp .= "--{$boundary}\r\nContent-Disposition: form-data; name=\"{$k}\"\r\n\r\n{$v}\r\n";
+};
+$mpAdd('_csrf', $csrf);
+$mpAdd('name', 'HTTP 改的名字');
+$mpAdd('price_cents', '88');
+$mpAdd('sku', 'http-1');
+$mpAdd('stock', '-1');
+$mpAdd('enabled', '1');
+$mpAdd('images[0][id]', 'imgAdd123456');
+$mpAdd('images[0][alt]', '主图alt');
+$mpAdd('images[0][sort]', '0');
+$mpAdd('images[1][id]', 'imgAdd654321');
+$mpAdd('images[1][alt]', '');
+$mpAdd('images[1][sort]', '1');
+$mpAdd('images[1][remove]', '1');
+$mp .= "--{$boundary}\r\nContent-Disposition: form-data; name=\"images_upload[]\"; filename=\"test.png\"\r\nContent-Type: image/png\r\n\r\n{$png}\r\n";
+$mp .= "--{$boundary}--\r\n";
+$resUp = http2('POST', $base . '/admin/s/' . $slug . '/shop/products/' . rawurlencode((string) $created['id']), array_merge($host, [$cookie, 'Host: ' . $domain]), $mp, 'multipart/form-data; boundary=' . $boundary);
+$updImg2 = Shop::images(Shop::get($siteId, (string) $created['id']));
+$uploadedId = (string) ($updImg2[1]['id'] ?? '');
+$mediaRow = $uploadedId !== '' ? Db::one("SELECT id, status FROM media WHERE id = ? AND site_id = ?", [$uploadedId, $siteId]) : null;
+ok('后台上传新图落媒体库', $resUp['status'] === 303 && count($updImg2) === 2 && $mediaRow !== null && (string) $mediaRow['status'] === 'ready', 'status=' . $resUp['status'] . ' imgs=' . json_encode($updImg2, JSON_UNESCAPED_UNICODE));
+ok('后台图片 alt 保留 + 删除生效', ($updImg2[0]['alt'] ?? '') === '主图alt' && !in_array('imgAdd654321', array_column($updImg2, 'id'), true));
+@unlink($tmpPng);
+
 $r = $mkPost('/admin/s/' . $slug . '/shop/products/' . rawurlencode((string) $created['id']), [
     'name' => 'HTTP 改的名字',
     'price_cents' => '88',
@@ -367,6 +413,25 @@ ok('包邮模式运费 0', (function () use ($siteId): int {
     Shop::setSetting($siteId, 'shipping_mode', 'flat');
     return $r;
 })() === 0);
+
+// ------------------------------------------------------------ 商品图片（S1）
+$imgA = 'aBcD123456';
+$imgB = 'eFgH789012';
+$pImg = Shop::create($siteId, [
+    'name' => '带图商品', 'price_cents' => '990', 'stock' => '3',
+    'images' => [['id' => $imgA, 'alt' => '红色款正面'], ['id' => $imgB, 'alt' => '']],
+]);
+$imgs = Shop::images($pImg);
+ok('create 带图片并归一', count($imgs) === 2 && $imgs[0]['id'] === $imgA && $imgs[0]['alt'] === '红色款正面' && $imgs[1]['id'] === $imgB, json_encode($imgs, JSON_UNESCAPED_UNICODE));
+$pImg2 = Shop::update($siteId, (string) $pImg['id'], ['images' => ['bad id!', $imgB, $imgB, ['id' => $imgA, 'alt' => '改']]]);
+$imgs2 = Shop::images($pImg2);
+ok('update 替换图片 + 过滤非法 id + 去重', count($imgs2) === 2 && $imgs2[0]['id'] === $imgB && $imgs2[1]['id'] === $imgA && $imgs2[1]['alt'] === '改', json_encode($imgs2, JSON_UNESCAPED_UNICODE));
+$listHtml = Shop::productsListHtml(['id' => $siteId], ['list' => 50]);
+ok('列表页主图渲染', str_contains($listHtml, 'src="/media/' . $imgB . '"'));
+$detailHtml = Shop::productDetailHtml(['id' => $siteId], (string) $pImg2['slug']);
+ok('详情页画廊渲染（主图 + 缩略图）', str_contains($detailHtml, 'shop-gallery') && str_contains($detailHtml, 'src="/media/' . $imgB . '"') && str_contains($detailHtml, 'src="/media/' . $imgA . '"'));
+$pNoImg = Shop::create($siteId, ['name' => '无图商品', 'price_cents' => '100', 'stock' => '1']);
+ok('无图商品不渲染 img', !str_contains(Shop::productDetailHtml(['id' => $siteId], (string) $pNoImg['slug']), '<img'));
 
 // ------------------------------------------------------------ 汇总
 fwrite(STDOUT, "\n---- {$pass} passed, {$fail} failed ----\n");

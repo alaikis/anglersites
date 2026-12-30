@@ -359,6 +359,19 @@ ok('shop_product_update 改价下架', ($prodUpd['product']['price_cents'] ?? 0)
     && ($prodUpd['product']['enabled'] ?? true) === false, json_encode($prodUpd, JSON_UNESCAPED_UNICODE));
 $prodTgl = mcpTool($mcpUrl, $basic, 'shop_product_toggle', ['id' => $prodId]);
 ok('shop_product_toggle 重新上架', ($prodTgl['product']['enabled'] ?? false) === true);
+$prodImg = mcpTool($mcpUrl, $basic, 'shop_product_update', ['id' => $prodId, 'images' => [['id' => 'mcpImg123456', 'alt' => '主图'], 'mcpImg654321']]);
+ok('shop_product_update 设置 images', count($prodImg['product']['images'] ?? []) === 2
+    && ($prodImg['product']['images'][0]['id'] ?? '') === 'mcpImg123456'
+    && ($prodImg['product']['images'][0]['alt'] ?? '') === '主图', json_encode($prodImg, JSON_UNESCAPED_UNICODE));
+$prodGetImg = mcpTool($mcpUrl, $basic, 'shop_product_get', ['id' => $prodId]);
+ok('shop_product_get 返回 images', count($prodGetImg['product']['images'] ?? []) === 2
+    && ($prodGetImg['product']['images'][1]['id'] ?? '') === 'mcpImg654321', json_encode($prodGetImg, JSON_UNESCAPED_UNICODE));
+$prodListImg = mcpTool($mcpUrl, $basic, 'shop_products_list');
+$listHasImg = false;
+foreach (($prodListImg['products'] ?? []) as $row) {
+    if (($row['id'] ?? '') === $prodId && count($row['images'] ?? []) === 2) { $listHasImg = true; }
+}
+ok('shop_products_list 含 images', $listHasImg, json_encode($prodListImg, JSON_UNESCAPED_UNICODE));
 $prodDel = mcpTool($mcpUrl, $basic, 'shop_product_delete', ['id' => $prodId]);
 $prodGetDel = mcpTool($mcpUrl, $basic, 'shop_product_get', ['id' => $prodId]);
 ok('shop_product_delete 后读取 404', ($prodDel['ok'] ?? false) === true
