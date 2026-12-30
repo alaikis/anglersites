@@ -1828,6 +1828,66 @@ final class Shop
         return self::order($siteId, $id);
     }
 
+    /* ---------------- 退款 ---------------- */
+
+    /** 订单退款记录（倒序） */
+    public static function refunds(string $siteId, string $orderId): array
+    {
+        return Db::all('SELECT * FROM shop_order_refunds WHERE site_id = ? AND order_id = ? ORDER BY created_at DESC', [$siteId, $orderId]);
+    }
+
+    /** 创建退款：仅 paid/shipped 可退；金额 ≤ 剩余可退；可选回补库存；全额退完自动置 refunded */
+    public static function createRefund(string $siteId, string $orderId, int $amountCents, string $reason = '', bool $restock = false, string $createdBy = ''): array
+    {
+        $order = self::order($siteId, $orderId);
+        if (!$order) {
+            throw new HttpError('订单不存在', 404, 'SHOP_ORDER_NOT_FOUND');
+        }
+        $status = (string) $order['status'];
+        if (!in_array($status, ['paid', 'shipped'], true)) {
+            throw new HttpError('仅已付款/已发货订单可退款', 422, 'SHOP_REFUND_STATUS_INVALID');
+        }
+        if ($amountCents <= 0) {
+            throw new HttpError('退款金额必须大于 0', 422, 'SHOP_REFUND_AMOUNT_INVALID');
+        }
+        $refunded = (int) ($order['refunded_cents'] ?? 0);
+        $remaining = (int) $order['total_cents'] - $refunded;
+        if ($amountCents > $remaining) {
+            throw new HttpError('退款金额超过可退金额', 422, 'SHOP_REFUND_AMOUNT_EXCEEDED');
+        }
+        $id = Str::ulid();
+        $now = Str::now();
+        Db::insert('shop_order_refunds', [
+            'id' => $id,
+            'site_id' => $siteId,
+            'order_id' => $orderId,
+            'order_no' => (string) $order['order_no'],
+            'amount_cents' => $amountCents,
+            'reason' => mb_substr(trim($reason), 0, 200),
+            'restock' => $restock ? 1 : 0,
+            'created_by' => mb_substr($createdBy, 0, 100),
+            'created_at' => $now,
+        ]);
+        $newRefunded = $refunded + $amountCents;
+        Db::q('UPDATE shop_orders SET refunded_cents = ?, updated_at = ? WHERE id = ? AND site_id = ?', [$newRefunded, $now, $orderId, $siteId]);
+        if ($restock) {
+            foreach ((array) $order['items'] as $it) {
+                $vid = (string) ($it['variant_id'] ?? '');
+                if ($vid !== '') {
+                    Db::q('UPDATE shop_product_variants SET stock = CASE WHEN stock = -1 THEN -1 ELSE stock + ? END WHERE id = ? AND site_id = ?',
+                        [(int) $it['qty'], $vid, $siteId]);
+                } elseif ((string) $it['product_id'] !== '') {
+                    Db::q('UPDATE shop_products SET stock = CASE WHEN stock = -1 THEN -1 ELSE stock + ? END WHERE id = ? AND site_id = ?',
+                        [(int) $it['qty'], (string) $it['product_id'], $siteId]);
+                }
+            }
+        }
+        if ($newRefunded >= (int) $order['total_cents']) {
+            Db::q('UPDATE shop_orders SET status = ?, updated_at = ? WHERE id = ? AND site_id = ?', ['refunded', $now, $orderId, $siteId]);
+        }
+        return (array) Db::one('SELECT * FROM shop_order_refunds WHERE id = ?', [$id]);
+    }
+
     /* ---------------- 前台渲染（模板标签拆分 5/6） ---------------- */
 
     /** 分类导航 HTML（[[shop:categories]] 用） */
@@ -2237,6 +2297,7 @@ final class Shop
             . '<div style="display:flex;justify-content:space-between"><span>运费</span><span class="mono">' . number_format(((int) $order['shipping_cents']) / 100, 2) . '</span></div>'
             . ((int) ($order['tax_cents'] ?? 0) > 0 ? '<div style="display:flex;justify-content:space-between"><span>税费</span><span class="mono">' . number_format(((int) $order['tax_cents']) / 100, 2) . '</span></div>' : '')
             . '<div style="display:flex;justify-content:space-between;font-weight:700"><span>合计</span><span class="mono">' . number_format(((int) $order['total_cents']) / 100, 2) . ' ' . Str::h((string) $cur) . '</span></div>'
+            . ((int) ($order['refunded_cents'] ?? 0) > 0 ? '<div style="display:flex;justify-content:space-between;color:#6b7280"><span>已退款</span><span class="mono">' . number_format(((int) $order['refunded_cents']) / 100, 2) . '</span></div>' : '')
             . '</div>';
         return '<section class="shop-order-lookup" style="max-width:640px;margin:0 auto">'
             . '<h1 style="font-size:20px;margin:0 0 6px">订单 <span class="mono">' . Str::h((string) $order['order_no']) . '</span></h1>'

@@ -339,7 +339,7 @@ echo "\n== 6. 商城（WooCommerce 式）MCP 工具 ==\n";
 $shopTools = [
     'shop_product_create', 'shop_product_get', 'shop_product_update', 'shop_product_toggle', 'shop_product_delete',
     'shop_coupons_list', 'shop_coupon_create', 'shop_coupon_update', 'shop_coupon_toggle', 'shop_coupon_delete',
-    'shop_orders_list', 'shop_order_get', 'shop_order_set_status', 'shop_settings_get', 'shop_settings_set',
+    'shop_orders_list', 'shop_order_get', 'shop_order_set_status', 'shop_order_refund', 'shop_settings_get', 'shop_settings_set',
     'shop_categories_list', 'shop_category_create', 'shop_category_update', 'shop_category_toggle', 'shop_category_delete',
     'shop_shipping_zones_list', 'shop_shipping_zone_create', 'shop_shipping_zone_update', 'shop_shipping_zone_toggle', 'shop_shipping_zone_delete',
 ];

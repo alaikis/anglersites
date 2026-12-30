@@ -708,6 +708,48 @@ ok('后台保存支付网关', Shop::settings($siteId)['payment_gateway'] === 'c
 Shop::setSetting($siteId, 'payment_gateway', 'manual');
 Shop::clear($siteId);
 
+// ------------------------------------------------------------ 退款（S10）
+$pRef = Shop::create($siteId, ['name' => '退款商品', 'price_cents' => '1000', 'stock' => '5', 'enabled' => '1']);
+unset($_COOKIE['ac_shop_cart']);
+Shop::add($siteId, (string) $pRef['id'], 2);
+$ordRef = Shop::checkout($siteId, ['name' => '退款买家', 'email' => 'refund-' . $stamp . '@example.test']);
+$refErr = null;
+try {
+    Shop::createRefund($siteId, (string) $ordRef['id'], 100);
+} catch (HttpError $e) {
+    $refErr = $e;
+}
+ok('待付款订单不可退款', $refErr instanceof HttpError && $refErr->errorCode === 'SHOP_REFUND_STATUS_INVALID');
+Shop::setOrderStatus($siteId, (string) $ordRef['id'], 'paid');
+$stockBefore = (int) Shop::get($siteId, (string) $pRef['id'])['stock'];
+$rf1 = Shop::createRefund($siteId, (string) $ordRef['id'], 500, '部分退款', true, 'admin@example.test');
+$ordAfter1 = Shop::order($siteId, (string) $ordRef['id']);
+ok('部分退款记录 + 累计 + 回补库存', (int) $rf1['amount_cents'] === 500 && (int) $ordAfter1['refunded_cents'] === 500
+    && (string) $ordAfter1['status'] === 'paid' && (int) Shop::get($siteId, (string) $pRef['id'])['stock'] === $stockBefore + 2,
+    json_encode(['refunded' => $ordAfter1['refunded_cents'], 'status' => $ordAfter1['status']]));
+$rfOver = null;
+try {
+    Shop::createRefund($siteId, (string) $ordRef['id'], 99999);
+} catch (HttpError $e) {
+    $rfOver = $e;
+}
+ok('超额退款被拦', $rfOver instanceof HttpError && $rfOver->errorCode === 'SHOP_REFUND_AMOUNT_EXCEEDED');
+$rf2 = Shop::createRefund($siteId, (string) $ordRef['id'], 1500, '全额退完');
+$ordAfter2 = Shop::order($siteId, (string) $ordRef['id']);
+ok('全额退完自动置 refunded', (int) $ordAfter2['refunded_cents'] === 2000 && (string) $ordAfter2['status'] === 'refunded');
+ok('退款记录列表', count(Shop::refunds($siteId, (string) $ordRef['id'])) === 2);
+// 后台退款
+$pRef2 = Shop::create($siteId, ['name' => '退款商品2', 'price_cents' => '1000', 'stock' => '5', 'enabled' => '1']);
+unset($_COOKIE['ac_shop_cart']);
+Shop::add($siteId, (string) $pRef2['id'], 1);
+$ordRef2 = Shop::checkout($siteId, ['name' => '退款买家2', 'email' => 'refund2-' . $stamp . '@example.test']);
+Shop::setOrderStatus($siteId, (string) $ordRef2['id'], 'paid');
+$r = $mkPost('/admin/s/' . $slug . '/shop/orders/' . rawurlencode((string) $ordRef2['id']) . '/refund', ['amount_yuan' => '5', 'reason' => 'HTTP 退款', 'restock' => '1']);
+$ordRef2b = Shop::order($siteId, (string) $ordRef2['id']);
+ok('后台退款走 PRG 并累计', $r['status'] === 303 && (int) $ordRef2b['refunded_cents'] === 500 && count(Shop::refunds($siteId, (string) $ordRef2['id'])) === 1, 'status=' . $r['status']);
+$orderEditHtml = http2('GET', $base . '/admin/s/' . $slug . '/shop/orders/' . rawurlencode((string) $ordRef2['id']), array_merge($host, [$cookie, 'Host: ' . $domain]));
+ok('后台订单页显示退款记录与剩余可退', str_contains($orderEditHtml['body'], 'HTTP 退款') && str_contains($orderEditHtml['body'], '剩余可退'));
+
 // ------------------------------------------------------------ 汇总
 fwrite(STDOUT, "\n---- {$pass} passed, {$fail} failed ----\n");
 if ($fail > 0) {

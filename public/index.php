@@ -281,6 +281,7 @@ $r->post('/admin/s/{site}/shop/shipping/{id}/delete', [Admin::class, 'shopShippi
 $r->get('/admin/s/{site}/shop/orders', [Admin::class, 'shopOrders']);
 $r->get('/admin/s/{site}/shop/orders/{id}', [Admin::class, 'shopOrderEdit']);
 $r->post('/admin/s/{site}/shop/orders/{id}/status', [Admin::class, 'shopOrderStatus']);
+$r->post('/admin/s/{site}/shop/orders/{id}/refund', [Admin::class, 'shopOrderRefund']);
 $r->get('/admin/s/{site}/shop/coupons', [Admin::class, 'shopCoupons']);
 $r->post('/admin/s/{site}/shop/coupons', [Admin::class, 'shopCouponStore']);
 $r->get('/admin/s/{site}/shop/coupons/new', [Admin::class, 'shopCouponNew']);

@@ -1267,6 +1267,17 @@ MD;
                 ], ['id', 'to']),
             ],
             [
+                'name' => 'shop_order_refund',
+                'description' => '订单退款（金额分；仅 paid/shipped 可退；可选回补库存；全额退完自动置 refunded）',
+                'scope' => 'site:write',
+                'inputSchema' => $obj([
+                    'id' => $str('订单 ID 或 order_no'),
+                    'amount_cents' => $str('退款金额（分）'),
+                    'reason' => $str('原因（可选）'),
+                    'restock' => $bool('回补库存（默认 false）'),
+                ], ['id', 'amount_cents']),
+            ],
+            [
                 'name' => 'shop_settings_get',
                 'description' => '读取站点商城设置（启用/货币/运费策略/免邮门槛/下单通知开关）',
                 'scope' => 'site:read',
@@ -2670,6 +2681,27 @@ MD;
                 Audit::log('shop.order.mcp_status', $sid, 'shop_order', (string) $o['id'], ['to' => $to, 'ref' => (string) ($in['ref'] ?? '')]);
                 return ['ok' => true, 'order' => self::shapeShopOrder($o)];
 
+            case 'shop_order_refund':
+                $key = trim((string) ($in['id'] ?? ''));
+                if ($key === '') {
+                    throw new HttpError('缺少订单 ID/订单号', 422, 'VALIDATION');
+                }
+                $amount = (int) ($in['amount_cents'] ?? 0);
+                $rf = Shop::createRefund($sid, $key, $amount, (string) ($in['reason'] ?? ''), !empty($in['restock']));
+                Audit::log('shop.order.mcp_refund', $sid, 'shop_order', $key, ['amount_cents' => $amount, 'restock' => !empty($in['restock'])]);
+                $o = Shop::order($sid, $key);
+                return [
+                    'ok' => true,
+                    'refund' => [
+                        'id' => (string) $rf['id'],
+                        'amount_cents' => (int) $rf['amount_cents'],
+                        'reason' => (string) $rf['reason'],
+                        'restock' => (bool) $rf['restock'],
+                        'created_at' => (string) $rf['created_at'],
+                    ],
+                    'order' => $o ? self::shapeShopOrder($o) : null,
+                ];
+
             case 'shop_settings_get':
                 $s = Shop::settings($sid);
                 return ['settings' => [
@@ -3884,6 +3916,7 @@ MD;
             'shipping_cents' => (int) ($o['shipping_cents'] ?? 0),
             'tax_cents' => (int) ($o['tax_cents'] ?? 0),
             'gateway' => (string) ((json_decode((string) ($o['payment_json'] ?? ''), true) ?: [])['gateway'] ?? ''),
+            'refunded_cents' => (int) ($o['refunded_cents'] ?? 0),
             'total_cents' => (int) ($o['total_cents'] ?? 0),
             'tracking_no' => (string) ($o['tracking_no'] ?? ''),
             'created_at' => (string) ($o['created_at'] ?? ''),

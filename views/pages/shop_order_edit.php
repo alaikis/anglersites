@@ -5,6 +5,9 @@ $status = (string) $order['status'];
 $allowed = ['pending' => ['paid', 'cancelled'], 'paid' => ['shipped', 'refunded'], 'shipped' => ['refunded']];
 $canMove = $allowed[$status] ?? [];
 $label = ['pending' => '待收款', 'paid' => '已收款', 'shipped' => '已发货', 'cancelled' => '已取消', 'refunded' => '已退款'];
+$refunds = is_array($refunds ?? null) ? $refunds : [];
+$refundedCents = (int) ($order['refunded_cents'] ?? 0);
+$remainingRefund = max(0, (int) $order['total_cents'] - $refundedCents);
 ?>
 <div class="page-head">
   <div>
@@ -64,8 +67,51 @@ $label = ['pending' => '待收款', 'paid' => '已收款', 'shipped' => '已发�
         <dt>运费</dt><dd class="mono"><?= Str::h($currency) ?> <?= number_format(((int) $order['shipping_cents']) / 100, 2) ?></dd>
         <dt>税费</dt><dd class="mono"><?= Str::h($currency) ?> <?= number_format(((int) ($order['tax_cents'] ?? 0)) / 100, 2) ?></dd>
         <dt><strong>合计</strong></dt><dd class="mono"><strong><?= Str::h($currency) ?> <?= number_format(((int) $order['total_cents']) / 100, 2) ?></strong></dd>
+        <dt>已退款</dt><dd class="mono"><?= Str::h($currency) ?> <?= number_format($refundedCents / 100, 2) ?></dd>
+        <dt>剩余可退</dt><dd class="mono"><?= Str::h($currency) ?> <?= number_format($remainingRefund / 100, 2) ?></dd>
       </dl>
     </div>
+  </div>
+</div>
+
+<div class="card" style="margin-top:var(--s4)">
+  <div class="card-head"><h2>退款</h2></div>
+  <div class="card-pad">
+    <?php if (in_array($status, ['paid', 'shipped'], true) && $remainingRefund > 0): ?>
+      <form method="post" action="<?= $base ?>/shop/orders/<?= rawurlencode((string) $order['id']) ?>/refund" class="row" style="gap:var(--s2);flex-wrap:wrap;align-items:flex-end">
+        <input type="hidden" name="_csrf" value="<?= Str::h(Auth::csrf()) ?>">
+        <label class="field" style="min-width:140px">退款金额（元）
+          <input type="number" name="amount_yuan" min="0.01" step="0.01" max="<?= number_format($remainingRefund / 100, 2, '.', '') ?>" value="<?= number_format($remainingRefund / 100, 2, '.', '') ?>" required>
+        </label>
+        <label class="field" style="min-width:200px">原因
+          <input type="text" name="reason" maxlength="200" placeholder="如 买家退货 / 缺货">
+        </label>
+        <label class="row" style="gap:4px;align-items:center;font-size:13px">
+          <input type="checkbox" name="restock" value="1"> 回补库存
+        </label>
+        <button class="btn btn-primary btn-sm" type="submit">记录退款</button>
+      </form>
+    <?php else: ?>
+      <div class="muted" style="font-size:13px"><?= $remainingRefund <= 0 ? '已全额退款。' : '当前状态（' . Str::h($label[$status] ?? $status) . '）不可退款。' ?></div>
+    <?php endif; ?>
+    <?php if ($refunds): ?>
+      <table style="margin-top:var(--s3)">
+        <thead><tr><th>时间</th><th style="width:120px">金额</th><th>原因</th><th style="width:80px">回补库存</th><th style="width:120px">操作人</th></tr></thead>
+        <tbody>
+        <?php foreach ($refunds as $rf): ?>
+          <tr>
+            <td class="mono muted" style="font-size:12px"><?= Str::h((string) $rf['created_at']) ?></td>
+            <td class="mono"><?= Str::h($currency) ?> <?= number_format(((int) $rf['amount_cents']) / 100, 2) ?></td>
+            <td><?= Str::h((string) $rf['reason']) ?: '—' ?></td>
+            <td><?= (int) $rf['restock'] ? '是' : '否' ?></td>
+            <td class="muted" style="font-size:12px"><?= Str::h((string) $rf['created_by']) ?: '—' ?></td>
+          </tr>
+        <?php endforeach; ?>
+        </tbody>
+      </table>
+    <?php else: ?>
+      <div class="muted" style="font-size:13px;margin-top:var(--s3)">暂无退款记录。</div>
+    <?php endif; ?>
   </div>
 </div>
 

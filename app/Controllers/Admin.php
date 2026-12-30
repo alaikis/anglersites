@@ -6487,7 +6487,24 @@ final class Admin
             'site' => $c['site'],
             'order' => $order,
             'currency' => Shop::settings((string) $c['site']['id'])['currency'],
+            'refunds' => Shop::refunds((string) $c['site']['id'], (string) $order['id']),
         ], $c, '订单 ' . (string) $order['order_no']));
+    }
+
+    /** 订单退款：金额（元）+ 原因 + 是否回补库存 */
+    public static function shopOrderRefund(array $args): void
+    {
+        $c = self::ctx((string) $args['site'], 'shop-orders');
+        Auth::assertCsrf();
+        $sid = (string) $c['site']['id'];
+        $in = Req::body();
+        $amount = Shop::yuanToCents((string) ($in['amount_yuan'] ?? '0'));
+        try {
+            Shop::createRefund($sid, (string) $args['id'], $amount, (string) ($in['reason'] ?? ''), !empty($in['restock']), (string) ($c['user']['email'] ?? ''));
+            self::go((string) $c['site']['slug'], '/shop/orders/' . rawurlencode((string) $args['id']), '退款已记录');
+        } catch (HttpError $e) {
+            self::go((string) $c['site']['slug'], '/shop/orders/' . rawurlencode((string) $args['id']), '', $e->getMessage());
+        }
     }
 
     /** 订单状态流转：?to=paid|shipped|cancelled|refunded&ref=…（手动核销/发货） */
