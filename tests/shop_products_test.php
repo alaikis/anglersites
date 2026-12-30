@@ -797,6 +797,37 @@ ok('自动折扣无需券码生效', (int) $ordAuto['discount_cents'] === 50 && 
 Shop::updateCoupon($siteId, (string) $cpAuto['id'], ['enabled' => false]);
 Shop::setSetting($siteId, 'shipping_flat_cents', '0');
 
+// ------------------------------------------------------------ 订单管理增强（S12）
+$pNote = Shop::create($siteId, ['name' => '备注商品', 'price_cents' => '1000', 'stock' => '5', 'enabled' => '1']);
+unset($_COOKIE['ac_shop_cart']);
+Shop::add($siteId, (string) $pNote['id'], 1);
+$ordNote = Shop::checkout($siteId, ['name' => '备注买家', 'email' => 'note-' . $stamp . '@example.test']);
+$nt = Shop::addOrderNote($siteId, (string) $ordNote['id'], '已电话确认', 'admin@example.test');
+ok('添加订单备注', (string) $nt['note'] === '已电话确认' && (string) $nt['created_by'] === 'admin@example.test');
+ok('订单备注列表', count(Shop::orderNotes($siteId, (string) $ordNote['id'])) === 1);
+$noteErr = null;
+try {
+    Shop::addOrderNote($siteId, (string) $ordNote['id'], '   ');
+} catch (HttpError $e) {
+    $noteErr = $e;
+}
+ok('空备注被拦', $noteErr instanceof HttpError && $noteErr->errorCode === 'SHOP_NOTE_EMPTY');
+$updShip = Shop::updateOrderShipping($siteId, (string) $ordNote['id'], ['buyer_name' => '改后收货人', 'ship_city' => '杭州']);
+ok('修改订单收件信息', (string) $updShip['buyer_name'] === '改后收货人' && (string) $updShip['ship_city'] === '杭州');
+$pgOrders = Shop::ordersPage($siteId, '', '改后收货人', 1, 20);
+ok('订单搜索命中', $pgOrders['total'] >= 1 && (string) ($pgOrders['items'][0]['id'] ?? '') === (string) $ordNote['id'], json_encode(['total' => $pgOrders['total']]));
+$pgStatus = Shop::ordersPage($siteId, 'cancelled', '', 1, 20);
+ok('订单状态筛选', $pgStatus['total'] >= 1 && count(array_filter($pgStatus['items'], static fn($o) => (string) $o['status'] !== 'cancelled')) === 0);
+$r = $mkPost('/admin/s/' . $slug . '/shop/orders/' . rawurlencode((string) $ordNote['id']) . '/note', ['note' => 'HTTP 备注']);
+ok('后台添加备注走 PRG', $r['status'] === 303 && count(Shop::orderNotes($siteId, (string) $ordNote['id'])) === 2);
+$r = $mkPost('/admin/s/' . $slug . '/shop/orders/' . rawurlencode((string) $ordNote['id']) . '/shipping', ['buyer_name' => 'HTTP 收货人', 'buyer_email' => 'http@example.test', 'buyer_phone' => '13800000000', 'ship_city' => '上海', 'ship_postcode' => '200000', 'ship_address' => '某路 1 号', 'ship_note' => '']);
+$ordShip2 = Shop::order($siteId, (string) $ordNote['id']);
+ok('后台保存收件信息', (string) $ordShip2['buyer_name'] === 'HTTP 收货人' && (string) $ordShip2['ship_city'] === '上海');
+$inv = http2('GET', $base . '/admin/s/' . $slug . '/shop/orders/' . rawurlencode((string) $ordNote['id']) . '/invoice', array_merge($host, [$cookie, 'Host: ' . $domain]));
+ok('后台发票页 200 含商品行与合计', $inv['status'] === 200 && str_contains($inv['body'], '备注商品') && str_contains($inv['body'], '合计') && str_contains($inv['body'], (string) $ordNote['order_no']));
+$ordListPage = http2('GET', $base . '/admin/s/' . $slug . '/shop/orders?q=' . rawurlencode((string) $ordNote['order_no']), array_merge($host, [$cookie, 'Host: ' . $domain]));
+ok('后台订单列表搜索', $ordListPage['status'] === 200 && str_contains($ordListPage['body'], (string) $ordNote['order_no']));
+
 // ------------------------------------------------------------ 汇总
 fwrite(STDOUT, "\n---- {$pass} passed, {$fail} failed ----\n");
 if ($fail > 0) {

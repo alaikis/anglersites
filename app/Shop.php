@@ -2027,6 +2027,82 @@ final class Shop
         return (array) Db::one('SELECT * FROM shop_order_refunds WHERE id = ?', [$id]);
     }
 
+    /* ---------------- 订单备注 / 时间线 / 编辑 ---------------- */
+
+    /** 订单备注（时间线，倒序） */
+    public static function orderNotes(string $siteId, string $orderId): array
+    {
+        return Db::all('SELECT * FROM shop_order_notes WHERE site_id = ? AND order_id = ? ORDER BY created_at DESC', [$siteId, $orderId]);
+    }
+
+    /** 添加订单备注（时间线） */
+    public static function addOrderNote(string $siteId, string $orderId, string $note, string $createdBy = ''): array
+    {
+        $order = self::order($siteId, $orderId);
+        if (!$order) {
+            throw new HttpError('订单不存在', 404, 'SHOP_ORDER_NOT_FOUND');
+        }
+        $note = mb_substr(trim($note), 0, 500);
+        if ($note === '') {
+            throw new HttpError('备注不能为空', 422, 'SHOP_NOTE_EMPTY');
+        }
+        $id = Str::ulid();
+        Db::insert('shop_order_notes', [
+            'id' => $id,
+            'site_id' => $siteId,
+            'order_id' => (string) $order['id'],
+            'order_no' => (string) $order['order_no'],
+            'note' => $note,
+            'created_by' => mb_substr($createdBy, 0, 100),
+            'created_at' => Str::now(),
+        ]);
+        return (array) Db::one('SELECT * FROM shop_order_notes WHERE id = ?', [$id]);
+    }
+
+    /** 修改订单收件信息（后台编辑） */
+    public static function updateOrderShipping(string $siteId, string $orderId, array $in): array
+    {
+        $order = self::order($siteId, $orderId);
+        if (!$order) {
+            throw new HttpError('订单不存在', 404, 'SHOP_ORDER_NOT_FOUND');
+        }
+        $patch = [];
+        foreach (['buyer_name', 'buyer_email', 'buyer_phone', 'ship_city', 'ship_postcode', 'ship_address', 'ship_note'] as $k) {
+            if (array_key_exists($k, $in)) {
+                $patch[$k] = mb_substr(trim((string) $in[$k]), 0, 200);
+            }
+        }
+        if ($patch !== []) {
+            $patch['updated_at'] = Str::now();
+            Db::update('shop_orders', $patch, 'id = :id AND site_id = :site_id', ['id' => (string) $order['id'], 'site_id' => $siteId]);
+        }
+        return self::order($siteId, (string) $order['id']);
+    }
+
+    /** 订单分页查询（状态/关键词），返回 items/total/page/pages */
+    public static function ordersPage(string $siteId, string $status = '', string $q = '', int $page = 1, int $perPage = 20): array
+    {
+        $where = 'site_id = ? AND deleted_at IS NULL';
+        $args = [$siteId];
+        if ($status !== '' && in_array($status, ['pending', 'paid', 'shipped', 'cancelled', 'refunded'], true)) {
+            $where .= ' AND status = ?';
+            $args[] = $status;
+        }
+        $q = trim($q);
+        if ($q !== '') {
+            $where .= ' AND (order_no LIKE ? OR buyer_name LIKE ? OR buyer_email LIKE ?)';
+            $like = '%' . $q . '%';
+            $args = array_merge($args, [$like, $like, $like]);
+        }
+        $total = (int) Db::val("SELECT COUNT(*) FROM shop_orders WHERE {$where}", $args);
+        $perPage = max(1, min(100, $perPage));
+        $pages = max(1, (int) ceil($total / $perPage));
+        $page = max(1, min($pages, $page));
+        $offset = ($page - 1) * $perPage;
+        $rows = Db::all("SELECT * FROM shop_orders WHERE {$where} ORDER BY created_at DESC LIMIT {$perPage} OFFSET {$offset}", $args);
+        return ['items' => $rows, 'total' => $total, 'page' => $page, 'pages' => $pages];
+    }
+
     /* ---------------- 前台渲染（模板标签拆分 5/6） ---------------- */
 
     /** 分类导航 HTML（[[shop:categories]] 用） */

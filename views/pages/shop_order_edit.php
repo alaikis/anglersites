@@ -6,6 +6,7 @@ $allowed = ['pending' => ['paid', 'cancelled'], 'paid' => ['shipped', 'refunded'
 $canMove = $allowed[$status] ?? [];
 $label = ['pending' => '待收款', 'paid' => '已收款', 'shipped' => '已发货', 'cancelled' => '已取消', 'refunded' => '已退款'];
 $refunds = is_array($refunds ?? null) ? $refunds : [];
+$notes = is_array($notes ?? null) ? $notes : [];
 $refundedCents = (int) ($order['refunded_cents'] ?? 0);
 $remainingRefund = max(0, (int) $order['total_cents'] - $refundedCents);
 ?>
@@ -15,6 +16,7 @@ $remainingRefund = max(0, (int) $order['total_cents'] - $refundedCents);
     <div class="sub">状态：<?= Str::h($label[$status] ?? $status) ?> · 创建 <?= Views::time((string) $order['created_at']) ?></div>
   </div>
   <div class="row">
+    <a class="btn btn-sm" href="<?= $base ?>/shop/orders/<?= rawurlencode((string) $order['id']) ?>/invoice" target="_blank" rel="noopener">打印发票</a>
     <a class="btn btn-sm" href="<?= $base ?>/shop/orders">← 订单列表</a>
   </div>
 </div>
@@ -112,6 +114,54 @@ $remainingRefund = max(0, (int) $order['total_cents'] - $refundedCents);
     <?php else: ?>
       <div class="muted" style="font-size:13px;margin-top:var(--s3)">暂无退款记录。</div>
     <?php endif; ?>
+  </div>
+</div>
+
+<div class="card" style="margin-top:var(--s4)">
+  <div class="card-head"><h2>备注 / 时间线</h2></div>
+  <div class="card-pad">
+    <form method="post" action="<?= $base ?>/shop/orders/<?= rawurlencode((string) $order['id']) ?>/note" class="row" style="gap:var(--s2);align-items:flex-end;flex-wrap:wrap">
+      <input type="hidden" name="_csrf" value="<?= Str::h(Auth::csrf()) ?>">
+      <label class="field" style="flex:1;min-width:240px">添加备注
+        <input type="text" name="note" maxlength="500" placeholder="如 已电话确认收货地址">
+      </label>
+      <button class="btn btn-primary btn-sm" type="submit">添加</button>
+    </form>
+    <?php if ($notes): ?>
+      <div style="margin-top:var(--s3);display:grid;gap:var(--s2)">
+      <?php foreach ($notes as $nt): ?>
+        <div style="border-left:2px solid var(--line);padding-left:10px">
+          <div style="font-size:13px"><?= Str::h((string) $nt['note']) ?></div>
+          <div class="muted" style="font-size:11.5px"><?= Str::h((string) $nt['created_at']) ?><?= (string) ($nt['created_by'] ?? '') !== '' ? ' · ' . Str::h((string) $nt['created_by']) : '' ?></div>
+        </div>
+      <?php endforeach; ?>
+      </div>
+    <?php else: ?>
+      <div class="muted" style="font-size:13px;margin-top:var(--s3)">暂无备注。</div>
+    <?php endif; ?>
+  </div>
+</div>
+
+<div class="card" style="margin-top:var(--s4)">
+  <div class="card-head"><h2>编辑收件信息</h2></div>
+  <div class="card-pad">
+    <form method="post" action="<?= $base ?>/shop/orders/<?= rawurlencode((string) $order['id']) ?>/shipping">
+      <input type="hidden" name="_csrf" value="<?= Str::h(Auth::csrf()) ?>">
+      <div class="grid-2">
+        <label class="field">收货人<input type="text" name="buyer_name" value="<?= Str::h((string) $order['buyer_name']) ?>" maxlength="100"></label>
+        <label class="field">邮箱<input type="email" name="buyer_email" value="<?= Str::h((string) $order['buyer_email']) ?>" maxlength="200"></label>
+      </div>
+      <div class="grid-2">
+        <label class="field">电话<input type="text" name="buyer_phone" value="<?= Str::h((string) $order['buyer_phone']) ?>" maxlength="40"></label>
+        <label class="field">城市<input type="text" name="ship_city" value="<?= Str::h((string) $order['ship_city']) ?>" maxlength="60"></label>
+      </div>
+      <div class="grid-2">
+        <label class="field">邮编<input type="text" name="ship_postcode" value="<?= Str::h((string) $order['ship_postcode']) ?>" maxlength="20"></label>
+        <label class="field">备注<input type="text" name="ship_note" value="<?= Str::h((string) $order['ship_note']) ?>" maxlength="200"></label>
+      </div>
+      <label class="field">地址<input type="text" name="ship_address" value="<?= Str::h((string) $order['ship_address']) ?>" maxlength="200"></label>
+      <button class="btn btn-primary btn-sm" type="submit">保存收件信息</button>
+    </form>
   </div>
 </div>
 

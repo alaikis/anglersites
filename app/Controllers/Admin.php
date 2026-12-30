@@ -6467,12 +6467,79 @@ final class Admin
         if ($status !== '' && !in_array($status, $allowed, true)) {
             $status = '';
         }
+        $q = trim((string) (Req::query('q') ?? ''));
+        $page = max(1, (int) (Req::query('page') ?? 1));
+        $pg = Shop::ordersPage($sid, $status, $q, $page, 20);
         Res::html(Views::admin('shop_orders', [
             'site' => $c['site'],
-            'orders' => Shop::orders($sid, $status, 100),
+            'orders' => $pg['items'],
+            'total' => $pg['total'],
+            'page' => $pg['page'],
+            'pages' => $pg['pages'],
+            'q' => $q,
             'status' => $status,
             'currency' => Shop::settings($sid)['currency'],
         ], $c, '订单'));
+    }
+
+    /** 订单备注：POST 添加时间线备注 */
+    public static function shopOrderNote(array $args): void
+    {
+        $c = self::ctx((string) $args['site'], 'shop-orders');
+        Auth::assertCsrf();
+        $sid = (string) $c['site']['id'];
+        $in = Req::body();
+        try {
+            Shop::addOrderNote($sid, (string) $args['id'], (string) ($in['note'] ?? ''), (string) ($c['user']['email'] ?? ''));
+            self::go((string) $c['site']['slug'], '/shop/orders/' . rawurlencode((string) $args['id']), '备注已添加');
+        } catch (HttpError $e) {
+            self::go((string) $c['site']['slug'], '/shop/orders/' . rawurlencode((string) $args['id']), '', $e->getMessage());
+        }
+    }
+
+    /** 订单编辑：POST 收件信息 */
+    public static function shopOrderUpdateShipping(array $args): void
+    {
+        $c = self::ctx((string) $args['site'], 'shop-orders');
+        Auth::assertCsrf();
+        $sid = (string) $c['site']['id'];
+        $in = Req::body();
+        try {
+            Shop::updateOrderShipping($sid, (string) $args['id'], [
+                'buyer_name' => (string) ($in['buyer_name'] ?? ''),
+                'buyer_email' => (string) ($in['buyer_email'] ?? ''),
+                'buyer_phone' => (string) ($in['buyer_phone'] ?? ''),
+                'ship_city' => (string) ($in['ship_city'] ?? ''),
+                'ship_postcode' => (string) ($in['ship_postcode'] ?? ''),
+                'ship_address' => (string) ($in['ship_address'] ?? ''),
+                'ship_note' => (string) ($in['ship_note'] ?? ''),
+            ]);
+            self::go((string) $c['site']['slug'], '/shop/orders/' . rawurlencode((string) $args['id']), '订单信息已保存');
+        } catch (HttpError $e) {
+            self::go((string) $c['site']['slug'], '/shop/orders/' . rawurlencode((string) $args['id']), '', $e->getMessage());
+        }
+    }
+
+    /** 订单发票（打印友好独立页） */
+    public static function shopOrderInvoice(array $args): void
+    {
+        $c = self::ctx((string) $args['site'], 'shop-orders');
+        $sid = (string) $c['site']['id'];
+        $order = Shop::order($sid, (string) $args['id']);
+        if (!$order) {
+            self::go((string) $c['site']['slug'], '/shop/orders', '', '订单不存在或已删除');
+            return;
+        }
+        $body = Views::render('pages/shop_order_invoice', [
+            'site' => $c['site'],
+            'order' => $order,
+            'currency' => Shop::settings($sid)['currency'],
+        ]);
+        Res::html('<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><title>发票 ' . Str::h((string) $order['order_no']) . '</title>'
+            . '<style>body{font-family:-apple-system,"Segoe UI",sans-serif;color:#111;max-width:720px;margin:32px auto;padding:0 16px}'
+            . 'table{width:100%;border-collapse:collapse;margin:12px 0}th,td{padding:8px 6px;border-bottom:1px solid #e5e7eb;text-align:left}'
+            . '.num{text-align:right;font-variant-numeric:tabular-nums}.tot{font-weight:700}'
+            . '@media print{.no-print{display:none}}</style></head><body>' . $body . '</body></html>');
     }
 
     public static function shopOrderEdit(array $args): void
@@ -6488,6 +6555,7 @@ final class Admin
             'order' => $order,
             'currency' => Shop::settings((string) $c['site']['id'])['currency'],
             'refunds' => Shop::refunds((string) $c['site']['id'], (string) $order['id']),
+            'notes' => Shop::orderNotes((string) $c['site']['id'], (string) $order['id']),
         ], $c, '订单 ' . (string) $order['order_no']));
     }
 
