@@ -269,6 +269,13 @@ $r->get('/admin/s/{site}/shop/categories/{id}', [Admin::class, 'shopCategoryEdit
 $r->post('/admin/s/{site}/shop/categories/{id}', [Admin::class, 'shopCategoryUpdate']);
 $r->post('/admin/s/{site}/shop/categories/{id}/toggle', [Admin::class, 'shopCategoryToggle']);
 $r->post('/admin/s/{site}/shop/categories/{id}/delete', [Admin::class, 'shopCategoryDelete']);
+$r->get('/admin/s/{site}/shop/shipping', [Admin::class, 'shopShippingZones']);
+$r->get('/admin/s/{site}/shop/shipping/new', [Admin::class, 'shopShippingZoneNew']);
+$r->post('/admin/s/{site}/shop/shipping/new', [Admin::class, 'shopShippingZoneStore']);
+$r->get('/admin/s/{site}/shop/shipping/{id}', [Admin::class, 'shopShippingZoneEdit']);
+$r->post('/admin/s/{site}/shop/shipping/{id}', [Admin::class, 'shopShippingZoneUpdate']);
+$r->post('/admin/s/{site}/shop/shipping/{id}/toggle', [Admin::class, 'shopShippingZoneToggle']);
+$r->post('/admin/s/{site}/shop/shipping/{id}/delete', [Admin::class, 'shopShippingZoneDelete']);
 
 // 商城：订单 / 优惠券 / 商城设置（收款走手动核销）
 $r->get('/admin/s/{site}/shop/orders', [Admin::class, 'shopOrders']);

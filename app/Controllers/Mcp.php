@@ -1143,6 +1143,57 @@ MD;
                 'inputSchema' => $obj(['id' => $str('分类 ID 或 slug')], ['id']),
             ],
             [
+                'name' => 'shop_shipping_zones_list',
+                'description' => '列出站点运费分区（按城市匹配；cities 为空=默认区）',
+                'scope' => 'site:read',
+                'inputSchema' => $obj(),
+            ],
+            [
+                'name' => 'shop_shipping_zone_create',
+                'description' => '新建运费分区；金额单位分；mode=free/flat/per_item/weight/threshold_free',
+                'scope' => 'site:write',
+                'inputSchema' => $obj([
+                    'name' => $str('分区名称'),
+                    'cities' => $str('城市（逗号分隔，空=默认区）'),
+                    'mode' => ['type' => 'string', 'description' => 'free/flat/per_item/weight/threshold_free', 'enum' => ['free', 'flat', 'per_item', 'weight', 'threshold_free']],
+                    'flat_cents' => $str('固定运费（分）'),
+                    'per_item_cents' => $str('单件运费（分）'),
+                    'per_kg_cents' => $str('每公斤运费（分）'),
+                    'free_threshold_cents' => $str('免邮门槛（分）'),
+                    'sort_order' => $str('排序（小先匹配）'),
+                    'enabled' => $bool('启用（默认 true）'),
+                ], ['name']),
+            ],
+            [
+                'name' => 'shop_shipping_zone_update',
+                'description' => '按 ID 更新运费分区字段（仅改传入字段）',
+                'scope' => 'site:write',
+                'inputSchema' => $obj([
+                    'id' => $str('分区 ID'),
+                    'name' => $str('分区名称'),
+                    'cities' => $str('城市（逗号分隔，空=默认区）'),
+                    'mode' => ['type' => 'string', 'enum' => ['free', 'flat', 'per_item', 'weight', 'threshold_free']],
+                    'flat_cents' => $str('固定运费（分）'),
+                    'per_item_cents' => $str('单件运费（分）'),
+                    'per_kg_cents' => $str('每公斤运费（分）'),
+                    'free_threshold_cents' => $str('免邮门槛（分）'),
+                    'sort_order' => $str('排序'),
+                    'enabled' => $bool('启用'),
+                ], ['id']),
+            ],
+            [
+                'name' => 'shop_shipping_zone_toggle',
+                'description' => '切换运费分区启用状态',
+                'scope' => 'site:write',
+                'inputSchema' => $obj(['id' => $str('分区 ID')], ['id']),
+            ],
+            [
+                'name' => 'shop_shipping_zone_delete',
+                'description' => '软删运费分区',
+                'scope' => 'site:write',
+                'inputSchema' => $obj(['id' => $str('分区 ID')], ['id']),
+            ],
+            [
                 'name' => 'shop_coupons_list',
                 'description' => '列出站点优惠券（未删，含停用；按创建倒序）',
                 'scope' => 'site:read',
@@ -2505,6 +2556,52 @@ MD;
                 Audit::log('shop.category.mcp_delete', $sid, 'shop_category', (string) $cat['id']);
                 return ['ok' => true];
 
+            case 'shop_shipping_zones_list':
+                $rows = Shop::shippingZones($sid, false);
+                return ['count' => count($rows), 'zones' => array_map([self::class, 'shapeShopShippingZone'], $rows)];
+
+            case 'shop_shipping_zone_create':
+                $in['enabled'] = array_key_exists('enabled', $in) ? $in['enabled'] : true;
+                $z = Shop::createShippingZone($sid, $in);
+                Audit::log('shop.shipping_zone.mcp_create', $sid, 'shop_shipping_zone', (string) $z['id'], ['name' => (string) $z['name']]);
+                return ['ok' => true, 'zone' => self::shapeShopShippingZone($z)];
+
+            case 'shop_shipping_zone_update':
+                $id = trim((string) ($in['id'] ?? ''));
+                if ($id === '') {
+                    throw new HttpError('缺少分区 ID', 422, 'VALIDATION');
+                }
+                $patch = [];
+                foreach (['name', 'cities', 'mode', 'flat_cents', 'per_item_cents', 'per_kg_cents', 'free_threshold_cents', 'sort_order'] as $k) {
+                    if (array_key_exists($k, $in)) {
+                        $patch[$k] = (string) $in[$k];
+                    }
+                }
+                if (array_key_exists('enabled', $in)) {
+                    $patch['enabled'] = !empty($in['enabled']);
+                }
+                $z = Shop::updateShippingZone($sid, $id, $patch);
+                Audit::log('shop.shipping_zone.mcp_update', $sid, 'shop_shipping_zone', $id, ['fields' => array_keys($patch)]);
+                return ['ok' => true, 'zone' => self::shapeShopShippingZone($z)];
+
+            case 'shop_shipping_zone_toggle':
+                $id = trim((string) ($in['id'] ?? ''));
+                if ($id === '') {
+                    throw new HttpError('缺少分区 ID', 422, 'VALIDATION');
+                }
+                $z = Shop::toggleShippingZone($sid, $id);
+                Audit::log('shop.shipping_zone.mcp_toggle', $sid, 'shop_shipping_zone', $id, ['enabled' => (bool) $z['enabled']]);
+                return ['ok' => true, 'zone' => self::shapeShopShippingZone($z)];
+
+            case 'shop_shipping_zone_delete':
+                $id = trim((string) ($in['id'] ?? ''));
+                if ($id === '') {
+                    throw new HttpError('缺少分区 ID', 422, 'VALIDATION');
+                }
+                Shop::deleteShippingZone($sid, $id);
+                Audit::log('shop.shipping_zone.mcp_delete', $sid, 'shop_shipping_zone', $id);
+                return ['ok' => true];
+
             case 'shop_coupons_list':
                 $rows = Shop::coupons($sid);
                 return ['count' => count($rows), 'coupons' => array_map([self::class, 'shapeShopCoupon'], $rows)];
@@ -2580,6 +2677,7 @@ MD;
                     'shipping_mode' => $s['shipping_mode'],
                     'shipping_flat_cents' => (int) $s['shipping_flat_cents'],
                     'shipping_per_item_cents' => (int) $s['shipping_per_item_cents'],
+                    'shipping_weight_per_kg_cents' => (int) ($s['shipping_weight_per_kg_cents'] ?? 0),
                     'free_threshold_cents' => (int) $s['free_threshold_cents'],
                     'notify_on_order' => $s['notify_on_order'] === '1',
                     'tax_enabled' => ($s['tax_enabled'] ?? '0') === '1',
@@ -2602,7 +2700,7 @@ MD;
                 if (array_key_exists('shipping_mode', $in2) && in_array((string) $in2['shipping_mode'], $modes, true)) {
                     Shop::setSetting($sid, 'shipping_mode', (string) $in2['shipping_mode']);
                 }
-                foreach (['shipping_flat_yuan' => 'shipping_flat_cents', 'shipping_per_item_yuan' => 'shipping_per_item_cents', 'free_threshold_yuan' => 'free_threshold_cents'] as $yk => $sk) {
+                foreach (['shipping_flat_yuan' => 'shipping_flat_cents', 'shipping_per_item_yuan' => 'shipping_per_item_cents', 'free_threshold_yuan' => 'free_threshold_cents', 'shipping_weight_per_kg_yuan' => 'shipping_weight_per_kg_cents'] as $yk => $sk) {
                     if (array_key_exists($yk, $in2)) {
                         Shop::setSetting($sid, $sk, (string) Shop::yuanToCents((string) $in2[$yk]));
                     }
@@ -2616,7 +2714,7 @@ MD;
                 if (array_key_exists('tax_inclusive', $in2)) {
                     Shop::setSetting($sid, 'tax_inclusive', !empty($in2['tax_inclusive']) ? '1' : '0');
                 }
-                $changed = array_values(array_intersect(array_keys($in2), ['enabled', 'notify_on_order', 'currency', 'shipping_mode', 'shipping_flat_yuan', 'shipping_per_item_yuan', 'free_threshold_yuan', 'tax_enabled', 'tax_rate', 'tax_inclusive']));
+                $changed = array_values(array_intersect(array_keys($in2), ['enabled', 'notify_on_order', 'currency', 'shipping_mode', 'shipping_flat_yuan', 'shipping_per_item_yuan', 'free_threshold_yuan', 'shipping_weight_per_kg_yuan', 'tax_enabled', 'tax_rate', 'tax_inclusive']));
                 Audit::log('shop.settings.mcp_update', $sid, 'shop_settings', null, ['fields' => $changed]);
                 $s = Shop::settings($sid);
                 return ['ok' => true, 'settings' => [
@@ -2625,6 +2723,7 @@ MD;
                     'shipping_mode' => $s['shipping_mode'],
                     'shipping_flat_cents' => (int) $s['shipping_flat_cents'],
                     'shipping_per_item_cents' => (int) $s['shipping_per_item_cents'],
+                    'shipping_weight_per_kg_cents' => (int) ($s['shipping_weight_per_kg_cents'] ?? 0),
                     'free_threshold_cents' => (int) $s['free_threshold_cents'],
                     'notify_on_order' => $s['notify_on_order'] === '1',
                     'tax_enabled' => ($s['tax_enabled'] ?? '0') === '1',
@@ -3695,6 +3794,23 @@ MD;
             ], Shop::variants((string) ($p['site_id'] ?? ''), (string) ($p['id'] ?? ''))),
             'created_at' => (string) ($p['created_at'] ?? ''),
             'updated_at' => (string) ($p['updated_at'] ?? ''),
+        ];
+    }
+
+    /** 运费分区出参整形 */
+    private static function shapeShopShippingZone(array $z): array
+    {
+        return [
+            'id' => (string) ($z['id'] ?? ''),
+            'name' => (string) ($z['name'] ?? ''),
+            'cities' => Shop::cleanCities((string) ($z['cities'] ?? '')),
+            'mode' => (string) ($z['mode'] ?? 'flat'),
+            'flat_cents' => (int) ($z['flat_cents'] ?? 0),
+            'per_item_cents' => (int) ($z['per_item_cents'] ?? 0),
+            'per_kg_cents' => (int) ($z['per_kg_cents'] ?? 0),
+            'free_threshold_cents' => (int) ($z['free_threshold_cents'] ?? 0),
+            'sort_order' => (int) ($z['sort_order'] ?? 0),
+            'enabled' => (bool) ($z['enabled'] ?? true),
         ];
     }
 

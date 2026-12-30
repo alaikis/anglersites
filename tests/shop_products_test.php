@@ -343,6 +343,15 @@ ok('后台保存类型/品牌/标签', (string) $metaSaved['product_type'] === '
 $metaEdit = http2('GET', $base . '/admin/s/' . $slug . '/shop/products/' . rawurlencode((string) $vHttp['id']), array_merge($host, [$cookie, 'Host: ' . $domain]));
 ok('编辑页含类型/品牌/标签字段', str_contains($metaEdit['body'], 'name="product_type"') && str_contains($metaEdit['body'], 'name="vendor"') && str_contains($metaEdit['body'], 'name="tags"'));
 
+// 后台运费分区
+$zHttp = Shop::createShippingZone($siteId, ['name' => 'HTTP 分区', 'cities' => '测试市', 'mode' => 'flat', 'flat_cents' => '300', 'enabled' => '1']);
+$zPage = http2('GET', $base . '/admin/s/' . $slug . '/shop/shipping', array_merge($host, [$cookie, 'Host: ' . $domain]));
+ok('后台运费分区页 200 且列出分区', $zPage['status'] === 200 && str_contains($zPage['body'], 'HTTP 分区'));
+$r = $mkPost('/admin/s/' . $slug . '/shop/shipping/' . rawurlencode((string) $zHttp['id']), ['name' => 'HTTP 分区改', 'cities' => '测试市', 'mode' => 'flat', 'flat_yuan' => '4.5', 'enabled' => '1']);
+$zHttp2 = Shop::shippingZone($siteId, (string) $zHttp['id']);
+ok('后台保存分区（元→分）', (string) $zHttp2['name'] === 'HTTP 分区改' && (int) $zHttp2['flat_cents'] === 450);
+Shop::deleteShippingZone($siteId, (string) $zHttp['id']);
+
 // ------------------------------------------------------------ 6. 结算下单 / 订单状态机 / 优惠券 / 运费 / 前台路由
 $cp = Shop::createCoupon($siteId, ['code' => 'HALF', 'type' => 'percent', 'value' => '50', 'min_total_cents' => '10000', 'enabled' => '1']);
 ok('建券成功', (string) ($cp['id'] ?? '') !== '', 'id=' . (string) ($cp['id'] ?? ''));
@@ -632,6 +641,30 @@ ok('后台保存税费设置', $r['status'] === 303 && $stTax['tax_enabled'] ===
 Shop::setSetting($siteId, 'tax_enabled', '0');
 Shop::setSetting($siteId, 'tax_rate', '0');
 Shop::setSetting($siteId, 'tax_inclusive', '0');
+
+// ------------------------------------------------------------ 运费分区 / 按重量（S7）
+Shop::setSetting($siteId, 'shipping_mode', 'flat');
+Shop::setSetting($siteId, 'shipping_flat_cents', '500');
+Shop::setSetting($siteId, 'shipping_weight_per_kg_cents', '1000');
+Shop::setSetting($siteId, 'shipping_mode', 'weight');
+ok('按重量计费（全局）', Shop::shippingCents($siteId, 1000, 1, 1500) === 1500 && Shop::shippingCents($siteId, 1000, 1, 0) === 500);
+Shop::setSetting($siteId, 'shipping_mode', 'flat');
+$zoneA = Shop::createShippingZone($siteId, ['name' => '江浙沪', 'cities' => '浙江,上海', 'mode' => 'flat', 'flat_cents' => '800', 'enabled' => '1']);
+$zoneDefault = Shop::createShippingZone($siteId, ['name' => '默认区', 'cities' => '', 'mode' => 'flat', 'flat_cents' => '1200', 'enabled' => '1']);
+ok('分区按城市匹配 + 默认区回落', Shop::shippingCents($siteId, 1000, 1, 0, '浙江杭州') === 800 && Shop::shippingCents($siteId, 1000, 1, 0, '北京') === 1200);
+$zoneW = Shop::createShippingZone($siteId, ['name' => '按重区', 'cities' => '深圳', 'mode' => 'weight', 'per_kg_cents' => '2000', 'enabled' => '1']);
+ok('分区按重量计费', Shop::shippingCents($siteId, 1000, 1, 2500, '深圳') === 5000);
+$pHeavy = Shop::create($siteId, ['name' => '重物', 'price_cents' => '1000', 'stock' => '5', 'weight_g' => '1500', 'enabled' => '1']);
+unset($_COOKIE['ac_shop_cart']);
+Shop::add($siteId, (string) $pHeavy['id'], 1);
+$ordHeavy = Shop::checkout($siteId, ['name' => '重物买家', 'email' => 'heavy-' . $stamp . '@example.test', 'city' => '深圳']);
+ok('下单按分区+重量计运费', (int) $ordHeavy['shipping_cents'] === 3000, 'shipping=' . (int) $ordHeavy['shipping_cents']);
+Shop::deleteShippingZone($siteId, (string) $zoneA['id']);
+Shop::deleteShippingZone($siteId, (string) $zoneDefault['id']);
+Shop::deleteShippingZone($siteId, (string) $zoneW['id']);
+Shop::setSetting($siteId, 'shipping_mode', 'flat');
+Shop::setSetting($siteId, 'shipping_flat_cents', '0');
+Shop::setSetting($siteId, 'shipping_weight_per_kg_cents', '0');
 
 // ------------------------------------------------------------ 汇总
 fwrite(STDOUT, "\n---- {$pass} passed, {$fail} failed ----\n");

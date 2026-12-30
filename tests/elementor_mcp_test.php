@@ -341,6 +341,7 @@ $shopTools = [
     'shop_coupons_list', 'shop_coupon_create', 'shop_coupon_update', 'shop_coupon_toggle', 'shop_coupon_delete',
     'shop_orders_list', 'shop_order_get', 'shop_order_set_status', 'shop_settings_get', 'shop_settings_set',
     'shop_categories_list', 'shop_category_create', 'shop_category_update', 'shop_category_toggle', 'shop_category_delete',
+    'shop_shipping_zones_list', 'shop_shipping_zone_create', 'shop_shipping_zone_update', 'shop_shipping_zone_toggle', 'shop_shipping_zone_delete',
 ];
 foreach ($shopTools as $name) {
     ok('tools/list 含 ' . $name, isset($tools[$name]));
@@ -477,6 +478,21 @@ ok('shop_settings_set 税费', ($taxSet['settings']['tax_enabled'] ?? false) ===
 $taxGet = mcpTool($mcpUrl, $basic, 'shop_settings_get');
 ok('shop_settings_get 税费', ($taxGet['settings']['tax_enabled'] ?? false) === true && (float) ($taxGet['settings']['tax_rate'] ?? 0) === 10.0);
 mcpTool($mcpUrl, $basic, 'shop_settings_set', ['tax_enabled' => false, 'tax_rate' => '0', 'tax_inclusive' => false]);
+
+$zList = mcpTool($mcpUrl, $basic, 'shop_shipping_zones_list');
+ok('shop_shipping_zones_list 返回结构', is_int($zList['count'] ?? null) && is_array($zList['zones'] ?? null), json_encode($zList, JSON_UNESCAPED_UNICODE));
+$zA = mcpTool($mcpUrl, $basic, 'shop_shipping_zone_create', ['name' => 'MCP 分区', 'cities' => '杭州', 'mode' => 'flat', 'flat_cents' => 800]);
+$zAId = (string) ($zA['zone']['id'] ?? '');
+ok('shop_shipping_zone_create', $zAId !== '' && ($zA['zone']['mode'] ?? '') === 'flat' && (int) ($zA['zone']['flat_cents'] ?? 0) === 800, json_encode($zA, JSON_UNESCAPED_UNICODE));
+$zU = mcpTool($mcpUrl, $basic, 'shop_shipping_zone_update', ['id' => $zAId, 'mode' => 'weight', 'per_kg_cents' => 1500]);
+ok('shop_shipping_zone_update', ($zU['zone']['mode'] ?? '') === 'weight' && (int) ($zU['zone']['per_kg_cents'] ?? 0) === 1500, json_encode($zU, JSON_UNESCAPED_UNICODE));
+$zT = mcpTool($mcpUrl, $basic, 'shop_shipping_zone_toggle', ['id' => $zAId]);
+ok('shop_shipping_zone_toggle', ($zT['zone']['enabled'] ?? true) === false, json_encode($zT, JSON_UNESCAPED_UNICODE));
+$zD = mcpTool($mcpUrl, $basic, 'shop_shipping_zone_delete', ['id' => $zAId]);
+ok('shop_shipping_zone_delete', ($zD['ok'] ?? false) === true, json_encode($zD, JSON_UNESCAPED_UNICODE));
+$wSet = mcpTool($mcpUrl, $basic, 'shop_settings_set', ['shipping_mode' => 'weight', 'shipping_weight_per_kg_yuan' => '1.5']);
+ok('shop_settings_set 按重量运费', (int) ($wSet['settings']['shipping_weight_per_kg_cents'] ?? 0) === 150, json_encode($wSet, JSON_UNESCAPED_UNICODE));
+mcpTool($mcpUrl, $basic, 'shop_settings_set', ['shipping_mode' => 'flat', 'shipping_weight_per_kg_yuan' => '0']);
 $ord404 = mcpTool($mcpUrl, $basic, 'shop_order_get', ['id' => 'no-such-order']);
 ok('shop_order_get 不存在订单 404', isset($ord404['__error']), json_encode($ord404, JSON_UNESCAPED_UNICODE));
 

@@ -6348,6 +6348,114 @@ final class Admin
         }
     }
 
+    /* ---------------- 商城：运费分区 ---------------- */
+
+    public static function shopShippingZones(array $args): void
+    {
+        $c = self::ctx((string) $args['site'], 'shop-shipping');
+        Res::html(Views::admin('shop_shipping', [
+            'site' => $c['site'],
+            'zones' => Shop::shippingZones((string) $c['site']['id'], false),
+        ], $c, '运费分区'));
+    }
+
+    public static function shopShippingZoneNew(array $args): void
+    {
+        $c = self::ctx((string) $args['site'], 'shop-shipping');
+        Res::html(Views::admin('shop_shipping_edit', [
+            'site' => $c['site'],
+            'zone' => null,
+        ], $c, '新建运费分区'));
+    }
+
+    public static function shopShippingZoneStore(array $args): void
+    {
+        $c = self::ctx((string) $args['site'], 'shop-shipping');
+        Auth::assertCsrf();
+        try {
+            Shop::createShippingZone((string) $c['site']['id'], self::shopShippingZoneInput(Req::body()));
+            self::go((string) $c['site']['slug'], '/shop/shipping', '分区已创建');
+            return;
+        } catch (HttpError $e) {
+            self::go((string) $c['site']['slug'], '/shop/shipping/new', '', $e->getMessage());
+            return;
+        }
+    }
+
+    public static function shopShippingZoneEdit(array $args): void
+    {
+        $c = self::ctx((string) $args['site'], 'shop-shipping');
+        $zone = Shop::shippingZone((string) $c['site']['id'], (string) $args['id']);
+        if (!$zone) {
+            self::go((string) $c['site']['slug'], '/shop/shipping', '', '分区不存在或已删除');
+            return;
+        }
+        Res::html(Views::admin('shop_shipping_edit', [
+            'site' => $c['site'],
+            'zone' => $zone,
+        ], $c, '编辑运费分区'));
+    }
+
+    public static function shopShippingZoneUpdate(array $args): void
+    {
+        $c = self::ctx((string) $args['site'], 'shop-shipping');
+        Auth::assertCsrf();
+        $sid = (string) $c['site']['id'];
+        $zone = Shop::shippingZone($sid, (string) $args['id']);
+        if (!$zone) {
+            self::go((string) $c['site']['slug'], '/shop/shipping', '', '分区不存在或已删除');
+            return;
+        }
+        try {
+            Shop::updateShippingZone($sid, (string) $zone['id'], self::shopShippingZoneInput(Req::body()));
+            self::go((string) $c['site']['slug'], '/shop/shipping', '分区已保存');
+            return;
+        } catch (HttpError $e) {
+            self::go((string) $c['site']['slug'], '/shop/shipping/' . rawurlencode((string) $zone['id']), '', $e->getMessage());
+            return;
+        }
+    }
+
+    public static function shopShippingZoneToggle(array $args): void
+    {
+        $c = self::ctx((string) $args['site'], 'shop-shipping');
+        Auth::assertCsrf();
+        try {
+            $z = Shop::toggleShippingZone((string) $c['site']['id'], (string) $args['id']);
+            self::go((string) $c['site']['slug'], '/shop/shipping', empty($z['enabled']) ? '分区已停用' : '分区已启用');
+        } catch (HttpError $e) {
+            self::go((string) $c['site']['slug'], '/shop/shipping', '', $e->getMessage());
+        }
+    }
+
+    public static function shopShippingZoneDelete(array $args): void
+    {
+        $c = self::ctx((string) $args['site'], 'shop-shipping');
+        Auth::assertCsrf();
+        try {
+            Shop::deleteShippingZone((string) $c['site']['id'], (string) $args['id']);
+            self::go((string) $c['site']['slug'], '/shop/shipping', '分区已删除');
+        } catch (HttpError $e) {
+            self::go((string) $c['site']['slug'], '/shop/shipping', '', $e->getMessage());
+        }
+    }
+
+    /** 运费分区表单入参（金额字段元 → 分） */
+    private static function shopShippingZoneInput(array $in): array
+    {
+        return [
+            'name' => (string) ($in['name'] ?? ''),
+            'cities' => (string) ($in['cities'] ?? ''),
+            'mode' => (string) ($in['mode'] ?? 'flat'),
+            'flat_cents' => (string) Shop::yuanToCents((string) ($in['flat_yuan'] ?? '0')),
+            'per_item_cents' => (string) Shop::yuanToCents((string) ($in['per_item_yuan'] ?? '0')),
+            'per_kg_cents' => (string) Shop::yuanToCents((string) ($in['per_kg_yuan'] ?? '0')),
+            'free_threshold_cents' => (string) Shop::yuanToCents((string) ($in['free_threshold_yuan'] ?? '0')),
+            'sort_order' => (string) ($in['sort_order'] ?? '0'),
+            'enabled' => !empty($in['enabled']),
+        ];
+    }
+
     /* ---------------- 商城：订单 / 优惠券 / 设置 ---------------- */
 
     public static function shopOrders(array $args): void
@@ -6514,7 +6622,7 @@ final class Admin
         $enabled = !empty($in['enabled']) ? '1' : '0';
         $currency = strtoupper(trim((string) ($in['currency'] ?? '')));
         $mode = (string) ($in['shipping_mode'] ?? 'flat');
-        if (!in_array($mode, ['free', 'flat', 'per_item', 'threshold_free'], true)) {
+        if (!in_array($mode, ['free', 'flat', 'per_item', 'weight', 'threshold_free'], true)) {
             $mode = 'flat';
         }
         $notify = !empty($in['notify_on_order']) ? '1' : '0';
@@ -6525,6 +6633,7 @@ final class Admin
         Shop::setSetting($sid, 'shipping_mode', $mode);
         Shop::setSetting($sid, 'shipping_flat_cents', (string) Shop::yuanToCents((string) ($in['shipping_flat_yuan'] ?? '0')));
         Shop::setSetting($sid, 'shipping_per_item_cents', (string) Shop::yuanToCents((string) ($in['shipping_per_item_yuan'] ?? '0')));
+        Shop::setSetting($sid, 'shipping_weight_per_kg_cents', (string) Shop::yuanToCents((string) ($in['shipping_weight_per_kg_yuan'] ?? '0')));
         Shop::setSetting($sid, 'free_threshold_cents', (string) Shop::yuanToCents((string) ($in['free_threshold_yuan'] ?? '0')));
         Shop::setSetting($sid, 'notify_on_order', $notify);
         Shop::setSetting($sid, 'tax_enabled', !empty($in['tax_enabled']) ? '1' : '0');

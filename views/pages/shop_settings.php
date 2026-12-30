@@ -36,6 +36,7 @@ $on = static fn(string $k) => ((string) ($settings[$k] ?? '') === '1') ? ' check
           <option value="free" <?= $settings['shipping_mode'] === 'free' ? 'selected' : '' ?>>包邮</option>
           <option value="flat" <?= $settings['shipping_mode'] === 'flat' ? 'selected' : '' ?>>固定运费</option>
           <option value="per_item" <?= $settings['shipping_mode'] === 'per_item' ? 'selected' : '' ?>>按件计</option>
+          <option value="weight" <?= $settings['shipping_mode'] === 'weight' ? 'selected' : '' ?>>按重量</option>
           <option value="threshold_free" <?= $settings['shipping_mode'] === 'threshold_free' ? 'selected' : '' ?>>满额免邮</option>
         </select>
       </div>
@@ -54,6 +55,11 @@ $on = static fn(string $k) => ((string) ($settings[$k] ?? '') === '1') ? ' check
       <label for="ss-th">满额免邮门槛（元，0 = 不启用）</label>
       <input type="number" id="ss-th" name="free_threshold_yuan" value="<?= number_format(((float) ($settings['free_threshold_cents'] ?? '0')) / 100, 2, '.', '') ?>" min="0" step="0.01">
       <div class="hint">仅「满额免邮」策略生效：折后小计 ≥ 门槛则运费为 0，否则收固定运费。</div>
+    </div>
+    <div class="field">
+      <label for="ss-wkg">按重量运费（元/公斤）</label>
+      <input type="number" id="ss-wkg" name="shipping_weight_per_kg_yuan" value="<?= number_format(((float) ($settings['shipping_weight_per_kg_cents'] ?? '0')) / 100, 2, '.', '') ?>" min="0" step="0.01">
+      <div class="hint">仅「按重量」策略生效：运费 = 订单总重量(克)/1000 × 该值；商品无重量时回落固定运费。分区配置见「运费分区」。</div>
     </div>
     <div class="field">
       <label class="row" style="gap:var(--s2)">

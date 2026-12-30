@@ -30,9 +30,10 @@ final class Shop
         $def = [
             'enabled' => '1',
             'currency' => 'CNY',
-            'shipping_mode' => 'flat', // free | flat | per_item | threshold_free
+            'shipping_mode' => 'flat', // free | flat | per_item | weight | threshold_free
             'shipping_flat_cents' => '0',
             'shipping_per_item_cents' => '0',
+            'shipping_weight_per_kg_cents' => '0',
             'free_threshold_cents' => '0',
             'notify_on_order' => '1',
             'tax_enabled' => '0',
@@ -1077,6 +1078,7 @@ final class Shop
                 ? (int) $variant['price_cents']
                 : (int) $p['price_cents'];
             $sku = $variant !== null && (string) $variant['sku'] !== '' ? (string) $variant['sku'] : (string) $p['sku'];
+            $weight = $variant !== null ? (int) $variant['weight_g'] : (int) $p['weight_g'];
             $lineTotal = $unit * $qty;
             $lines[] = [
                 'product_id' => $pid,
@@ -1086,6 +1088,7 @@ final class Shop
                 'name' => (string) $p['name'],
                 'sku' => $sku,
                 'unit_price_cents' => $unit,
+                'weight_g' => $weight,
                 'currency' => (string) $p['currency'],
                 'qty' => $qty,
                 'line_total_cents' => $lineTotal,
@@ -1268,25 +1271,214 @@ final class Shop
     /* ---------------- 运费 ---------------- */
 
     /** 按站点设置算运费（分）。$itemsTotalCents 为商品小计。 */
-    public static function shippingCents(string $siteId, int $itemsTotalCents, int $itemCount = 1): int
+    /* ---------------- 运费分区 ---------------- */
+
+    public const SHIPPING_MODES = ['free', 'flat', 'per_item', 'weight', 'threshold_free'];
+
+    /** 城市列表清洗：逗号分隔，去空去重，逗号连接 */
+    public static function cleanCities(mixed $in): string
     {
+        if (is_array($in)) {
+            $in = implode(',', array_map(static fn($v): string => (string) $v, $in));
+        }
+        $parts = preg_split('/[,，]/u', (string) $in) ?: [];
+        $out = [];
+        foreach ($parts as $p) {
+            $p = trim($p);
+            if ($p !== '' && !in_array($p, $out, true)) {
+                $out[] = $p;
+            }
+        }
+        return implode(',', $out);
+    }
+
+    /** 站点运费分区（未删；$onlyEnabled 只看启用；按 sort_order 升序） */
+    public static function shippingZones(string $siteId, bool $onlyEnabled = false): array
+    {
+        $sql = 'SELECT * FROM shop_shipping_zones WHERE site_id = ? AND deleted_at IS NULL';
+        if ($onlyEnabled) {
+            $sql .= ' AND enabled = 1';
+        }
+        $sql .= ' ORDER BY sort_order ASC, created_at ASC';
+        return Db::all($sql, [$siteId]);
+    }
+
+    public static function shippingZone(string $siteId, string $id): ?array
+    {
+        return Db::one('SELECT * FROM shop_shipping_zones WHERE id = ? AND site_id = ? AND deleted_at IS NULL', [$id, $siteId]);
+    }
+
+    public static function createShippingZone(string $siteId, array $in): array
+    {
+        $name = trim((string) ($in['name'] ?? ''));
+        if ($name === '') {
+            throw new HttpError('分区名称不能为空', 422, 'SHOP_ZONE_NAME_REQUIRED');
+        }
+        $mode = (string) ($in['mode'] ?? 'flat');
+        if (!in_array($mode, self::SHIPPING_MODES, true)) {
+            $mode = 'flat';
+        }
+        $id = Str::ulid();
+        Db::insert('shop_shipping_zones', [
+            'id' => $id,
+            'site_id' => $siteId,
+            'name' => mb_substr($name, 0, 60),
+            'cities' => mb_substr(self::cleanCities($in['cities'] ?? ''), 0, 1000),
+            'mode' => $mode,
+            'flat_cents' => max(0, self::toInt((string) ($in['flat_cents'] ?? '0'))),
+            'per_item_cents' => max(0, self::toInt((string) ($in['per_item_cents'] ?? '0'))),
+            'per_kg_cents' => max(0, self::toInt((string) ($in['per_kg_cents'] ?? '0'))),
+            'free_threshold_cents' => max(0, self::toInt((string) ($in['free_threshold_cents'] ?? '0'))),
+            'sort_order' => self::toInt((string) ($in['sort_order'] ?? '0')),
+            'enabled' => array_key_exists('enabled', $in) ? (empty($in['enabled']) ? 0 : 1) : 1,
+        ]);
+        return (array) self::shippingZone($siteId, $id);
+    }
+
+    public static function updateShippingZone(string $siteId, string $id, array $in): array
+    {
+        $row = self::shippingZone($siteId, $id);
+        if (!$row) {
+            throw new HttpError('分区不存在', 404, 'SHOP_ZONE_NOT_FOUND');
+        }
+        $patch = [];
+        if (array_key_exists('name', $in)) {
+            $n = trim((string) $in['name']);
+            if ($n === '') {
+                throw new HttpError('分区名称不能为空', 422, 'SHOP_ZONE_NAME_REQUIRED');
+            }
+            $patch['name'] = mb_substr($n, 0, 60);
+        }
+        if (array_key_exists('cities', $in)) {
+            $patch['cities'] = mb_substr(self::cleanCities($in['cities']), 0, 1000);
+        }
+        if (array_key_exists('mode', $in)) {
+            $m = (string) $in['mode'];
+            $patch['mode'] = in_array($m, self::SHIPPING_MODES, true) ? $m : 'flat';
+        }
+        foreach (['flat_cents', 'per_item_cents', 'per_kg_cents', 'free_threshold_cents'] as $k) {
+            if (array_key_exists($k, $in)) {
+                $patch[$k] = max(0, self::toInt((string) $in[$k]));
+            }
+        }
+        if (array_key_exists('sort_order', $in)) {
+            $patch['sort_order'] = self::toInt((string) $in['sort_order']);
+        }
+        if (array_key_exists('enabled', $in)) {
+            $patch['enabled'] = empty($in['enabled']) ? 0 : 1;
+        }
+        if ($patch !== []) {
+            $patch['updated_at'] = Str::now();
+            Db::update('shop_shipping_zones', $patch, 'id = :id AND site_id = :site_id', ['id' => $id, 'site_id' => $siteId]);
+        }
+        return (array) self::shippingZone($siteId, (string) $row['id']);
+    }
+
+    public static function toggleShippingZone(string $siteId, string $id): array
+    {
+        $row = self::shippingZone($siteId, $id);
+        if (!$row) {
+            throw new HttpError('分区不存在', 404, 'SHOP_ZONE_NOT_FOUND');
+        }
+        $next = empty($row['enabled']) ? 1 : 0;
+        Db::q('UPDATE shop_shipping_zones SET enabled = ?, updated_at = ? WHERE id = ? AND site_id = ?', [$next, Str::now(), (string) $row['id'], $siteId]);
+        return (array) self::shippingZone($siteId, (string) $row['id']);
+    }
+
+    public static function deleteShippingZone(string $siteId, string $id): void
+    {
+        $row = self::shippingZone($siteId, $id);
+        if (!$row) {
+            throw new HttpError('分区不存在', 404, 'SHOP_ZONE_NOT_FOUND');
+        }
+        $now = Str::now();
+        Db::q('UPDATE shop_shipping_zones SET deleted_at = ?, updated_at = ? WHERE id = ? AND site_id = ?', [$now, $now, (string) $row['id'], $siteId]);
+    }
+
+    /** 解析运费分区：先按城市匹配（有城市列表的区），再回落默认区（城市列表为空）；都没有返回 null */
+    public static function resolveShippingZone(string $siteId, string $city = ''): ?array
+    {
+        $city = trim($city);
+        $default = null;
+        foreach (self::shippingZones($siteId, true) as $zone) {
+            $cities = self::cleanCities((string) ($zone['cities'] ?? ''));
+            if ($cities === '') {
+                if ($default === null) {
+                    $default = $zone;
+                }
+                continue;
+            }
+            if ($city === '') {
+                continue;
+            }
+            foreach (explode(',', $cities) as $zc) {
+                $zc = trim($zc);
+                if ($zc === '') {
+                    continue;
+                }
+                if (mb_stripos($city, $zc) !== false || mb_stripos($zc, $city) !== false) {
+                    return $zone;
+                }
+            }
+        }
+        return $default;
+    }
+
+    /** 分区/全局运费计算（分）。$weightGrams 为订单总重量（克）；$itemCount 为总件数 */
+    public static function shippingCents(string $siteId, int $itemsTotalCents, int $itemCount = 1, int $weightGrams = 0, string $city = ''): int
+    {
+        $zone = self::resolveShippingZone($siteId, $city);
+        if ($zone !== null) {
+            return self::zoneShippingCents($zone, $itemsTotalCents, $itemCount, $weightGrams);
+        }
         $s = self::settings($siteId);
-        $mode = (string) $s['shipping_mode'];
+        $cfg = [
+            'mode' => (string) $s['shipping_mode'],
+            'flat_cents' => (int) $s['shipping_flat_cents'],
+            'per_item_cents' => (int) $s['shipping_per_item_cents'],
+            'per_kg_cents' => (int) $s['shipping_weight_per_kg_cents'],
+            'free_threshold_cents' => (int) $s['free_threshold_cents'],
+        ];
+        return self::zoneShippingCents($cfg, $itemsTotalCents, $itemCount, $weightGrams);
+    }
+
+    /** 按配置（分区或站点设置）算运费 */
+    private static function zoneShippingCents(array $cfg, int $itemsTotalCents, int $itemCount, int $weightGrams): int
+    {
+        $mode = (string) ($cfg['mode'] ?? 'flat');
         switch ($mode) {
             case 'free':
                 return 0;
             case 'per_item':
-                return (int) $s['shipping_per_item_cents'] * max(1, $itemCount);
+                return (int) ($cfg['per_item_cents'] ?? 0) * max(1, $itemCount);
+            case 'weight':
+                if ($weightGrams <= 0) {
+                    return (int) ($cfg['flat_cents'] ?? 0);
+                }
+                return (int) round($weightGrams / 1000 * (int) ($cfg['per_kg_cents'] ?? 0));
             case 'threshold_free':
-                $threshold = (int) $s['free_threshold_cents'];
+                $threshold = (int) ($cfg['free_threshold_cents'] ?? 0);
                 if ($threshold > 0 && $itemsTotalCents >= $threshold) {
                     return 0;
                 }
-                return (int) $s['shipping_flat_cents'];
+                return (int) ($cfg['flat_cents'] ?? 0);
             case 'flat':
             default:
-                return (int) $s['shipping_flat_cents'];
+                return (int) ($cfg['flat_cents'] ?? 0);
         }
+    }
+
+    /** 运费模式（分区或站点设置），用于下单后按折后小计复算 threshold_free */
+    private static function shippingModeFor(string $siteId, string $city, int &$thresholdOut): string
+    {
+        $zone = self::resolveShippingZone($siteId, $city);
+        if ($zone !== null) {
+            $thresholdOut = (int) ($zone['free_threshold_cents'] ?? 0);
+            return (string) ($zone['mode'] ?? 'flat');
+        }
+        $s = self::settings($siteId);
+        $thresholdOut = (int) ($s['free_threshold_cents'] ?? 0);
+        return (string) ($s['shipping_mode'] ?? 'flat');
     }
 
     /* ---------------- 税费 ---------------- */
@@ -1375,17 +1567,17 @@ final class Shop
         }
         $discount = (int) $cv['discount_cents'];
         $itemCount = 0;
+        $weightGrams = 0;
         foreach ($cart['lines'] as $line) {
             $itemCount += (int) $line['qty'];
+            $weightGrams += (int) ($line['weight_g'] ?? 0) * (int) $line['qty'];
         }
-        $shipping = self::shippingCents($siteId, $itemsTotal, $itemCount);
+        $shipping = self::shippingCents($siteId, $itemsTotal, $itemCount, $weightGrams, $city);
         // 免邮门槛按折后小计再算一次（threshold_free 模式）
-        $mode = (string) self::settings($siteId)['shipping_mode'];
-        if ($mode === 'threshold_free') {
-            $th = (int) self::settings($siteId)['free_threshold_cents'];
-            if ($th > 0 && ($itemsTotal - $discount) >= $th) {
-                $shipping = 0;
-            }
+        $th = 0;
+        $mode = self::shippingModeFor($siteId, $city, $th);
+        if ($mode === 'threshold_free' && $th > 0 && ($itemsTotal - $discount) >= $th) {
+            $shipping = 0;
         }
         $tax = self::taxCents($siteId, max(0, $itemsTotal - $discount));
         $total = max(0, $itemsTotal - $discount + (self::taxInclusive($siteId) ? 0 : $tax) + $shipping);
