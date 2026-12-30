@@ -342,6 +342,7 @@ $shopTools = [
     'shop_orders_list', 'shop_order_get', 'shop_order_set_status', 'shop_order_refund', 'shop_settings_get', 'shop_settings_set',
     'shop_categories_list', 'shop_category_create', 'shop_category_update', 'shop_category_toggle', 'shop_category_delete',
     'shop_shipping_zones_list', 'shop_shipping_zone_create', 'shop_shipping_zone_update', 'shop_shipping_zone_toggle', 'shop_shipping_zone_delete',
+    'shop_inventory_adjust',
 ];
 foreach ($shopTools as $name) {
     ok('tools/list 含 ' . $name, isset($tools[$name]));
@@ -509,6 +510,13 @@ ok('shop_settings_set 支付网关', ($gwSet['settings']['payment_gateway'] ?? '
 $gwGet = mcpTool($mcpUrl, $basic, 'shop_settings_get');
 ok('shop_settings_get 支付网关', ($gwGet['settings']['payment_gateway'] ?? '') === 'cod');
 mcpTool($mcpUrl, $basic, 'shop_settings_set', ['payment_gateway' => 'manual']);
+
+$invP = mcpTool($mcpUrl, $basic, 'shop_product_create', ['name' => 'MCP 库存', 'stock' => 2, 'low_stock_threshold' => 5, 'allow_backorder' => true]);
+$invId = (string) ($invP['product']['id'] ?? '');
+ok('shop_product_create 库存字段', $invId !== '' && ($invP['product']['low_stock_threshold'] ?? 0) === 5 && ($invP['product']['allow_backorder'] ?? false) === true, json_encode($invP, JSON_UNESCAPED_UNICODE));
+$invAdj = mcpTool($mcpUrl, $basic, 'shop_inventory_adjust', ['product_id' => $invId, 'delta' => 8, 'reason' => 'MCP 入库']);
+ok('shop_inventory_adjust', ($invAdj['stock_after'] ?? -1) === 10 && ($invAdj['target'] ?? '') === 'product', json_encode($invAdj, JSON_UNESCAPED_UNICODE));
+mcpTool($mcpUrl, $basic, 'shop_product_delete', ['id' => $invId]);
 $ord404 = mcpTool($mcpUrl, $basic, 'shop_order_get', ['id' => 'no-such-order']);
 ok('shop_order_get 不存在订单 404', isset($ord404['__error']), json_encode($ord404, JSON_UNESCAPED_UNICODE));
 

@@ -226,6 +226,8 @@ final class Shop
             'product_type' => mb_substr(trim((string) ($in['product_type'] ?? '')), 0, 40),
             'tags_json' => json_encode(self::cleanTags($in['tags'] ?? []), JSON_UNESCAPED_UNICODE),
             'vendor' => mb_substr(trim((string) ($in['vendor'] ?? '')), 0, 60),
+            'low_stock_threshold' => max(0, self::toInt((string) ($in['low_stock_threshold'] ?? '0'))),
+            'allow_backorder' => !empty($in['allow_backorder']) ? 1 : 0,
             'enabled' => array_key_exists('enabled', $in) ? (empty($in['enabled']) ? 0 : 1) : 1,
             'sort_order' => self::toInt((string) ($in['sort_order'] ?? '0')),
         ]);
@@ -308,6 +310,12 @@ final class Shop
         }
         if (array_key_exists('vendor', $in)) {
             $patch['vendor'] = mb_substr(trim((string) $in['vendor']), 0, 60);
+        }
+        if (array_key_exists('low_stock_threshold', $in)) {
+            $patch['low_stock_threshold'] = max(0, self::toInt((string) $in['low_stock_threshold']));
+        }
+        if (array_key_exists('allow_backorder', $in)) {
+            $patch['allow_backorder'] = empty($in['allow_backorder']) ? 0 : 1;
         }
         if ($patch !== []) {
             $patch['updated_at'] = Str::now();
@@ -1778,20 +1786,30 @@ final class Shop
                         throw new HttpError('变体不可用：' . $line['name'], 422, 'SHOP_VARIANT_UNAVAILABLE');
                     }
                     if ((int) $v['stock'] >= 0) {
-                        $upd = $pdo->prepare('UPDATE shop_product_variants SET stock = stock - ?, updated_at = ? WHERE id = ? AND site_id = ? AND (stock = -1 OR stock >= ?)');
-                        $upd->execute([$qty, Str::now(), $vid, $siteId, $qty]);
-                        if ((int) $upd->rowCount() === 0) {
-                            throw new HttpError('库存不足：' . $line['name'], 422, 'SHOP_STOCK_SHORT');
+                        if ((int) ($p['allow_backorder'] ?? 0) === 1) {
+                            $pdo->prepare('UPDATE shop_product_variants SET stock = stock - ?, updated_at = ? WHERE id = ? AND site_id = ?')
+                                ->execute([$qty, Str::now(), $vid, $siteId]);
+                        } else {
+                            $upd = $pdo->prepare('UPDATE shop_product_variants SET stock = stock - ?, updated_at = ? WHERE id = ? AND site_id = ? AND (stock = -1 OR stock >= ?)');
+                            $upd->execute([$qty, Str::now(), $vid, $siteId, $qty]);
+                            if ((int) $upd->rowCount() === 0) {
+                                throw new HttpError('库存不足：' . $line['name'], 422, 'SHOP_STOCK_SHORT');
+                            }
                         }
                     }
                     continue;
                 }
                 $st = (int) $p['stock'];
                 if ($st >= 0) {
-                    $upd = $pdo->prepare('UPDATE shop_products SET stock = stock - ?, updated_at = ? WHERE id = ? AND site_id = ? AND (stock = -1 OR stock >= ?)');
-                    $upd->execute([$qty, Str::now(), $pid, $siteId, $qty]);
-                    if ((int) $upd->rowCount() === 0) {
-                        throw new HttpError('库存不足：' . $line['name'], 422, 'SHOP_STOCK_SHORT');
+                    if ((int) ($p['allow_backorder'] ?? 0) === 1) {
+                        $pdo->prepare('UPDATE shop_products SET stock = stock - ?, updated_at = ? WHERE id = ? AND site_id = ?')
+                            ->execute([$qty, Str::now(), $pid, $siteId]);
+                    } else {
+                        $upd = $pdo->prepare('UPDATE shop_products SET stock = stock - ?, updated_at = ? WHERE id = ? AND site_id = ? AND (stock = -1 OR stock >= ?)');
+                        $upd->execute([$qty, Str::now(), $pid, $siteId, $qty]);
+                        if ((int) $upd->rowCount() === 0) {
+                            throw new HttpError('库存不足：' . $line['name'], 422, 'SHOP_STOCK_SHORT');
+                        }
                     }
                 }
             }
@@ -2077,6 +2095,68 @@ final class Shop
             Db::update('shop_orders', $patch, 'id = :id AND site_id = :site_id', ['id' => (string) $order['id'], 'site_id' => $siteId]);
         }
         return self::order($siteId, (string) $order['id']);
+    }
+
+    /* ---------------- 库存调整 / 流水 / 低库存 ---------------- */
+
+    /** 调整库存（商品或变体），写流水；返回 log / stock_after / target */
+    public static function adjustStock(string $siteId, string $productId, int $delta, string $reason = '', string $createdBy = '', string $variantId = ''): array
+    {
+        if ($delta === 0) {
+            throw new HttpError('库存变动量不能为 0', 422, 'SHOP_STOCK_DELTA_INVALID');
+        }
+        $now = Str::now();
+        if ($variantId !== '') {
+            $v = self::variant($siteId, $variantId);
+            if (!$v || (string) $v['product_id'] !== $productId) {
+                throw new HttpError('变体不存在', 404, 'SHOP_VARIANT_NOT_FOUND');
+            }
+            $base = (int) $v['stock'] < 0 ? 0 : (int) $v['stock'];
+            $after = $base + $delta;
+            Db::q('UPDATE shop_product_variants SET stock = ?, updated_at = ? WHERE id = ? AND site_id = ?', [$after, $now, $variantId, $siteId]);
+            $target = 'variant:' . $variantId;
+        } else {
+            $p = self::get($siteId, $productId);
+            if (!$p) {
+                throw new HttpError('商品不存在', 404, 'SHOP_NOT_FOUND');
+            }
+            $base = (int) $p['stock'] < 0 ? 0 : (int) $p['stock'];
+            $after = $base + $delta;
+            Db::q('UPDATE shop_products SET stock = ?, updated_at = ? WHERE id = ? AND site_id = ?', [$after, $now, $productId, $siteId]);
+            $target = 'product';
+        }
+        $id = Str::ulid();
+        Db::insert('shop_inventory_logs', [
+            'id' => $id,
+            'site_id' => $siteId,
+            'product_id' => $productId,
+            'variant_id' => $variantId,
+            'delta' => $delta,
+            'stock_after' => $after,
+            'reason' => mb_substr(trim($reason), 0, 200),
+            'created_by' => mb_substr($createdBy, 0, 100),
+            'created_at' => $now,
+        ]);
+        return [
+            'log' => (array) Db::one('SELECT * FROM shop_inventory_logs WHERE id = ?', [$id]),
+            'stock_after' => $after,
+            'target' => $target,
+        ];
+    }
+
+    /** 库存调整流水（倒序） */
+    public static function inventoryLogs(string $siteId, string $productId): array
+    {
+        return Db::all('SELECT * FROM shop_inventory_logs WHERE site_id = ? AND product_id = ? ORDER BY created_at DESC', [$siteId, $productId]);
+    }
+
+    /** 低库存商品（阈值 > 0 且 0 <= stock <= 阈值） */
+    public static function lowStockProducts(string $siteId): array
+    {
+        return Db::all(
+            'SELECT * FROM shop_products WHERE site_id = ? AND deleted_at IS NULL AND low_stock_threshold > 0 AND stock >= 0 AND stock <= low_stock_threshold ORDER BY stock ASC',
+            [$siteId]
+        );
     }
 
     /** 订单分页查询（状态/关键词），返回 items/total/page/pages */

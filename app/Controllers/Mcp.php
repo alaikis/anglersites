@@ -1046,6 +1046,8 @@ MD;
                     'currency' => $str('币种符号，默认站点设置 currency（CNY）'),
                     'sku' => $str('SKU（可选）'),
                     'stock' => $str('库存，-1=不限量，默认 -1'),
+                    'low_stock_threshold' => $str('低库存预警阈值（0=不预警）'),
+                    'allow_backorder' => $bool('允许缺货下单（backorder）'),
                     'weight_g' => $str('重量克（可选，0）'),
                     'attrs' => ['type' => 'object', 'description' => '规格键值（颜色/尺码等），≤12 项', 'additionalProperties' => ['type' => 'string']],
                     'images' => ['type' => 'array', 'description' => '商品图片（首张为主图）；元素为媒体 id 字符串或 {id, alt} 对象，≤20 张', 'items' => ['type' => 'object', 'properties' => ['id' => ['type' => 'string'], 'alt' => ['type' => 'string']]]],
@@ -1072,6 +1074,8 @@ MD;
                     'currency' => $str('币种符号'),
                     'sku' => $str('SKU'),
                     'stock' => $str('库存，-1=不限量'),
+                    'low_stock_threshold' => $str('低库存预警阈值'),
+                    'allow_backorder' => $bool('允许缺货下单'),
                     'weight_g' => $str('重量克'),
                     'attrs' => ['type' => 'object', 'description' => '规格键值', 'additionalProperties' => ['type' => 'string']],
                     'images' => ['type' => 'array', 'description' => '商品图片（首张为主图）；元素为媒体 id 字符串或 {id, alt} 对象，≤20 张', 'items' => ['type' => 'object', 'properties' => ['id' => ['type' => 'string'], 'alt' => ['type' => 'string']]]],
@@ -1098,12 +1102,22 @@ MD;
                 'inputSchema' => $obj(['id' => $str('商品 ID')], ['id']),
             ],
             [
+                'name' => 'shop_inventory_adjust',
+                'description' => '调整商品/变体库存并写流水（delta 正负均可；variant_id 可选）',
+                'scope' => 'site:write',
+                'inputSchema' => $obj([
+                    'product_id' => $str('商品 ID'),
+                    'variant_id' => $str('变体 ID（可选）'),
+                    'delta' => $str('变动量（整数，正负均可）'),
+                    'reason' => $str('原因（可选）'),
+                ], ['product_id', 'delta']),
+            ],
+            [
                 'name' => 'shop_categories_list',
                 'description' => '列出站点商品分类（未删；树形展平，含 depth/parent_id）',
                 'scope' => 'site:read',
                 'inputSchema' => $obj(),
-            ],
-            [
+            ],            [
                 'name' => 'shop_category_create',
                 'description' => '新建商品分类（可设父分类/排序/启用）',
                 'scope' => 'site:write',
@@ -2467,10 +2481,13 @@ MD;
                     throw new HttpError('缺少商品 ID', 422, 'VALIDATION');
                 }
                 $patch = [];
-                foreach (['name', 'summary', 'body_html', 'price_cents', 'currency', 'sku', 'stock', 'weight_g', 'sort_order', 'product_type', 'vendor'] as $k) {
+                foreach (['name', 'summary', 'body_html', 'price_cents', 'currency', 'sku', 'stock', 'weight_g', 'sort_order', 'product_type', 'vendor', 'low_stock_threshold'] as $k) {
                     if (array_key_exists($k, $in)) {
                         $patch[$k] = (string) $in[$k];
                     }
+                }
+                if (array_key_exists('allow_backorder', $in)) {
+                    $patch['allow_backorder'] = !empty($in['allow_backorder']);
                 }
                 if (array_key_exists('tags', $in)) {
                     $patch['tags'] = is_array($in['tags']) ? $in['tags'] : (string) $in['tags'];
@@ -2517,6 +2534,15 @@ MD;
                 Shop::delete($sid, $id);
                 Audit::log('shop.product.mcp_delete', $sid, 'shop_product', $id);
                 return ['ok' => true];
+
+            case 'shop_inventory_adjust':
+                $pid = trim((string) ($in['product_id'] ?? ''));
+                if ($pid === '') {
+                    throw new HttpError('缺少商品 ID', 422, 'VALIDATION');
+                }
+                $res = Shop::adjustStock($sid, $pid, (int) ($in['delta'] ?? 0), (string) ($in['reason'] ?? ''), '', (string) ($in['variant_id'] ?? ''));
+                Audit::log('shop.inventory.mcp_adjust', $sid, 'shop_product', $pid, ['delta' => (int) ($in['delta'] ?? 0)]);
+                return ['ok' => true, 'stock_after' => $res['stock_after'], 'target' => $res['target'], 'log' => $res['log']];
 
             case 'shop_categories_list':
                 $rows = Shop::categoryFlat($sid, false);
@@ -3830,6 +3856,8 @@ MD;
             'product_type' => (string) ($p['product_type'] ?? ''),
             'tags' => Shop::tags($p),
             'vendor' => (string) ($p['vendor'] ?? ''),
+            'low_stock_threshold' => (int) ($p['low_stock_threshold'] ?? 0),
+            'allow_backorder' => (bool) ($p['allow_backorder'] ?? false),
             'options' => Shop::options($p),
             'variants' => array_map(static fn(array $v): array => [
                 'id' => (string) $v['id'],

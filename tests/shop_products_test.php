@@ -828,6 +828,30 @@ ok('后台发票页 200 含商品行与合计', $inv['status'] === 200 && str_co
 $ordListPage = http2('GET', $base . '/admin/s/' . $slug . '/shop/orders?q=' . rawurlencode((string) $ordNote['order_no']), array_merge($host, [$cookie, 'Host: ' . $domain]));
 ok('后台订单列表搜索', $ordListPage['status'] === 200 && str_contains($ordListPage['body'], (string) $ordNote['order_no']));
 
+// ------------------------------------------------------------ 库存增强（S13）
+$pLow = Shop::create($siteId, ['name' => '低库存商品', 'price_cents' => '1000', 'stock' => '2', 'enabled' => '1', 'low_stock_threshold' => '5']);
+ok('低库存商品被识别', count(array_filter(Shop::lowStockProducts($siteId), static fn($p) => (string) $p['id'] === (string) $pLow['id'])) === 1);
+$adj = Shop::adjustStock($siteId, (string) $pLow['id'], 10, '采购入库', 'admin@example.test');
+ok('调整库存写流水', (int) Shop::get($siteId, (string) $pLow['id'])['stock'] === 12 && (int) $adj['stock_after'] === 12 && (string) $adj['log']['reason'] === '采购入库');
+ok('库存流水列表', count(Shop::inventoryLogs($siteId, (string) $pLow['id'])) === 1);
+$adjErr = null;
+try {
+    Shop::adjustStock($siteId, (string) $pLow['id'], 0);
+} catch (HttpError $e) {
+    $adjErr = $e;
+}
+ok('库存变动量 0 被拦', $adjErr instanceof HttpError && $adjErr->errorCode === 'SHOP_STOCK_DELTA_INVALID');
+$pBack = Shop::create($siteId, ['name' => '缺货可订', 'price_cents' => '500', 'stock' => '0', 'enabled' => '1', 'allow_backorder' => '1']);
+unset($_COOKIE['ac_shop_cart']);
+Shop::add($siteId, (string) $pBack['id'], 3);
+$ordBack = Shop::checkout($siteId, ['name' => '缺货买家', 'email' => 'back-' . $stamp . '@example.test']);
+ok('backorder 允许缺货下单且库存变负', (int) Shop::get($siteId, (string) $pBack['id'])['stock'] === -3, 'stock=' . (int) Shop::get($siteId, (string) $pBack['id'])['stock']);
+$pLow2 = Shop::create($siteId, ['name' => 'HTTP 低库存', 'price_cents' => '100', 'stock' => '1', 'enabled' => '1', 'low_stock_threshold' => '3']);
+$r = $mkPost('/admin/s/' . $slug . '/shop/products/' . rawurlencode((string) $pLow2['id']) . '/stock', ['delta' => '4', 'reason' => 'HTTP 入库']);
+ok('后台库存调整走 PRG', $r['status'] === 303 && (int) Shop::get($siteId, (string) $pLow2['id'])['stock'] === 5, 'status=' . $r['status']);
+$prodListLow = http2('GET', $base . '/admin/s/' . $slug . '/shop/products', array_merge($host, [$cookie, 'Host: ' . $domain]));
+ok('后台商品列表显示低库存标记', str_contains($prodListLow['body'], '低库存'));
+
 // ------------------------------------------------------------ 汇总
 fwrite(STDOUT, "\n---- {$pass} passed, {$fail} failed ----\n");
 if ($fail > 0) {

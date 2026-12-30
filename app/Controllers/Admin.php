@@ -6023,6 +6023,7 @@ final class Admin
             'categories' => Shop::categoryFlat($sid, false),
             'categoryId' => $catId,
             'filters' => $filters,
+            'lowStockCount' => count(Shop::lowStockProducts($sid)),
         ], $c, '商品'));
     }
 
@@ -6074,6 +6075,7 @@ final class Admin
             'categories' => Shop::categoryFlat($sid, false),
             'options' => Shop::options($product),
             'matrix' => Shop::variantMatrix($product),
+            'logs' => Shop::inventoryLogs($sid, (string) $product['id']),
         ], $c, '编辑商品'));
     }
 
@@ -6233,9 +6235,33 @@ final class Admin
             'product_type' => (string) ($in['product_type'] ?? ''),
             'tags' => (string) ($in['tags'] ?? ''),
             'vendor' => (string) ($in['vendor'] ?? ''),
+            'low_stock_threshold' => (string) ($in['low_stock_threshold'] ?? '0'),
+            'allow_backorder' => !empty($in['allow_backorder']),
             'options' => $options,
             'variants' => $variants,
         ];
+    }
+
+    /** 库存调整：POST delta + reason（可选 variant_id） */
+    public static function shopProductStock(array $args): void
+    {
+        $c = self::ctx((string) $args['site'], 'shop-products');
+        Auth::assertCsrf();
+        $sid = (string) $c['site']['id'];
+        $in = Req::body();
+        try {
+            Shop::adjustStock(
+                $sid,
+                (string) $args['id'],
+                (int) ($in['delta'] ?? 0),
+                (string) ($in['reason'] ?? ''),
+                (string) ($c['user']['email'] ?? ''),
+                (string) ($in['variant_id'] ?? '')
+            );
+            self::go((string) $c['site']['slug'], '/shop/products/' . rawurlencode((string) $args['id']), '库存已调整');
+        } catch (HttpError $e) {
+            self::go((string) $c['site']['slug'], '/shop/products/' . rawurlencode((string) $args['id']), '', $e->getMessage());
+        }
     }
 
     /* ---------------- 商城：商品分类 ---------------- */

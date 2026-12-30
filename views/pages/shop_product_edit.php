@@ -18,6 +18,7 @@ $categories = is_array($categories ?? null) ? $categories : [];
 $categoryId = (string) ($product['category_id'] ?? '');
 $options = is_array($options ?? null) ? $options : [];
 $matrix = is_array($matrix ?? null) ? $matrix : [];
+$logs = is_array($logs ?? null) ? $logs : [];
 ?>
 <div class="page-head">
   <div>
@@ -75,9 +76,20 @@ $matrix = is_array($matrix ?? null) ? $matrix : [];
     </div>
     <div class="grid-2">
       <div class="field">
-        <label for="p-weight">重量（克，运费按重计费用）</label>
-        <input type="number" id="p-weight" name="weight_g" value="<?= Str::h($weight) ?>" min="0">
+        <label for="p-sort">排序（小先出）</label>
+        <input type="number" id="p-sort" name="sort_order" value="<?= Str::h($sort) ?>">
       </div>
+      <div class="field">
+        <label for="p-low">低库存预警阈值（0 = 不预警）</label>
+        <input type="number" id="p-low" name="low_stock_threshold" value="<?= (int) ($product['low_stock_threshold'] ?? 0) ?>" min="0">
+      </div>
+    </div>
+    <div class="field">
+      <label class="row" style="gap:var(--s2)">
+        <input type="checkbox" name="allow_backorder" value="1" <?= !empty($product['allow_backorder']) ? 'checked' : '' ?>>
+        <span>允许缺货下单（backorder，库存可为负）</span>
+      </label>
+    </div>
       <div class="field">
         <label for="p-sort">排序（小先出）</label>
         <input type="number" id="p-sort" name="sort_order" value="<?= Str::h($sort) ?>">
@@ -194,3 +206,39 @@ $matrix = is_array($matrix ?? null) ? $matrix : [];
     <a class="btn" href="<?= $base ?>/shop/products">取消</a>
   </div>
 </form>
+
+<?php if ($isEdit): ?>
+<div class="card" style="margin-top:var(--s4)">
+  <div class="card-head"><h2>库存调整</h2></div>
+  <div class="card-pad">
+    <form method="post" action="<?= $base ?>/shop/products/<?= rawurlencode((string) $product['id']) ?>/stock" class="row" style="gap:var(--s2);align-items:flex-end;flex-wrap:wrap">
+      <input type="hidden" name="_csrf" value="<?= Str::h(Auth::csrf()) ?>">
+      <label class="field" style="min-width:120px">变动量（+/-）
+        <input type="number" name="delta" required step="1" placeholder="如 10 或 -3">
+      </label>
+      <label class="field" style="min-width:200px">原因
+        <input type="text" name="reason" maxlength="200" placeholder="如 采购入库 / 盘点">
+      </label>
+      <button class="btn btn-primary btn-sm" type="submit">调整库存</button>
+    </form>
+    <?php if ($logs): ?>
+      <table style="margin-top:var(--s3)">
+        <thead><tr><th>时间</th><th style="width:80px">变动</th><th style="width:80px">结余</th><th>原因</th><th style="width:120px">操作人</th></tr></thead>
+        <tbody>
+        <?php foreach ($logs as $lg): ?>
+          <tr>
+            <td class="mono muted" style="font-size:12px"><?= Str::h((string) $lg['created_at']) ?></td>
+            <td class="mono"><?= ((int) $lg['delta']) > 0 ? '+' : '' ?><?= (int) $lg['delta'] ?></td>
+            <td class="mono"><?= (int) $lg['stock_after'] ?></td>
+            <td><?= Str::h((string) $lg['reason']) ?: '—' ?></td>
+            <td class="muted" style="font-size:12px"><?= Str::h((string) $lg['created_by']) ?: '—' ?></td>
+          </tr>
+        <?php endforeach; ?>
+        </tbody>
+      </table>
+    <?php else: ?>
+      <div class="muted" style="font-size:13px;margin-top:var(--s3)">暂无库存调整记录。</div>
+    <?php endif; ?>
+  </div>
+</div>
+<?php endif; ?>

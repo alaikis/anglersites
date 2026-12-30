@@ -262,6 +262,7 @@ $r->get('/admin/s/{site}/shop/products/{id}', [Admin::class, 'shopProductEdit'])
 $r->post('/admin/s/{site}/shop/products/{id}', [Admin::class, 'shopProductUpdate']);
 $r->post('/admin/s/{site}/shop/products/{id}/toggle', [Admin::class, 'shopProductToggle']);
 $r->post('/admin/s/{site}/shop/products/{id}/delete', [Admin::class, 'shopProductDelete']);
+$r->post('/admin/s/{site}/shop/products/{id}/stock', [Admin::class, 'shopProductStock']);
 $r->get('/admin/s/{site}/shop/categories', [Admin::class, 'shopCategories']);
 $r->get('/admin/s/{site}/shop/categories/new', [Admin::class, 'shopCategoryNew']);
 $r->post('/admin/s/{site}/shop/categories/new', [Admin::class, 'shopCategoryStore']);

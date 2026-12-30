@@ -18,6 +18,7 @@ foreach ($categories as $c) {
   <div>
     <h1>商品</h1>
     <div class="sub">商品目录（WooCommerce 式独立商品模型）；购物车 / 订单 / 优惠券在后续交付拆分中接入。</div>
+    <?php if ((int) ($lowStockCount ?? 0) > 0): ?><div class="sub" style="color:#b45309">低库存预警：<?= (int) $lowStockCount ?> 个商品</div><?php endif; ?>
   </div>
   <div class="row">
     <a class="btn btn-sm" href="<?= $base ?>/shop/categories">分类</a>
@@ -93,7 +94,12 @@ foreach ($categories as $c) {
           <td class="mono"><?= Str::h(Shop::priceLabel($p, $currency)) ?></td>
           <td class="muted" style="font-size:13px"><?= $pc !== null ? Str::h((string) $pc['name']) : '—' ?></td>
           <td class="mono muted"><?= Str::h((string) ($p['sku'] !== '' ? $p['sku'] : '—')) ?></td>
-          <td><?= (int) $p['stock'] < 0 ? '<span class="muted">不限</span>' : (int) $p['stock'] ?></td>
+          <td>
+            <?php $st = (int) $p['stock']; $low = (int) ($p['low_stock_threshold'] ?? 0); ?>
+            <?= $st < 0 ? '<span class="muted">不限</span>' : $st ?>
+            <?php if ($low > 0 && $st >= 0 && $st <= $low): ?><span class="badge badge-warn" style="margin-left:6px">低库存</span><?php endif; ?>
+            <?php if (!empty($p['allow_backorder'])): ?><span class="badge badge-muted" style="margin-left:6px">缺货可订</span><?php endif; ?>
+          </td>
           <td><?= (int) $p['enabled'] ? Views::orderBadge('active') : Views::orderBadge('cancelled') ?></td>
           <td>
             <div class="row" style="gap:var(--s2)">
