@@ -436,6 +436,14 @@ $metaUpd = mcpTool($mcpUrl, $basic, 'shop_product_update', ['id' => $metaId, 'ta
 ok('shop_product_update 改元信息', ($metaUpd['product']['tags'] ?? []) === ['清仓'] && ($metaUpd['product']['vendor'] ?? '') === '森田2', json_encode($metaUpd, JSON_UNESCAPED_UNICODE));
 mcpTool($mcpUrl, $basic, 'shop_product_delete', ['id' => $metaId]);
 
+$sortProd = mcpTool($mcpUrl, $basic, 'shop_product_create', ['name' => 'MCP 排序', 'price_cents' => 700]);
+$sortProdId = (string) ($sortProd['product']['id'] ?? '');
+$sortList = mcpTool($mcpUrl, $basic, 'shop_products_list', ['q' => 'MCP 排序', 'min_price_cents' => '600', 'max_price_cents' => '800', 'sort' => 'price_asc']);
+ok('shop_products_list 支持价格区间与排序', ($sortList['count'] ?? 0) === 1 && ($sortList['products'][0]['id'] ?? '') === $sortProdId, json_encode($sortList, JSON_UNESCAPED_UNICODE));
+$sortNone = mcpTool($mcpUrl, $basic, 'shop_products_list', ['q' => 'MCP 排序', 'min_price_cents' => '800']);
+ok('shop_products_list 价格区间排除', ($sortNone['count'] ?? 0) === 0, json_encode($sortNone, JSON_UNESCAPED_UNICODE));
+mcpTool($mcpUrl, $basic, 'shop_product_delete', ['id' => $sortProdId]);
+
 $cpn = mcpTool($mcpUrl, $basic, 'shop_coupon_create', [
     'code' => 'MCPDEAL', 'type' => 'percent', 'value' => '20', 'min_total_cents' => '1000',
 ]);

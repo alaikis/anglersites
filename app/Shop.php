@@ -84,8 +84,11 @@ final class Shop
         $vendor = trim((string) ($filters['vendor'] ?? ''));
         $type = trim((string) ($filters['type'] ?? ''));
         $q = trim((string) ($filters['q'] ?? ''));
-        if ($tag !== '' || $vendor !== '' || $type !== '' || $q !== '') {
-            $rows = array_values(array_filter($rows, static function (array $p) use ($tag, $vendor, $type, $q): bool {
+        $min = isset($filters['min_price_cents']) && $filters['min_price_cents'] !== '' ? (int) $filters['min_price_cents'] : null;
+        $max = isset($filters['max_price_cents']) && $filters['max_price_cents'] !== '' ? (int) $filters['max_price_cents'] : null;
+        $sort = trim((string) ($filters['sort'] ?? ''));
+        if ($tag !== '' || $vendor !== '' || $type !== '' || $q !== '' || $min !== null || $max !== null) {
+            $rows = array_values(array_filter($rows, static function (array $p) use ($tag, $vendor, $type, $q, $min, $max): bool {
                 if ($tag !== '' && !in_array(mb_strtolower($tag), array_map('mb_strtolower', self::tags($p)), true)) {
                     return false;
                 }
@@ -102,10 +105,55 @@ final class Shop
                         return false;
                     }
                 }
+                if ($min !== null || $max !== null) {
+                    $price = self::effectivePriceCents($p);
+                    if ($min !== null && $price < $min) {
+                        return false;
+                    }
+                    if ($max !== null && $price > $max) {
+                        return false;
+                    }
+                }
                 return true;
             }));
         }
+        if (in_array($sort, ['price_asc', 'price_desc', 'newest', 'name'], true)) {
+            $priceMap = [];
+            foreach ($rows as $p) {
+                $priceMap[(string) $p['id']] = self::effectivePriceCents($p);
+            }
+            usort($rows, static function (array $a, array $b) use ($sort, $priceMap): int {
+                if ($sort === 'price_asc' || $sort === 'price_desc') {
+                    $cmp = ($priceMap[(string) $a['id']] ?? 0) <=> ($priceMap[(string) $b['id']] ?? 0);
+                    if ($sort === 'price_desc') {
+                        $cmp = -$cmp;
+                    }
+                    return $cmp !== 0 ? $cmp : ((int) ($a['sort_order'] ?? 0) <=> (int) ($b['sort_order'] ?? 0));
+                }
+                if ($sort === 'newest') {
+                    return strcmp((string) ($b['created_at'] ?? ''), (string) ($a['created_at'] ?? ''));
+                }
+                return strcmp((string) ($a['name'] ?? ''), (string) ($b['name'] ?? ''));
+            });
+        }
         return $rows;
+    }
+
+    /** 商品有效价（分）：有启用变体取最低变体价（继承=商品价），否则商品价 */
+    public static function effectivePriceCents(array $product): int
+    {
+        $base = (int) ($product['price_cents'] ?? 0);
+        if (self::options($product) === []) {
+            return $base;
+        }
+        $min = null;
+        foreach (self::variants((string) ($product['site_id'] ?? ''), (string) ($product['id'] ?? ''), true) as $v) {
+            $p = (int) $v['price_cents'] >= 0 ? (int) $v['price_cents'] : $base;
+            if ($min === null || $p < $min) {
+                $min = $p;
+            }
+        }
+        return $min ?? $base;
     }
 
     /** 按 slug 取商品（未删；$enabledOnly 时要求上架） */
@@ -1555,10 +1603,54 @@ final class Shop
             'vendor' => trim((string) ($args['vendor'] ?? '')),
             'type' => trim((string) ($args['type'] ?? '')),
             'q' => trim((string) ($args['q'] ?? '')),
+            'sort' => trim((string) ($args['sort'] ?? '')),
         ];
+        $minCents = null;
+        $maxCents = null;
+        if (isset($args['min_price_cents']) && is_numeric($args['min_price_cents'])) {
+            $minCents = (int) $args['min_price_cents'];
+        } elseif (isset($args['min']) && is_numeric($args['min'])) {
+            $minCents = self::yuanToCents((string) $args['min']);
+        }
+        if (isset($args['max_price_cents']) && is_numeric($args['max_price_cents'])) {
+            $maxCents = (int) $args['max_price_cents'];
+        } elseif (isset($args['max']) && is_numeric($args['max'])) {
+            $maxCents = self::yuanToCents((string) $args['max']);
+        }
+        if ($minCents !== null) {
+            $filters['min_price_cents'] = $minCents;
+        }
+        if ($maxCents !== null) {
+            $filters['max_price_cents'] = $maxCents;
+        }
         $items = array_slice(self::list($siteId, false, true, $cat !== null ? (string) $cat['id'] : '', $filters), 0, $limit);
+        $controls = '';
+        if (!empty($args['controls'])) {
+            $hidden = '';
+            if ($cat !== null) {
+                $hidden .= '<input type="hidden" name="category" value="' . Str::h((string) $cat['slug']) . '">';
+            }
+            foreach (['tag', 'vendor', 'type'] as $fk) {
+                if ($filters[$fk] !== '') {
+                    $hidden .= '<input type="hidden" name="' . $fk . '" value="' . Str::h($filters[$fk]) . '">';
+                }
+            }
+            $sortOpts = ['default' => '默认排序', 'newest' => '最新', 'price_asc' => '价格从低到高', 'price_desc' => '价格从高到低', 'name' => '名称'];
+            $sortSel = '';
+            foreach ($sortOpts as $sv => $sl) {
+                $sortSel .= '<option value="' . $sv . '"' . (($filters['sort'] === $sv || ($sv === 'default' && $filters['sort'] === '')) ? ' selected' : '') . '>' . Str::h($sl) . '</option>';
+            }
+            $controls = '<form method="get" action="/shop" class="shop-controls" style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:14px">'
+                . $hidden
+                . '<input type="text" name="q" value="' . Str::h($filters['q']) . '" placeholder="搜索商品" style="min-width:180px">'
+                . '<input type="number" name="min" value="' . ($minCents !== null ? number_format($minCents / 100, 2, '.', '') : '') . '" min="0" step="0.01" placeholder="最低价" style="width:100px">'
+                . '<input type="number" name="max" value="' . ($maxCents !== null ? number_format($maxCents / 100, 2, '.', '') : '') . '" min="0" step="0.01" placeholder="最高价" style="width:100px">'
+                . '<select name="sort">' . $sortSel . '</select>'
+                . '<button type="submit" class="btn">筛选</button>'
+                . '</form>';
+        }
         if ($items === []) {
-            return $cat !== null ? '<p style="color:#6b7280">该分类下暂无商品。</p>' : '';
+            return $controls . ($cat !== null ? '<p style="color:#6b7280">该分类下暂无商品。</p>' : '');
         }
         $catMap = [];
         foreach (self::categories($siteId, false) as $c) {
@@ -1615,7 +1707,7 @@ final class Shop
                 . '</a></li>';
         }
         $html .= '</ul>';
-        return $html;
+        return $controls . $html;
     }
 
     /** 商品详情 HTML（[[shop:product <slug>]] 用），含加购按钮 */

@@ -577,6 +577,21 @@ ok('列表按标签过滤渲染', str_contains($metaListHtml, '元信息商品')
 $metaDetail = Shop::productDetailHtml(['id' => $siteId], (string) $pMeta['slug']);
 ok('详情页显示品牌/类型/标签', str_contains($metaDetail, '森田2') && str_contains($metaDetail, '服饰') && str_contains($metaDetail, '#清仓'));
 
+// ------------------------------------------------------------ 搜索/筛选/排序（S5）
+$sLow = Shop::create($siteId, ['name' => '排序商品 低', 'price_cents' => '300', 'stock' => '5', 'enabled' => '1']);
+$sHigh = Shop::create($siteId, ['name' => '排序商品 高', 'price_cents' => '900', 'stock' => '5', 'enabled' => '1']);
+$asc = Shop::list($siteId, false, true, '', ['q' => '排序商品', 'sort' => 'price_asc']);
+ok('价格升序排序', count($asc) === 2 && (string) $asc[0]['id'] === (string) $sLow['id'] && (string) $asc[1]['id'] === (string) $sHigh['id']);
+$desc = Shop::list($siteId, false, true, '', ['q' => '排序商品', 'sort' => 'price_desc']);
+ok('价格降序排序', count($desc) === 2 && (string) $desc[0]['id'] === (string) $sHigh['id']);
+$range = Shop::list($siteId, false, true, '', ['q' => '排序商品', 'min_price_cents' => 500, 'max_price_cents' => 1000]);
+ok('价格区间过滤', count($range) === 1 && (string) $range[0]['id'] === (string) $sHigh['id']);
+$sortHtml = Shop::productsListHtml(['id' => $siteId], ['controls' => 1, 'q' => '排序商品', 'sort' => 'price_desc']);
+ok('列表页渲染搜索/排序控件', str_contains($sortHtml, 'name="q"') && str_contains($sortHtml, 'name="sort"') && str_contains($sortHtml, 'name="min"'));
+ok('列表按价格降序渲染', str_contains($sortHtml, '排序商品 高') && str_contains($sortHtml, '排序商品 低') && strpos($sortHtml, '排序商品 高') < strpos($sortHtml, '排序商品 低'));
+$yuanRange = Shop::productsListHtml(['id' => $siteId], ['q' => '排序商品', 'min' => '5', 'max' => '10']);
+ok('模板参数按元过滤价格区间', str_contains($yuanRange, '排序商品 高') && !str_contains($yuanRange, '排序商品 低'));
+
 // ------------------------------------------------------------ 汇总
 fwrite(STDOUT, "\n---- {$pass} passed, {$fail} failed ----\n");
 if ($fail > 0) {

@@ -1020,6 +1020,9 @@ MD;
                     'tag' => $str('按标签过滤（可选）'),
                     'vendor' => $str('按品牌过滤（可选）'),
                     'type' => $str('按商品类型过滤（可选）'),
+                    'sort' => ['type' => 'string', 'description' => '排序：default/newest/price_asc/price_desc/name', 'enum' => ['default', 'newest', 'price_asc', 'price_desc', 'name']],
+                    'min_price_cents' => $str('最低价（分，可选）'),
+                    'max_price_cents' => $str('最高价（分，可选）'),
                 ]),
             ],
             [
@@ -2342,6 +2345,9 @@ MD;
                     'vendor' => trim((string) ($in['vendor'] ?? '')),
                     'type' => trim((string) ($in['type'] ?? '')),
                     'q' => $q,
+                    'sort' => trim((string) ($in['sort'] ?? '')),
+                    'min_price_cents' => trim((string) ($in['min_price_cents'] ?? '')),
+                    'max_price_cents' => trim((string) ($in['max_price_cents'] ?? '')),
                 ]);
                 return ['count' => count($rows), 'products' => array_map(static fn(array $p): array => [
                     'id' => (string) $p['id'],

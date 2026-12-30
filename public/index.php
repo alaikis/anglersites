@@ -696,6 +696,19 @@ if (!$isReserved) {
                 $args['q'] = $qArg;
                 $title = '搜索：' . $qArg;
             }
+            $minArg = trim((string) (Req::query('min') ?? ''));
+            $maxArg = trim((string) (Req::query('max') ?? ''));
+            $sortArg = trim((string) (Req::query('sort') ?? ''));
+            if ($minArg !== '' && is_numeric($minArg)) {
+                $args['min'] = $minArg;
+            }
+            if ($maxArg !== '' && is_numeric($maxArg)) {
+                $args['max'] = $maxArg;
+            }
+            if ($sortArg !== '') {
+                $args['sort'] = $sortArg;
+            }
+            $args['controls'] = 1;
             if ($catArg !== '') {
                 $args['category'] = $catArg;
                 $cat = Shop::category((string) $site['id'], $catArg);
