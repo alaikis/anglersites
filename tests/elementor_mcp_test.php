@@ -424,6 +424,18 @@ ok('shop_product_update 替换 variants', count($vUpd['product']['variants'] ?? 
 $vDel = mcpTool($mcpUrl, $basic, 'shop_product_delete', ['id' => $vProdId]);
 ok('shop_product_delete 变体商品', ($vDel['ok'] ?? false) === true);
 
+$metaProd = mcpTool($mcpUrl, $basic, 'shop_product_create', [
+    'name' => 'MCP 元信息', 'product_type' => '数码', 'tags' => ['新品', '热卖'], 'vendor' => '森田',
+]);
+$metaId = (string) ($metaProd['product']['id'] ?? '');
+ok('shop_product_create 带元信息', $metaId !== '' && ($metaProd['product']['product_type'] ?? '') === '数码'
+    && ($metaProd['product']['vendor'] ?? '') === '森田' && ($metaProd['product']['tags'] ?? []) === ['新品', '热卖'], json_encode($metaProd, JSON_UNESCAPED_UNICODE));
+$metaList = mcpTool($mcpUrl, $basic, 'shop_products_list', ['tag' => '新品', 'vendor' => '森田', 'type' => '数码']);
+ok('shop_products_list 按 tag/vendor/type 过滤', ($metaList['count'] ?? 0) === 1 && ($metaList['products'][0]['name'] ?? '') === 'MCP 元信息', json_encode($metaList, JSON_UNESCAPED_UNICODE));
+$metaUpd = mcpTool($mcpUrl, $basic, 'shop_product_update', ['id' => $metaId, 'tags' => ['清仓'], 'vendor' => '森田2']);
+ok('shop_product_update 改元信息', ($metaUpd['product']['tags'] ?? []) === ['清仓'] && ($metaUpd['product']['vendor'] ?? '') === '森田2', json_encode($metaUpd, JSON_UNESCAPED_UNICODE));
+mcpTool($mcpUrl, $basic, 'shop_product_delete', ['id' => $metaId]);
+
 $cpn = mcpTool($mcpUrl, $basic, 'shop_coupon_create', [
     'code' => 'MCPDEAL', 'type' => 'percent', 'value' => '20', 'min_total_cents' => '1000',
 ]);

@@ -334,6 +334,14 @@ $vSaved = Shop::variants($siteId, (string) $vHttp['id']);
 ok('后台保存变体矩阵（元→分 + 留空继承）', count($vSaved) === 2 && (int) $vSaved[0]['price_cents'] === 1250 && (string) $vSaved[0]['sku'] === 'HR' && (int) $vSaved[1]['price_cents'] === -1, json_encode($vSaved, JSON_UNESCAPED_UNICODE));
 $vEdit = http2('GET', $base . '/admin/s/' . $slug . '/shop/products/' . rawurlencode((string) $vHttp['id']), array_merge($host, [$cookie, 'Host: ' . $domain]));
 ok('编辑页渲染变体矩阵', str_contains($vEdit['body'], 'variants[0][sku]') && str_contains($vEdit['body'], '红') && str_contains($vEdit['body'], '蓝'));
+$r = $mkPost('/admin/s/' . $slug . '/shop/products/' . rawurlencode((string) $vHttp['id']), [
+    'name' => 'HTTP 变体商品', 'price_cents' => '10', 'sku' => '', 'stock' => '0', 'enabled' => '1',
+    'product_type' => '配件', 'vendor' => '测试牌', 'tags' => 'A,B',
+]);
+$metaSaved = Shop::get($siteId, (string) $vHttp['id']);
+ok('后台保存类型/品牌/标签', (string) $metaSaved['product_type'] === '配件' && (string) $metaSaved['vendor'] === '测试牌' && Shop::tags($metaSaved) === ['A', 'B']);
+$metaEdit = http2('GET', $base . '/admin/s/' . $slug . '/shop/products/' . rawurlencode((string) $vHttp['id']), array_merge($host, [$cookie, 'Host: ' . $domain]));
+ok('编辑页含类型/品牌/标签字段', str_contains($metaEdit['body'], 'name="product_type"') && str_contains($metaEdit['body'], 'name="vendor"') && str_contains($metaEdit['body'], 'name="tags"'));
 
 // ------------------------------------------------------------ 6. 结算下单 / 订单状态机 / 优惠券 / 运费 / 前台路由
 $cp = Shop::createCoupon($siteId, ['code' => 'HALF', 'type' => 'percent', 'value' => '50', 'min_total_cents' => '10000', 'enabled' => '1']);
@@ -550,6 +558,24 @@ $oItem = Db::one('SELECT * FROM shop_order_items WHERE order_id = ?', [(string) 
 ok('订单行快照变体', (string) ($oItem['variant_id'] ?? '') === (string) $vRedS['id'] && (string) ($oItem['variant_label'] ?? '') === '红 / S', json_encode($oItem, JSON_UNESCAPED_UNICODE));
 Shop::setOrderStatus($siteId, (string) $ordV['id'], 'cancelled');
 ok('取消订单回补变体库存', (int) Shop::variant($siteId, (string) $vRedS['id'])['stock'] === 3);
+
+// ------------------------------------------------------------ 商品类型/标签/品牌（S4）
+$pMeta = Shop::create($siteId, [
+    'name' => '元信息商品', 'price_cents' => '800', 'stock' => '5', 'enabled' => '1',
+    'product_type' => '数码', 'tags' => '新品, 热卖, 新品', 'vendor' => '森田',
+]);
+ok('元信息落库 + 标签去重', (string) ($pMeta['product_type'] ?? '') === '数码' && (string) ($pMeta['vendor'] ?? '') === '森田'
+    && Shop::tags($pMeta) === ['新品', '热卖'], json_encode(Shop::tags($pMeta), JSON_UNESCAPED_UNICODE));
+$pMeta2 = Shop::update($siteId, (string) $pMeta['id'], ['tags' => ['清仓'], 'vendor' => '森田2', 'product_type' => '服饰']);
+ok('update 元信息', Shop::tags($pMeta2) === ['清仓'] && (string) $pMeta2['vendor'] === '森田2' && (string) $pMeta2['product_type'] === '服饰');
+ok('按标签过滤', count(Shop::list($siteId, false, false, '', ['tag' => '清仓'])) === 1);
+ok('按品牌过滤', count(Shop::list($siteId, false, false, '', ['vendor' => '森田2'])) === 1);
+ok('按类型过滤', count(Shop::list($siteId, false, false, '', ['type' => '服饰'])) === 1);
+ok('按关键词过滤', count(Shop::list($siteId, false, false, '', ['q' => '元信息'])) === 1);
+$metaListHtml = Shop::productsListHtml(['id' => $siteId], ['tag' => '清仓']);
+ok('列表按标签过滤渲染', str_contains($metaListHtml, '元信息商品') && str_contains($metaListHtml, '森田2'));
+$metaDetail = Shop::productDetailHtml(['id' => $siteId], (string) $pMeta['slug']);
+ok('详情页显示品牌/类型/标签', str_contains($metaDetail, '森田2') && str_contains($metaDetail, '服饰') && str_contains($metaDetail, '#清仓'));
 
 // ------------------------------------------------------------ 汇总
 fwrite(STDOUT, "\n---- {$pass} passed, {$fail} failed ----\n");

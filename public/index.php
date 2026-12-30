@@ -684,6 +684,18 @@ if (!$isReserved) {
             $catArg = trim((string) (Req::query('category') ?? ''));
             $args = ['list' => 24];
             $title = '全部商品';
+            foreach (['tag' => '标签', 'vendor' => '品牌', 'type' => '类型'] as $qk => $qlabel) {
+                $qv = trim((string) (Req::query($qk) ?? ''));
+                if ($qv !== '') {
+                    $args[$qk] = $qv;
+                    $title = $qlabel . '：' . $qv;
+                }
+            }
+            $qArg = trim((string) (Req::query('q') ?? ''));
+            if ($qArg !== '') {
+                $args['q'] = $qArg;
+                $title = '搜索：' . $qArg;
+            }
             if ($catArg !== '') {
                 $args['category'] = $catArg;
                 $cat = Shop::category((string) $site['id'], $catArg);

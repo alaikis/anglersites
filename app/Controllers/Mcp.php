@@ -1017,6 +1017,9 @@ MD;
                 'inputSchema' => $obj([
                     'enabled_only' => $bool('只看上架商品（默认 false，含下架）'),
                     'q' => $str('按名称/SKU 模糊搜索（可选）'),
+                    'tag' => $str('按标签过滤（可选）'),
+                    'vendor' => $str('按品牌过滤（可选）'),
+                    'type' => $str('按商品类型过滤（可选）'),
                 ]),
             ],
             [
@@ -1044,6 +1047,9 @@ MD;
                     'attrs' => ['type' => 'object', 'description' => '规格键值（颜色/尺码等），≤12 项', 'additionalProperties' => ['type' => 'string']],
                     'images' => ['type' => 'array', 'description' => '商品图片（首张为主图）；元素为媒体 id 字符串或 {id, alt} 对象，≤20 张', 'items' => ['type' => 'object', 'properties' => ['id' => ['type' => 'string'], 'alt' => ['type' => 'string']]]],
                     'category' => $str('商品分类（分类 ID 或 slug；留空=未分类）'),
+                    'product_type' => $str('商品类型（可选，如 数码/服饰）'),
+                    'tags' => ['type' => 'array', 'description' => '标签数组（可选，≤20 个）', 'items' => ['type' => 'string']],
+                    'vendor' => $str('品牌/厂商（可选）'),
                     'options' => ['type' => 'array', 'description' => '选项定义 [{name, values[]}]（≤3 项）；有选项=变体商品', 'items' => ['type' => 'object', 'properties' => ['name' => ['type' => 'string'], 'values' => ['type' => 'array', 'items' => ['type' => 'string']]]]],
                     'variants' => ['type' => 'array', 'description' => '变体 [{id?, options:{选项:值}, price_cents(-1=继承商品价), sku, stock, weight_g, enabled}]'],
                     'enabled' => $bool('上架（默认 true）'),
@@ -1067,6 +1073,9 @@ MD;
                     'attrs' => ['type' => 'object', 'description' => '规格键值', 'additionalProperties' => ['type' => 'string']],
                     'images' => ['type' => 'array', 'description' => '商品图片（首张为主图）；元素为媒体 id 字符串或 {id, alt} 对象，≤20 张', 'items' => ['type' => 'object', 'properties' => ['id' => ['type' => 'string'], 'alt' => ['type' => 'string']]]],
                     'category' => $str('商品分类（分类 ID 或 slug；空串=未分类）'),
+                    'product_type' => $str('商品类型'),
+                    'tags' => ['type' => 'array', 'description' => '标签数组', 'items' => ['type' => 'string']],
+                    'vendor' => $str('品牌/厂商'),
                     'options' => ['type' => 'array', 'description' => '选项定义 [{name, values[]}]（≤3 项）'],
                     'variants' => ['type' => 'array', 'description' => '变体矩阵 [{id?, options:{选项:值}, price_cents(-1=继承), sku, stock, weight_g, enabled}]'],
                     'enabled' => $bool('上下架'),
@@ -2328,11 +2337,12 @@ MD;
             case 'shop_products_list':
                 $onlyEnabled = !empty($in['enabled_only']);
                 $q = trim((string) ($in['q'] ?? ''));
-                $rows = Shop::list($sid, false, $onlyEnabled);
-                if ($q !== '') {
-                    $needle = mb_strtolower($q);
-                    $rows = array_values(array_filter($rows, static fn(array $p): bool => str_contains(mb_strtolower((string) $p['name']), $needle) || str_contains(mb_strtolower((string) ($p['sku'] ?? '')), $needle)));
-                }
+                $rows = Shop::list($sid, false, $onlyEnabled, '', [
+                    'tag' => trim((string) ($in['tag'] ?? '')),
+                    'vendor' => trim((string) ($in['vendor'] ?? '')),
+                    'type' => trim((string) ($in['type'] ?? '')),
+                    'q' => $q,
+                ]);
                 return ['count' => count($rows), 'products' => array_map(static fn(array $p): array => [
                     'id' => (string) $p['id'],
                     'slug' => (string) $p['slug'],
@@ -2346,6 +2356,9 @@ MD;
                     'attrs' => json_decode((string) ($p['attrs_json'] ?? '{}'), true) ?: [],
                     'images' => Shop::images($p),
                     'category_id' => (string) ($p['category_id'] ?? ''),
+                    'product_type' => (string) ($p['product_type'] ?? ''),
+                    'tags' => Shop::tags($p),
+                    'vendor' => (string) ($p['vendor'] ?? ''),
                 ], $rows)];
 
             case 'shop_product_get':
@@ -2374,10 +2387,13 @@ MD;
                     throw new HttpError('缺少商品 ID', 422, 'VALIDATION');
                 }
                 $patch = [];
-                foreach (['name', 'summary', 'body_html', 'price_cents', 'currency', 'sku', 'stock', 'weight_g', 'sort_order'] as $k) {
+                foreach (['name', 'summary', 'body_html', 'price_cents', 'currency', 'sku', 'stock', 'weight_g', 'sort_order', 'product_type', 'vendor'] as $k) {
                     if (array_key_exists($k, $in)) {
                         $patch[$k] = (string) $in[$k];
                     }
+                }
+                if (array_key_exists('tags', $in)) {
+                    $patch['tags'] = is_array($in['tags']) ? $in['tags'] : (string) $in['tags'];
                 }
                 if (array_key_exists('attrs', $in) && is_array($in['attrs'])) {
                     $patch['attrs'] = $in['attrs'];
@@ -3639,6 +3655,9 @@ MD;
             'attrs' => json_decode((string) ($p['attrs_json'] ?? '{}'), true) ?: [],
             'images' => Shop::images($p),
             'category_id' => (string) ($p['category_id'] ?? ''),
+            'product_type' => (string) ($p['product_type'] ?? ''),
+            'tags' => Shop::tags($p),
+            'vendor' => (string) ($p['vendor'] ?? ''),
             'options' => Shop::options($p),
             'variants' => array_map(static fn(array $v): array => [
                 'id' => (string) $v['id'],

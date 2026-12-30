@@ -6010,12 +6010,19 @@ final class Admin
         $c = self::ctx((string) $args['site'], 'shop-products');
         $sid = (string) $c['site']['id'];
         $catId = trim((string) (Req::query('category') ?? ''));
+        $filters = [
+            'tag' => trim((string) (Req::query('tag') ?? '')),
+            'vendor' => trim((string) (Req::query('vendor') ?? '')),
+            'type' => trim((string) (Req::query('type') ?? '')),
+            'q' => trim((string) (Req::query('q') ?? '')),
+        ];
         Res::html(Views::admin('shop_products', [
             'site' => $c['site'],
-            'products' => Shop::list($sid, false, false, $catId),
+            'products' => Shop::list($sid, false, false, $catId, $filters),
             'currency' => Shop::settings($sid)['currency'],
             'categories' => Shop::categoryFlat($sid, false),
             'categoryId' => $catId,
+            'filters' => $filters,
         ], $c, '商品'));
     }
 
@@ -6223,6 +6230,9 @@ final class Admin
             'attrs' => $attrs,
             'images' => $images,
             'category_id' => (string) ($in['category_id'] ?? ''),
+            'product_type' => (string) ($in['product_type'] ?? ''),
+            'tags' => (string) ($in['tags'] ?? ''),
+            'vendor' => (string) ($in['vendor'] ?? ''),
             'options' => $options,
             'variants' => $variants,
         ];

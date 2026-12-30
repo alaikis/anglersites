@@ -120,6 +120,7 @@ final class TemplateTags
             ['tag' => '[[page:hero-fb when="soul:fb-ad-target"]]', 'desc' => '引用 pages 条目 body（发布快照，支持 when/variant/嵌套标签）'],
             ['tag' => '[[shop:products list=8]]', 'desc' => '商品列表（商城启用时渲染）；list 控制条数'],
             ['tag' => '[[shop:products category=slug]]', 'desc' => '按分类 slug 过滤商品列表（含子分类）'],
+            ['tag' => '[[shop:products tag=新品 vendor=品牌 type=类型 q=关键词]]', 'desc' => '按标签/品牌/类型/关键词过滤商品列表'],
             ['tag' => '[[shop:categories]]', 'desc' => '分类导航（树形展平）'],
             ['tag' => '[[shop:product <slug>]]', 'desc' => '单个商品详情（含加购按钮）'],
             ['tag' => '[[shop:cart]]', 'desc' => '当前购物车（游客 cookie 隔离，按站点）'],

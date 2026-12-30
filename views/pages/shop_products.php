@@ -3,6 +3,12 @@
 $base = '/admin/s/' . Str::h((string) $site['slug']);
 $categories = is_array($categories ?? null) ? $categories : [];
 $categoryId = (string) ($categoryId ?? '');
+$filters = is_array($filters ?? null) ? $filters : ['tag' => '', 'vendor' => '', 'type' => '', 'q' => ''];
+foreach (['tag', 'vendor', 'type', 'q'] as $fk) {
+    if (!array_key_exists($fk, $filters)) {
+        $filters[$fk] = '';
+    }
+}
 $catMap = [];
 foreach ($categories as $c) {
     $catMap[(string) $c['id']] = $c;
@@ -19,19 +25,28 @@ foreach ($categories as $c) {
   </div>
 </div>
 
-<?php if ($categories): ?>
+<?php if ($categories || $filters['vendor'] !== '' || $filters['type'] !== '' || $filters['tag'] !== '' || $filters['q'] !== ''): ?>
   <form method="get" class="card" style="margin-bottom:var(--s3)">
-    <div class="card-pad row" style="gap:var(--s2);align-items:center">
-      <label for="cat-filter" class="muted" style="font-size:13px">按分类筛选</label>
-      <select id="cat-filter" name="category" onchange="this.form.submit()" style="min-width:200px">
-        <option value="">全部分类</option>
-        <?php foreach ($categories as $c): ?>
-          <option value="<?= Str::h((string) $c['id']) ?>" <?= (string) $c['id'] === $categoryId ? 'selected' : '' ?>>
-            <?= Str::h(str_repeat('　', (int) ($c['depth'] ?? 0)) . (string) $c['name']) ?>
-          </option>
-        <?php endforeach; ?>
-      </select>
-      <?php if ($categoryId !== ''): ?><a class="btn btn-sm" href="<?= $base ?>/shop/products">清除</a><?php endif; ?>
+    <div class="card-pad row" style="gap:var(--s2);align-items:center;flex-wrap:wrap">
+      <?php if ($categories): ?>
+        <label for="cat-filter" class="muted" style="font-size:13px">按分类筛选</label>
+        <select id="cat-filter" name="category" onchange="this.form.submit()" style="min-width:200px">
+          <option value="">全部分类</option>
+          <?php foreach ($categories as $c): ?>
+            <option value="<?= Str::h((string) $c['id']) ?>" <?= (string) $c['id'] === $categoryId ? 'selected' : '' ?>>
+              <?= Str::h(str_repeat('　', (int) ($c['depth'] ?? 0)) . (string) $c['name']) ?>
+            </option>
+          <?php endforeach; ?>
+        </select>
+      <?php endif; ?>
+      <input type="text" name="vendor" value="<?= Str::h((string) ($filters['vendor'] ?? '')) ?>" placeholder="品牌" style="width:120px">
+      <input type="text" name="type" value="<?= Str::h((string) ($filters['type'] ?? '')) ?>" placeholder="类型" style="width:120px">
+      <input type="text" name="tag" value="<?= Str::h((string) ($filters['tag'] ?? '')) ?>" placeholder="标签" style="width:120px">
+      <input type="text" name="q" value="<?= Str::h((string) ($filters['q'] ?? '')) ?>" placeholder="名称/SKU" style="width:160px">
+      <button class="btn btn-sm" type="submit">筛选</button>
+      <?php if ($categoryId !== '' || $filters['vendor'] !== '' || $filters['type'] !== '' || $filters['tag'] !== '' || $filters['q'] !== ''): ?>
+        <a class="btn btn-sm" href="<?= $base ?>/shop/products">清除</a>
+      <?php endif; ?>
     </div>
   </form>
 <?php endif; ?>
@@ -60,12 +75,19 @@ foreach ($categories as $c) {
       <?php foreach ($products as $p): ?>
         <?php $attrs = json_decode((string) ($p['attrs_json'] ?? '{}'), true); ?>
         <?php $pc = $catMap[(string) ($p['category_id'] ?? '')] ?? null; ?>
+        <?php $pTags = Shop::tags($p); ?>
         <tr>
           <td>
             <div class="row" style="gap:var(--s2)">
               <a class="btn btn-sm" href="<?= $base ?>/shop/products/<?= rawurlencode((string) $p['id']) ?>"><?= Str::h((string) $p['name']) ?></a>
               <?php if ($attrs): ?><span class="muted" style="font-size:12px"><?= Str::h(implode(' · ', array_map(static fn($k, $v) => $k . '=' . $v, array_keys($attrs), $attrs))) ?></span><?php endif; ?>
             </div>
+            <?php if ((string) ($p['vendor'] ?? '') !== '' || (string) ($p['product_type'] ?? '') !== '' || $pTags): ?>
+              <div class="muted" style="font-size:12px">
+                <?= Str::h((string) ($p['vendor'] ?? '')) ?><?= (string) ($p['product_type'] ?? '') !== '' ? ((string) ($p['vendor'] ?? '') !== '' ? ' · ' : '') . Str::h((string) $p['product_type']) : '' ?>
+                <?= $pTags ? ' · #' . Str::h(implode(' #', $pTags)) : '' ?>
+              </div>
+            <?php endif; ?>
             <div class="mono muted" style="font-size:11.5px">/shop/<?= Str::h((string) $p['slug']) ?></div>
           </td>
           <td class="mono"><?= Str::h(Shop::priceLabel($p, $currency)) ?></td>

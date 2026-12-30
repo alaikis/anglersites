@@ -62,8 +62,8 @@ final class Shop
 
     /* ---------------- 商品 ---------------- */
 
-    /** 站点商品（含已停用/已删；前台展示再过滤 enabled 与 deleted_at） */
-    public static function list(string $siteId, bool $includeDeleted = false, bool $onlyEnabled = false, string $categoryId = ''): array
+    /** 站点商品（含已停用/已删；前台展示再过滤 enabled 与 deleted_at）。$filters 支持 tag/vendor/type/q */
+    public static function list(string $siteId, bool $includeDeleted = false, bool $onlyEnabled = false, string $categoryId = '', array $filters = []): array
     {
         $sql = 'SELECT * FROM shop_products WHERE site_id = ?';
         $args = [$siteId];
@@ -79,7 +79,33 @@ final class Shop
             $args = array_merge($args, $ids);
         }
         $sql .= ' ORDER BY sort_order ASC, created_at DESC';
-        return Db::all($sql, $args);
+        $rows = Db::all($sql, $args);
+        $tag = trim((string) ($filters['tag'] ?? ''));
+        $vendor = trim((string) ($filters['vendor'] ?? ''));
+        $type = trim((string) ($filters['type'] ?? ''));
+        $q = trim((string) ($filters['q'] ?? ''));
+        if ($tag !== '' || $vendor !== '' || $type !== '' || $q !== '') {
+            $rows = array_values(array_filter($rows, static function (array $p) use ($tag, $vendor, $type, $q): bool {
+                if ($tag !== '' && !in_array(mb_strtolower($tag), array_map('mb_strtolower', self::tags($p)), true)) {
+                    return false;
+                }
+                if ($vendor !== '' && mb_strtolower((string) ($p['vendor'] ?? '')) !== mb_strtolower($vendor)) {
+                    return false;
+                }
+                if ($type !== '' && mb_strtolower((string) ($p['product_type'] ?? '')) !== mb_strtolower($type)) {
+                    return false;
+                }
+                if ($q !== '') {
+                    $needle = mb_strtolower($q);
+                    $hay = mb_strtolower((string) $p['name'] . ' ' . (string) ($p['sku'] ?? '') . ' ' . (string) ($p['summary'] ?? ''));
+                    if (!str_contains($hay, $needle)) {
+                        return false;
+                    }
+                }
+                return true;
+            }));
+        }
+        return $rows;
     }
 
     /** 按 slug 取商品（未删；$enabledOnly 时要求上架） */
@@ -142,6 +168,9 @@ final class Shop
             'attrs_json' => json_encode(self::cleanAttrs($in['attrs'] ?? []), JSON_UNESCAPED_UNICODE),
             'images_json' => json_encode(self::cleanImages($in['images'] ?? []), JSON_UNESCAPED_UNICODE),
             'category_id' => self::cleanCategoryId($siteId, $in['category_id'] ?? ''),
+            'product_type' => mb_substr(trim((string) ($in['product_type'] ?? '')), 0, 40),
+            'tags_json' => json_encode(self::cleanTags($in['tags'] ?? []), JSON_UNESCAPED_UNICODE),
+            'vendor' => mb_substr(trim((string) ($in['vendor'] ?? '')), 0, 60),
             'enabled' => array_key_exists('enabled', $in) ? (empty($in['enabled']) ? 0 : 1) : 1,
             'sort_order' => self::toInt((string) ($in['sort_order'] ?? '0')),
         ]);
@@ -215,6 +244,15 @@ final class Shop
         }
         if (array_key_exists('options', $in)) {
             $patch['options_json'] = json_encode(self::cleanOptions($in['options']), JSON_UNESCAPED_UNICODE);
+        }
+        if (array_key_exists('product_type', $in)) {
+            $patch['product_type'] = mb_substr(trim((string) $in['product_type']), 0, 40);
+        }
+        if (array_key_exists('tags', $in)) {
+            $patch['tags_json'] = json_encode(self::cleanTags($in['tags']), JSON_UNESCAPED_UNICODE);
+        }
+        if (array_key_exists('vendor', $in)) {
+            $patch['vendor'] = mb_substr(trim((string) $in['vendor']), 0, 60);
         }
         if ($patch !== []) {
             $patch['updated_at'] = Str::now();
@@ -516,6 +554,40 @@ final class Shop
     }
 
     /* ---------------- 商品变体（选项定义 + 变体矩阵） ---------------- */
+
+    /** 标签清洗：接受数组或逗号分隔字符串；去重；最多 20 个；每个 ≤ 40 字 */
+    public static function cleanTags(mixed $in): array
+    {
+        if (is_string($in)) {
+            $in = preg_split('/[,，]/u', $in) ?: [];
+        }
+        if (!is_array($in)) {
+            return [];
+        }
+        $out = [];
+        foreach ($in as $t) {
+            $t = trim((string) $t);
+            if ($t === '') {
+                continue;
+            }
+            $t = mb_substr($t, 0, 40);
+            if (!in_array($t, $out, true)) {
+                $out[] = $t;
+            }
+            if (count($out) >= 20) {
+                break;
+            }
+        }
+        return $out;
+    }
+
+    /** 商品标签（tags_json 解码） */
+    public static function tags(array $product): array
+    {
+        $raw = $product['tags_json'] ?? '[]';
+        $list = is_string($raw) ? (json_decode($raw, true) ?: []) : (is_array($raw) ? $raw : []);
+        return self::cleanTags($list);
+    }
 
     /** 选项定义清洗：最多 3 个选项；每项 name + values（去重，最多 10 个值，各 40 字） */
     public static function cleanOptions(mixed $in): array
@@ -1478,7 +1550,13 @@ final class Shop
         $limit = isset($args['list']) ? max(1, min(50, (int) $args['list'])) : 8;
         $catArg = trim((string) ($args['category'] ?? ''));
         $cat = $catArg !== '' ? self::category($siteId, $catArg) : null;
-        $items = array_slice(self::list($siteId, false, true, $cat !== null ? (string) $cat['id'] : ''), 0, $limit);
+        $filters = [
+            'tag' => trim((string) ($args['tag'] ?? '')),
+            'vendor' => trim((string) ($args['vendor'] ?? '')),
+            'type' => trim((string) ($args['type'] ?? '')),
+            'q' => trim((string) ($args['q'] ?? '')),
+        ];
+        $items = array_slice(self::list($siteId, false, true, $cat !== null ? (string) $cat['id'] : '', $filters), 0, $limit);
         if ($items === []) {
             return $cat !== null ? '<p style="color:#6b7280">该分类下暂无商品。</p>' : '';
         }
@@ -1511,6 +1589,20 @@ final class Shop
                 $catLink = '<div class="shop-product__cat" style="font-size:12px;color:#6b7280;margin-top:4px">'
                     . '<a href="/shop/category/' . rawurlencode((string) $pc['slug']) . '" style="color:inherit">' . Str::h((string) $pc['name']) . '</a></div>';
             }
+            $metaParts = [];
+            if ((string) ($p['vendor'] ?? '') !== '') {
+                $metaParts[] = Str::h((string) $p['vendor']);
+            }
+            if ((string) ($p['product_type'] ?? '') !== '') {
+                $metaParts[] = Str::h((string) $p['product_type']);
+            }
+            $pTags = self::tags($p);
+            if ($pTags !== []) {
+                $metaParts[] = '#' . implode(' #', array_map(static fn(string $t): string => Str::h($t), $pTags));
+            }
+            $metaHtml = $metaParts !== []
+                ? '<div class="shop-product__meta" style="font-size:12px;color:#6b7280;margin-top:4px">' . implode(' · ', $metaParts) . '</div>'
+                : '';
             $html .= '<li class="shop-product" style="border:1px solid #e5e7eb;border-radius:12px;padding:14px">'
                 . '<a href="/shop/' . rawurlencode((string) $p['slug']) . '" style="text-decoration:none;color:inherit;display:block">'
                 . $imgHtml
@@ -1518,6 +1610,7 @@ final class Shop
                 . ($p['summary'] !== '' ? '<p style="margin:0 0 8px;font-size:13px;color:#6b7280">' . Str::h((string) $p['summary']) . '</p>' : '')
                 . $attrHtml
                 . $catLink
+                . $metaHtml
                 . '<div style="font-weight:600;margin-top:6px">' . Str::h(self::priceFromLabel($p)) . '</div>'
                 . '</a></li>';
         }
@@ -1553,6 +1646,20 @@ final class Shop
         $pc = self::category($siteId, (string) ($p['category_id'] ?? ''));
         $catHtml = $pc !== null
             ? '<div class="shop-product__cat" style="font-size:13px;margin:4px 0"><a href="/shop/category/' . rawurlencode((string) $pc['slug']) . '">' . Str::h((string) $pc['name']) . '</a></div>'
+            : '';
+        $metaParts = [];
+        if ((string) ($p['vendor'] ?? '') !== '') {
+            $metaParts[] = Str::h((string) $p['vendor']);
+        }
+        if ((string) ($p['product_type'] ?? '') !== '') {
+            $metaParts[] = Str::h((string) $p['product_type']);
+        }
+        $pTags = self::tags($p);
+        if ($pTags !== []) {
+            $metaParts[] = '#' . implode(' #', array_map(static fn(string $t): string => Str::h($t), $pTags));
+        }
+        $metaHtml = $metaParts !== []
+            ? '<div class="shop-product__meta" style="font-size:13px;color:#6b7280;margin:4px 0">' . implode(' · ', $metaParts) . '</div>'
             : '';
         $optionsDef = self::options($p);
         $variants = $optionsDef !== [] ? self::variants($siteId, (string) $p['id'], true) : [];
@@ -1592,6 +1699,7 @@ final class Shop
             . $galleryHtml
             . '<h1 style="font-size:22px;margin:0 0 6px">' . Str::h((string) $p['name']) . '</h1>'
             . $catHtml
+            . $metaHtml
             . ($p['sku'] !== '' ? '<div class="mono" style="font-size:12px;color:#6b7280">SKU ' . Str::h((string) $p['sku']) . '</div>' : '')
             . '<div style="font-size:20px;font-weight:700;margin:10px 0">' . Str::h(self::priceFromLabel($p)) . '</div>'
             . $stockHtml

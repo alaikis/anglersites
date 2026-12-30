@@ -83,6 +83,21 @@ $matrix = is_array($matrix ?? null) ? $matrix : [];
         <input type="number" id="p-sort" name="sort_order" value="<?= Str::h($sort) ?>">
       </div>
     </div>
+    <div class="grid-2">
+      <div class="field">
+        <label for="p-vendor">品牌 / 厂商</label>
+        <input type="text" id="p-vendor" name="vendor" value="<?= Str::h((string) ($product['vendor'] ?? '')) ?>" maxlength="60" placeholder="如 森田">
+      </div>
+      <div class="field">
+        <label for="p-type">商品类型</label>
+        <input type="text" id="p-type" name="product_type" value="<?= Str::h((string) ($product['product_type'] ?? '')) ?>" maxlength="40" placeholder="如 数码/服饰">
+      </div>
+    </div>
+    <div class="field">
+      <label for="p-tags">标签</label>
+      <input type="text" id="p-tags" name="tags" value="<?= Str::h(implode(',', Shop::tags(is_array($product) ? $product : []))) ?>" maxlength="500" placeholder="逗号分隔，如 新品,热卖">
+      <div class="hint">逗号分隔；最多 20 个；前台可用 ?tag= 过滤。</div>
+    </div>
     <div class="field">
       <label for="p-category">分类</label>
       <select id="p-category" name="category_id">
