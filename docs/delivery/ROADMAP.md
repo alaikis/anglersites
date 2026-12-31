@@ -45,7 +45,7 @@
 | S16 | 相关推荐/交叉销售（同分类、手动推荐） | P1 | 已交付 | `shop-related` | 无推荐字段/逻辑。已交付：`054_shop_related.sql`（`related_ids`）+ `Shop::related/cleanRelated/relatedIds/relatedHtml` + 详情页区块 + 模板标签 `[[shop:related]]` + 后台推荐 id 字段 + MCP；`shop_products_test` 186 passed / `elementor_mcp_test` 138 passed / `verify.sh` PASS 156 FAIL 0 |
 | S17 | 客户订单邮件通知（订单确认/发货/退款邮件给买家） | P1 | 已交付 | `shop-order-email` | 仅商家侧静态收件。已交付：`shop_email` 渠道类型（收件人取 `order.buyer_email`）+ 事件 `shop.order.refunded` + `checkout`/`setOrderStatus(shipped)`/`createRefund` 携带买家上下文并门控 `shop_settings.shop_email_enabled` + 后台买家邮件开关 + MCP kind 扩展；`notifications_test` 58 passed、`verify.sh` PASS 156 FAIL 0 |
 | S18 | 销售报表（销售额/订单数/商品排行/趋势） | P1 | 已交付 | `shop-sales-report` | 无统计/报表。已交付：`Shop::salesReport`（KPI 仅计已收款/发货/退款 + 状态/网关拆分 + 商品 Top + 日/周/月趋势）、`salesReportCsv`、后台「销售报表」页（KPI 卡+内联柱状趋势+维度拆分+排行+导出按钮）、CSV 导出（UTF-8 BOM）、导航+路由；`shop_products_test` 194 passed、`verify.sh` PASS 156 FAIL 0 |
-| S19 | 批量导入导出 CSV | P1 | 待确认 | — | 无导入导出 |
+| S19 | 批量导入导出 CSV | P1 | 已交付 | `shop-csv-io` | 无导入导出。已交付：`Shop::exportProductsCsv/importProductsCsv`（价格元、sku/slug 匹配更新，逐行 ok/skip/err）、`exportOrdersCsv`、后台商品页导出/导入/模板 + 订单页导出（CSV UTF-8 BOM 附件）、路由+按钮；`shop_products_test` 201 passed、`verify.sh` PASS 156 FAIL 0 |
 | S20 | REST API 与 Webhook（商城事件出站） | P1 | 待确认 | — | 仅 MCP 工具（`app/Controllers/Mcp.php`），无 REST/Webhook |
 | S26 | 客户账户（前台注册/登录、地址簿、我的订单列表） | P1 | 待确认 | — | S8 只交付了游客订单查询；账户体系需新建客户表与会话，另立 change |
 
@@ -80,3 +80,4 @@
 - 2026-12-30：**S16 相关推荐/交叉销售 已交付**（change `shop-related`，1.3.065）：迁移 `054_shop_related.sql`（`shop_products.related_ids`）、`Shop::cleanRelated/relatedIds/related/relatedHtml`（手动优先、同分类补足、不含自身）、详情页推荐区块、`[[shop:related]]`、后台推荐 id 字段、MCP `related`；`shop_products_test` 186 passed、`elementor_mcp_test` 138 passed、`verify.sh` PASS 156 FAIL 0。
 - 2026-12-30：**S17 客户订单邮件 已交付**（change `shop-order-email`，1.3.066）：`shop_email` 渠道类型（收件人取 `order.buyer_email`，走系统级 SMTP）、事件 `shop.order.refunded`、`checkout`/`setOrderStatus(shipped)`/`createRefund` 携带买家上下文并门控 `shop_settings.shop_email_enabled`、后台「买家邮件」开关 + 渠道类型选项 + MCP kind 扩展；`notifications_test` 58 passed、`verify.sh` PASS 156 FAIL 0。
 - 2026-12-30：**S18 销售报表 已交付**（change `shop-sales-report`，1.3.067）：`Shop::salesReport`（KPI 仅计已收款/发货/退款 + 状态/网关拆分 + 商品 Top10 + 日/周/月趋势）、`salesReportCsv`、后台「销售报表」页（KPI 卡 + 内联柱状趋势 + 维度拆分 + 排行 + 导出按钮）、CSV 导出（UTF-8 BOM，`text/csv`）、导航「销售报表」+ 路由 `GET /shop/report` 与 `export.csv`；`shop_products_test` 194 passed、`verify.sh` PASS 156 FAIL 0。
+- 2026-12-30：**S19 批量导入导出 CSV 已交付**（change `shop-csv-io`，1.3.068）：`Shop::exportProductsCsv/importProductsCsv`（价格元、按 slug/sku 匹配更新，逐行 ok/skip/err + 首条错误）、`exportOrdersCsv`、后台商品页导出/导入/模板按钮 + 订单页导出（CSV UTF-8 BOM 附件下载，路由置于 `{id}` 通配前）、5MB/MIME 上传守卫；`shop_products_test` 201 passed、`verify.sh` PASS 156 FAIL 0。

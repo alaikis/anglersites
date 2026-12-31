@@ -256,13 +256,20 @@ $r->post('/admin/s/{site}/blocks/variants/{id}/delete', [Admin::class, 'blockVar
 
 // ---- 商城（商品目录；购物车/订单/优惠券后续拆分）----
 $r->get('/admin/s/{site}/shop/products', [Admin::class, 'shopProducts']);
-$r->get('/admin/s/{site}/shop/products/new', [Admin::class, 'shopProductNew']);
-$r->post('/admin/s/{site}/shop/products/new', [Admin::class, 'shopProductStore']);
-$r->get('/admin/s/{site}/shop/products/{id}', [Admin::class, 'shopProductEdit']);
+        $r->get('/admin/s/{site}/shop/products/new', [Admin::class, 'shopProductNew']);
+        $r->post('/admin/s/{site}/shop/products/new', [Admin::class, 'shopProductStore']);
+        $r->get('/admin/s/{site}/shop/products/export.csv', [Admin::class, 'shopProductsExportCsv']);
+        $r->get('/admin/s/{site}/shop/products/template.csv', [Admin::class, 'shopProductsTemplate']);
+        $r->post('/admin/s/{site}/shop/products/import', [Admin::class, 'shopProductsImport']);
+        $r->get('/admin/s/{site}/shop/products/{id}', [Admin::class, 'shopProductEdit']);
 $r->post('/admin/s/{site}/shop/products/{id}', [Admin::class, 'shopProductUpdate']);
 $r->post('/admin/s/{site}/shop/products/{id}/toggle', [Admin::class, 'shopProductToggle']);
 $r->post('/admin/s/{site}/shop/products/{id}/delete', [Admin::class, 'shopProductDelete']);
-$r->post('/admin/s/{site}/shop/products/{id}/stock', [Admin::class, 'shopProductStock']);
+        $r->post('/admin/s/{site}/shop/products/{id}/stock', [Admin::class, 'shopProductStock']);
+        $r->get('/admin/s/{site}/shop/products/export.csv', [Admin::class, 'shopProductsExportCsv']);
+        $r->get('/admin/s/{site}/shop/products/template.csv', [Admin::class, 'shopProductsTemplate']);
+        $r->post('/admin/s/{site}/shop/products/import', [Admin::class, 'shopProductsImport']);
+        $r->get('/admin/s/{site}/shop/orders/export.csv', [Admin::class, 'shopOrdersExportCsv']);
 $r->get('/admin/s/{site}/shop/categories', [Admin::class, 'shopCategories']);
 $r->get('/admin/s/{site}/shop/categories/new', [Admin::class, 'shopCategoryNew']);
 $r->post('/admin/s/{site}/shop/categories/new', [Admin::class, 'shopCategoryStore']);

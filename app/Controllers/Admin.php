@@ -6838,6 +6838,105 @@ final class Admin
         exit;
     }
 
+    /* ---------------- 商品 / 订单 CSV 导入导出（S19） ---------------- */
+
+    /** 商品 CSV 模板下载（仅表头，供填写导入） */
+    public static function shopProductsTemplate(array $args): void
+    {
+        self::ctx((string) $args['site'], 'shop-products');
+        Res::header('Content-Type', 'text/csv; charset=utf-8');
+        Res::header('Content-Disposition', 'attachment; filename="shop-products-template.csv"');
+        $out = fopen('php://output', 'w');
+        fwrite($out, "\uFEFF");
+        fputcsv($out, Shop::PRODUCT_CSV_COLUMNS, ',', '"', '\\');
+        fclose($out);
+        exit;
+    }
+
+    /** 商品导出 CSV */
+    public static function shopProductsExportCsv(array $args): void
+    {
+        $c = self::ctx((string) $args['site'], 'shop-products');
+        $rows = Shop::exportProductsCsv((string) $c['site']['id']);
+        $file = 'shop-products-' . (string) $c['site']['slug'] . '-' . date('Ymd-His') . '.csv';
+        Res::header('Content-Type', 'text/csv; charset=utf-8');
+        Res::header('Content-Disposition', 'attachment; filename="' . rawurlencode($file) . '"');
+        $out = fopen('php://output', 'w');
+        fwrite($out, "\uFEFF");
+        foreach ($rows as $row) {
+            fputcsv($out, $row, ',', '"', '\\');
+        }
+        fclose($out);
+        exit;
+    }
+
+    /** 订单导出 CSV */
+    public static function shopOrdersExportCsv(array $args): void
+    {
+        $c = self::ctx((string) $args['site'], 'shop-orders');
+        $status = trim((string) (Req::query('status') ?? ''));
+        if ($status !== '' && !in_array($status, ['pending', 'paid', 'shipped', 'cancelled', 'refunded'], true)) {
+            $status = '';
+        }
+        $rows = Shop::exportOrdersCsv((string) $c['site']['id'], $status);
+        $file = 'shop-orders-' . (string) $c['site']['slug'] . '-' . date('Ymd-His') . '.csv';
+        Res::header('Content-Type', 'text/csv; charset=utf-8');
+        Res::header('Content-Disposition', 'attachment; filename="' . rawurlencode($file) . '"');
+        $out = fopen('php://output', 'w');
+        fwrite($out, "\uFEFF");
+        foreach ($rows as $row) {
+            fputcsv($out, $row, ',', '"', '\\');
+        }
+        fclose($out);
+        exit;
+    }
+
+    /** 商品导入 CSV：上传解析 → 逐行创建/更新 → PRG 回列表（带统计与首条错误） */
+    public static function shopProductsImport(array $args): void
+    {
+        $c = self::ctx((string) $args['site'], 'shop-products');
+        Auth::assertCsrf();
+        $sid = (string) $c['site']['id'];
+        $file = $_FILES['csv'] ?? null;
+        if (!is_array($file) || (int) ($file['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_OK) {
+            self::go((string) $c['site']['slug'], '/shop/products', '', '未收到 CSV 文件');
+            return;
+        }
+        if ((int) ($file['size'] ?? 0) > 5 * 1024 * 1024) {
+            self::go((string) $c['site']['slug'], '/shop/products', '', 'CSV 文件不超过 5MB');
+            return;
+        }
+        $content = (string) file_get_contents((string) $file['tmp_name']);
+        $content = preg_replace('/^\xEF\xBB\xBF/', '', $content) ?? $content;
+        $lines = preg_split('/\r\n|\r|\n/', trim($content)) ?: [];
+        $rows = [];
+        foreach ($lines as $ln) {
+            if (trim($ln) === '') {
+                continue;
+            }
+            $rec = str_getcsv($ln, ',', '"', '\\');
+            $rec = array_map(static fn($v) => trim((string) $v), (array) $rec);
+            $rows[] = self::alignCsvRow(Shop::PRODUCT_CSV_COLUMNS, $rec);
+        }
+        $res = Shop::importProductsCsv($sid, $rows);
+        $msg = '导入完成：新增 ' . $res['created'] . '，更新 ' . $res['updated'] . '，跳过 ' . $res['skipped'];
+        if ($res['errors'] !== []) {
+            $first = $res['errors'][0];
+            $msg .= '；第 ' . (int) $first['row'] . ' 行：' . $first['message'];
+        }
+        self::go((string) $c['site']['slug'], '/shop/products', $res['skipped'] === 0 ? $msg : $msg, $res['skipped'] !== 0 ? '' : '');
+    }
+
+    /** 将一条 CSV 记录对齐到固定列（缺列补空、多余忽略）。 */
+    private static function alignCsvRow(array $columns, array $rec): array
+    {
+        $out = [];
+        foreach ($columns as $i => $col) {
+            $out[$col] = (string) ($rec[$i] ?? '');
+        }
+        return $out;
+    }
+
     public static function shopSettingsSave(array $args): void
     {
         $c = self::ctx((string) $args['site'], 'shop-settings');

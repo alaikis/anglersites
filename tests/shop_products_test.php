@@ -900,6 +900,26 @@ ok('后台销售报表页渲染', $repPage['status'] === 200 && str_contains($re
 $csvPage = http2('GET', $base . '/admin/s/' . $slug . '/shop/report/export.csv', array_merge($host, [$cookie, 'Host: ' . $domain]));
 ok('销售报表 CSV 导出', $csvPage['status'] === 200 && str_contains($csvPage['body'], '销售报表') && str_contains($csvPage['body'], '订单明细'));
 
+// ------------------------------------------------------------ 批量导入导出 CSV（S19）
+$exp = Shop::exportProductsCsv($siteId);
+$expBody = str_contains($exp[0][0] ?? '', 'slug') && count($exp) > 1;
+ok('商品导出 CSV 含表头与数据行', $expBody && in_array('sku-a', $exp[1] ?? [], true) === false && count(Shop::PRODUCT_CSV_COLUMNS) === 16, 'cols=' . count(Shop::PRODUCT_CSV_COLUMNS));
+ok('商品导出 CSV 价格为元（分/100）', (bool) array_filter(array_column($exp, 3), static fn($v) => is_numeric($v) && strlen((string) $v) > 0), 'price=' . (string) ($exp[1][3] ?? ''));
+$imp = Shop::importProductsCsv($siteId, [
+    ['slug' => 'import-x', 'name' => '导入商品 X', 'price_yuan' => '12.5', 'sku' => 'imp-x', 'stock' => '7', 'enabled' => '1'],
+    ['slug' => 'sku-a', 'name' => '测试商品 A', 'price_yuan' => '19.99', 'sku' => 'sku-a', 'enabled' => '1'],
+    ['slug' => '', 'name' => '', 'price_yuan' => '0', 'enabled' => '1'],
+]);
+ok('CSV 导入：新建 + 更新 + 跳过', $imp['created'] === 1 && $imp['updated'] === 1 && $imp['skipped'] === 1, json_encode($imp));
+$importedRow = Db::one("SELECT * FROM shop_products WHERE site_id = ? AND sku = 'IMP-X'", [$siteId]);
+ok('CSV 导入新建商品落库（价格 12.5 元=1250 分、库存 7）', $importedRow !== null && (int) $importedRow['price_cents'] === 1250 && (int) $importedRow['stock'] === 7, json_encode(['price' => $importedRow['price_cents'] ?? null, 'stock' => $importedRow['stock'] ?? null]));
+$prodExport = http2('GET', $base . '/admin/s/' . $slug . '/shop/products/export.csv', array_merge($host, [$cookie, 'Host: ' . $domain]));
+ok('后台商品导出 CSV', $prodExport['status'] === 200 && str_contains($prodExport['body'], 'slug') && str_contains($prodExport['body'], 'price_yuan'));
+$tplExport = http2('GET', $base . '/admin/s/' . $slug . '/shop/products/template.csv', array_merge($host, [$cookie, 'Host: ' . $domain]));
+ok('CSV 模板仅表头', $tplExport['status'] === 200 && str_contains($tplExport['body'], 'slug') && substr_count($tplExport['body'], "\n") <= 2);
+$ordExport = http2('GET', $base . '/admin/s/' . $slug . '/shop/orders/export.csv', array_merge($host, [$cookie, 'Host: ' . $domain]));
+ok('后台订单导出 CSV', $ordExport['status'] === 200 && str_contains($ordExport['body'], 'order_no') && str_contains($ordExport['body'], 'total_yuan'));
+
 // ------------------------------------------------------------ 汇总
 fwrite(STDOUT, "\n---- {$pass} passed, {$fail} failed ----\n");
 if ($fail > 0) {

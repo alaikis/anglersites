@@ -22,6 +22,13 @@ foreach ($categories as $c) {
   </div>
   <div class="row">
     <a class="btn btn-sm" href="<?= $base ?>/shop/categories">分类</a>
+    <a class="btn btn-sm" href="<?= $base ?>/shop/products/template.csv">CSV 模板</a>
+    <a class="btn btn-sm" href="<?= $base ?>/shop/products/export.csv">导出 CSV</a>
+    <form method="post" action="<?= $base ?>/shop/products/import" enctype="multipart/form-data" class="inline">
+      <input type="hidden" name="_csrf" value="<?= Str::h(Auth::csrf()) ?>">
+      <input type="file" name="csv" accept=".csv,text/csv" style="display:none" id="csv-import-file">
+      <label class="btn btn-sm" for="csv-import-file">导入 CSV</label>
+    </form>
     <a class="btn btn-primary" href="<?= $base ?>/shop/products/new">新建商品</a>
   </div>
 </div>

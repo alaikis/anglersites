@@ -28,6 +28,7 @@ $qs = static function (array $over = []) use ($status, $q, $page): string {
     <?php foreach ($label as $s => $t): if ($s === 'pending') { continue; } ?>
       <a class="btn <?= $status === $s ? 'btn-primary' : '' ?>" href="<?= $base ?>/shop/orders?status=<?= $s ?>"><?= Str::h($t) ?></a>
     <?php endforeach; ?>
+    <a class="btn btn-sm" href="<?= $base ?>/shop/orders/export.csv<?= $status !== '' ? '?status=' . rawurlencode($status) : '' ?>">导出 CSV</a>
   </div>
 </div>
 

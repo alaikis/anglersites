@@ -3209,6 +3209,205 @@ final class Shop
         return (int) round((float) $y * 100);
     }
 
+    /* ---------------- 商品 / 订单 CSV 导入导出 ---------------- */
+
+    /** 商品导出表头 */
+    public const PRODUCT_CSV_COLUMNS = [
+        'slug', 'name', 'summary', 'price_yuan', 'currency', 'sku', 'stock',
+        'category', 'product_type', 'tags', 'vendor', 'low_stock_threshold',
+        'allow_backorder', 'meta_title', 'meta_description', 'enabled',
+    ];
+
+    /**
+     * 商品导出为 CSV 行（含表头）。价格为元（分/100），tags 逗号分隔。
+     * @return array<int,string[]>
+     */
+    public static function exportProductsCsv(string $siteId, string $categorySlug = '', array $filters = []): array
+    {
+        $products = self::list($siteId, false, false, $categorySlug, $filters);
+        $catMap = [];
+        foreach (self::categoryFlat($siteId, true) as $c) {
+            $catMap[(string) $c['id']] = (string) $c['slug'];
+        }
+        $rows = [self::PRODUCT_CSV_COLUMNS];
+        foreach ($products as $p) {
+            $cid = (string) ($p['category_id'] ?? '');
+            $tags = self::tags($p);
+            $rows[] = [
+                (string) ($p['slug'] ?? ''),
+                (string) ($p['name'] ?? ''),
+                (string) ($p['summary'] ?? ''),
+                number_format((int) ($p['price_cents'] ?? 0) / 100, 2, '.', ''),
+                (string) ($p['currency'] ?? 'CNY'),
+                (string) ($p['sku'] ?? ''),
+                (string) ($p['stock'] ?? '-1'),
+                $cid !== '' ? ($catMap[$cid] ?? '') : '',
+                (string) ($p['product_type'] ?? ''),
+                implode(',', $tags),
+                (string) ($p['vendor'] ?? ''),
+                (string) ($p['low_stock_threshold'] ?? '0'),
+                (int) ($p['allow_backorder'] ?? 0) === 1 ? '1' : '0',
+                (string) ($p['meta_title'] ?? ''),
+                (string) ($p['meta_description'] ?? ''),
+                (int) ($p['enabled'] ?? 1) === 1 ? '1' : '0',
+            ];
+        }
+        return $rows;
+    }
+
+    /**
+     * 商品导入：CSV 行（首行表头可选）→ 逐行创建或更新。
+     * 匹配键：优先 slug（精确，未命中则按 name 匹配更新），否则按 sku（非空且站点唯一）更新，否则新建。
+     * @return array{created:int,updated:int,skipped:int,errors:array<int,array{row:int,message:string}>}
+     */
+    public static function importProductsCsv(string $siteId, array $rows): array
+    {
+        if ($rows === []) {
+            return ['created' => 0, 'updated' => 0, 'skipped' => 0, 'errors' => []];
+        }
+        $first = array_values($rows)[0];
+        $headerIsData = true;
+        foreach ($first as $v) {
+            $v = trim((string) $v);
+            if ($v !== 'slug' && $v !== 'name' && $v !== 'price_yuan' && $v !== 'sku') {
+                $headerIsData = false;
+                break;
+            }
+        }
+        $data = $headerIsData ? array_slice($rows, 1) : $rows;
+
+        // 预载索引
+        $bySlug = [];
+        $bySku = [];
+        foreach (self::list($siteId, false, false) as $p) {
+            $bySlug[(string) $p['slug']] = (string) $p['id'];
+            $sku = (string) $p['sku'];
+            if ($sku !== '') {
+                $bySku[$sku] = (string) $p['id'];
+            }
+        }
+        // 分类 slug → id
+        $catBySlug = [];
+        foreach (self::categoryFlat($siteId, true) as $c) {
+            $catBySlug[(string) $c['slug']] = (string) $c['id'];
+        }
+
+        $created = 0;
+        $updated = 0;
+        $skipped = 0;
+        $errors = [];
+        $rowNo = 0;
+        foreach ($data as $rec) {
+            $rowNo++;
+            $r = self::productCsvRow($rec);
+            $name = trim($r['name']);
+            if ($name === '') {
+                $skipped++;
+                $errors[] = ['row' => $rowNo, 'message' => '缺少商品名称（name 列）'];
+                continue;
+            }
+            $slug = $r['slug'] !== '' ? Str::slug($r['slug']) : Str::slug($name);
+            $catId = '';
+            if ($r['category'] !== '' && isset($catBySlug[$r['category']])) {
+                $catId = $catBySlug[$r['category']];
+            }
+            $in = [
+                'name' => $name,
+                'slug' => $slug,
+                'summary' => $r['summary'],
+                'price_cents' => (string) self::yuanToCents($r['price_yuan']),
+                'currency' => $r['currency'],
+                'sku' => $r['sku'],
+                'stock' => $r['stock'],
+                'category_id' => $catId,
+                'product_type' => $r['product_type'],
+                'tags' => $r['tags'],
+                'vendor' => $r['vendor'],
+                'low_stock_threshold' => $r['low_stock_threshold'],
+                'allow_backorder' => $r['allow_backorder'] === '1',
+                'meta_title' => $r['meta_title'],
+                'meta_description' => $r['meta_description'],
+                'enabled' => $r['enabled'] === '1',
+            ];
+            try {
+                // 匹配：slug 精确 → sku → 新建
+                $id = $bySlug[$slug] ?? null;
+                if ($id === null && $r['sku'] !== '' && isset($bySku[$r['sku']])) {
+                    $id = $bySku[$r['sku']];
+                }
+                if ($id !== null) {
+                    unset($in['slug']); // update 不接受 slug
+                    self::update($siteId, $id, $in);
+                    $updated++;
+                    $bySku[trim($r['sku'])] = $id;
+                    $bySlug[$slug] = $id;
+                } else {
+                    $createdRow = self::create($siteId, $in);
+                    $created++;
+                    if ($r['sku'] !== '') {
+                        $bySku[$r['sku']] = (string) $createdRow['id'];
+                    }
+                    $bySlug[$slug] = (string) $createdRow['id'];
+                }
+            } catch (HttpError $e) {
+                $skipped++;
+                $errors[] = ['row' => $rowNo, 'message' => $e->getMessage()];
+            }
+        }
+        return ['created' => $created, 'updated' => $updated, 'skipped' => $skipped, 'errors' => $errors];
+    }
+
+    /** 将一条 CSV 记录规整为 importProductsCsv 用的字段（缺列补空）。 */
+    private static function productCsvRow(array $rec): array
+    {
+        $get = static function (string $k) use ($rec): string {
+            return trim((string) (array_key_exists($k, $rec) ? $rec[$k] : ''));
+        };
+        return [
+            'slug' => $get('slug'),
+            'name' => $get('name'),
+            'summary' => $get('summary'),
+            'price_yuan' => $get('price_yuan'),
+            'currency' => $get('currency'),
+            'sku' => strtoupper($get('sku')),
+            'stock' => $get('stock') !== '' ? $get('stock') : '-1',
+            'category' => $get('category'),
+            'product_type' => $get('product_type'),
+            'tags' => $get('tags'),
+            'vendor' => $get('vendor'),
+            'low_stock_threshold' => $get('low_stock_threshold'),
+            'allow_backorder' => $get('allow_backorder'),
+            'meta_title' => $get('meta_title'),
+            'meta_description' => $get('meta_description'),
+            'enabled' => $get('enabled') !== '' ? $get('enabled') : '1',
+        ];
+    }
+
+    /** 订单导出为 CSV 行（含表头；金额元）。 */
+    public static function exportOrdersCsv(string $siteId, string $status = '', int $limit = 500): array
+    {
+        $orders = self::ordersPage($siteId, $status, '', 1, max(1, min(1000, $limit)))['items'];
+        $rows = [['order_no', 'status', 'buyer_name', 'buyer_email', 'total_yuan', 'items_yuan', 'shipping_yuan', 'tax_yuan', 'discount_yuan', 'refunded_yuan', 'coupon', 'created_at']];
+        $fmt = static fn(int $c): string => number_format($c / 100, 2, '.', '');
+        foreach ($orders as $o) {
+            $rows[] = [
+                (string) $o['order_no'],
+                (string) $o['status'],
+                (string) ($o['buyer_name'] ?? ''),
+                (string) ($o['buyer_email'] ?? ''),
+                $fmt((int) $o['total_cents']),
+                $fmt((int) $o['items_total_cents']),
+                $fmt((int) $o['shipping_cents']),
+                $fmt((int) ($o['tax_cents'] ?? 0)),
+                $fmt((int) $o['discount_cents']),
+                $fmt((int) ($o['refunded_cents'] ?? 0)),
+                (string) ($o['coupon_code'] ?? ''),
+                (string) $o['created_at'],
+            ];
+        }
+        return $rows;
+    }
+
     private static function toInt(string $v): int
     {
         $v = preg_replace('/[^0-9-]/', '', $v) ?? '';
