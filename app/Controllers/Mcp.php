@@ -1313,6 +1313,25 @@ MD;
                 ], ['email']),
             ],
             [
+                'name' => 'shop_abandoned_list',
+                'description' => '列出弃车（有商品未下单的购物车；可按滞留时长与邮箱搜索）',
+                'scope' => 'site:read',
+                'inputSchema' => $obj([
+                    'min_age_minutes' => ['type' => 'integer', 'description' => '仅滞留 N 分钟以上的弃车（可选，默认 0）'],
+                    'q' => $str('按买家邮箱 / 车 id 模糊搜索（可选）'),
+                    'limit' => ['type' => 'integer', 'description' => '默认 50，最大 500'],
+                ]),
+            ],
+            [
+                'name' => 'shop_abandoned_remind',
+                'description' => '给弃车发挽回邮件（收件人取车 buyer_email 或显式 email；成功后状态置 reminded，走 shop_email 渠道 + 事件 shop.cart.abandoned）',
+                'scope' => 'site:write',
+                'inputSchema' => $obj([
+                    'cart_id' => $str('弃车 id（必填）'),
+                    'email' => $str('收件邮箱（可选，缺省用车上留的 buyer_email）'),
+                ], ['cart_id']),
+            ],
+            [
                 'name' => 'shop_order_set_status',
                 'description' => '订单状态机流转：pending→paid/shipped/refunded/cancelled；ref 作发货单号或核销备注；取消自动回补库存',
                 'scope' => 'site:write',
@@ -2770,6 +2789,41 @@ MD;
                     throw new HttpError('订单不存在', 404, 'SHOP_ORDER_NOT_FOUND');
                 }
                 return ['order' => self::shapeShopOrder($o)];
+
+            case 'shop_abandoned_list':
+                $mA = max(0, isset($in['min_age_minutes']) ? (int) $in['min_age_minutes'] : 0);
+                $mq = trim((string) ($in['q'] ?? ''));
+                $mlim = isset($in['limit']) ? max(1, min(500, (int) $in['limit'])) : 50;
+                $abandoned = Shop::abandonedCarts($sid, $mA, $mlim, $mq);
+                return [
+                    'count' => count($abandoned),
+                    'carts' => array_map(static fn(array $a): array => [
+                        'cart_id' => $a['id'],
+                        'count' => (int) $a['count'],
+                        'total_cents' => (int) $a['total_cents'],
+                        'currency' => (string) $a['currency'],
+                        'buyer_email' => (string) $a['buyer_email'],
+                        'created_at' => (string) $a['created_at'],
+                        'updated_at' => (string) $a['updated_at'],
+                        'reminder_status' => (string) $a['reminder_status'],
+                        'lines' => array_map(static fn(array $l): array => [
+                            'product_id' => (string) $l['product_id'],
+                            'name' => (string) ($l['name'] ?? ''),
+                            'qty' => (int) $l['qty'],
+                            'line_total_cents' => (int) $l['line_total_cents'],
+                        ], $a['lines']),
+                    ], $abandoned),
+                ];
+
+            case 'shop_abandoned_remind':
+                $cartId = trim((string) ($in['cart_id'] ?? ''));
+                if ($cartId === '') {
+                    throw new HttpError('缺少 cart_id', 422, 'VALIDATION');
+                }
+                $remEmail = trim((string) ($in['email'] ?? ''));
+                $res = Shop::remindAbandonedCart($sid, $cartId, $remEmail !== '' ? $remEmail : null);
+                Audit::log('shop.cart.mcp_abandoned_remind', $sid, 'shop_cart', $cartId, ['email' => $remEmail, 'sent' => $res['sent']]);
+                return ['ok' => $res['ok'], 'sent' => $res['sent'], 'error' => (string) ($res['error'] ?? '')];
 
             case 'shop_order_set_status':
                 $key = trim((string) ($in['id'] ?? ''));

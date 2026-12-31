@@ -6844,6 +6844,52 @@ final class Admin
         ], $c, '客户'));
     }
 
+    /* ---------------- 弃单挽回（S23） ---------------- */
+
+    /** 弃单列表（有商品未下单的购物车） */
+    public static function shopAbandoned(array $args): void
+    {
+        $c = self::ctx((string) $args['site'], 'shop-abandoned');
+        $sid = (string) $c['site']['id'];
+        $q = trim((string) (Req::query('q') ?? ''));
+        $minAge = max(0, (int) (Req::query('min_age_minutes') ?? 0));
+        $rows = Shop::abandonedCarts($sid, $minAge, 200, $q);
+        $settings = Shop::settings($sid);
+        Res::html(Views::admin('shop_abandoned', [
+            'site' => $c['site'],
+            'carts' => $rows,
+            'q' => $q,
+            'min_age_minutes' => $minAge,
+            'abandoned_remind_enabled' => $settings['abandoned_remind_enabled'] === '1',
+            'currency' => $settings['currency'],
+        ], $c, '弃单'));
+    }
+
+    /** 发弃单提醒邮件（需车有 buyer_email 或显式邮箱） */
+    public static function shopAbandonedRemind(array $args): void
+    {
+        $c = self::ctx((string) $args['site'], 'shop-abandoned');
+        $sid = (string) $c['site']['id'];
+        Auth::assertCsrf();
+        $cartId = trim((string) Req::input('cart_id', ''));
+        $email = trim((string) Req::input('email', ''));
+        $res = Shop::remindAbandonedCart($sid, $cartId, $email !== '' ? $email : null);
+        $msg = $res['sent'] ? '已发送弃单提醒' : ($res['ok'] ? '未发送：' . $res['error'] : '失败：' . $res['error']);
+        Audit::log('shop.cart.abandoned_remind', $sid, 'shop_cart', $cartId, ['email' => $email, 'sent' => $res['sent']]);
+        self::go((string) $c['site']['slug'], '/shop/abandoned', $msg);
+    }
+
+    /** 标记弃单状态（ignored） */
+    public static function shopAbandonedMark(array $args): void
+    {
+        $c = self::ctx((string) $args['site'], 'shop-abandoned');
+        $sid = (string) $c['site']['id'];
+        Auth::assertCsrf();
+        $cartId = trim((string) Req::input('cart_id', ''));
+        Shop::setAbandonedStatus($sid, $cartId, 'ignored');
+        self::go((string) $c['site']['slug'], '/shop/abandoned', '已标记忽略');
+    }
+
     /** 销售报表（KPI + 趋势 + 排行 + 维度拆分） */
     public static function shopReport(array $args): void
     {

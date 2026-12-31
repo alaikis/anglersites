@@ -309,6 +309,9 @@ $r->post('/admin/s/{site}/shop/coupons/{id}/delete', [Admin::class, 'shopCouponD
 $r->get('/admin/s/{site}/shop/settings', [Admin::class, 'shopSettings']);
 $r->post('/admin/s/{site}/shop/settings', [Admin::class, 'shopSettingsSave']);
 $r->get('/admin/s/{site}/shop/customers', [Admin::class, 'shopCustomers']);
+$r->get('/admin/s/{site}/shop/abandoned', [Admin::class, 'shopAbandoned']);
+$r->post('/admin/s/{site}/shop/abandoned/remind', [Admin::class, 'shopAbandonedRemind']);
+$r->post('/admin/s/{site}/shop/abandoned/mark', [Admin::class, 'shopAbandonedMark']);
 
 // ---- AI 助手（P0/P1/P2）----
 $r->get('/admin/s/{site}/ai', [Admin::class, 'aiIndex']);

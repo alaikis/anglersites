@@ -24,6 +24,7 @@ final class Notifications
         'shop.order.paid' => '商城订单已收款',
         'shop.order.shipped' => '商城订单已发货',
         'shop.order.refunded' => '商城订单已退款',
+        'shop.cart.abandoned' => '商城弃单挽回',
     ];
 
     /** 面向买家的商城事务事件：收件人取自 payload.order.buyer_email */
@@ -31,6 +32,7 @@ final class Notifications
         'shop.order.created',
         'shop.order.shipped',
         'shop.order.refunded',
+        'shop.cart.abandoned',
     ];
 
     /** 测试注入：['http' => fn(url, body, headers, timeout): [code, resp], 'smtp' => fn(cfg, mail): [ok, err]] */
@@ -585,6 +587,15 @@ final class Notifications
             if ($reason !== '') {
                 $lines[] = '原因：' . $reason;
             }
+        } elseif ($event === 'shop.cart.abandoned') {
+            $label = '弃单提醒';
+            $cnt = (int) ($o['count'] ?? 0);
+            $subject = "{$siteName}：您有商品还在购物车里";
+            $lines[] = "您的购物车里还有 " . ($cnt > 0 ? $cnt . ' 件商品' : '商品') . '未完成结算。';
+            if ($money !== '') {
+                $lines[] = '合计：' . $money;
+            }
+            $lines[] = '库存有限，尽快结算以免错过。';
         } else {
             $label = '订单通知';
             $subject = "{$siteName} 订单 {$orderNo}";

@@ -122,6 +122,8 @@ echo "-- 专项：api_shop_test（商城 REST API + Webhook 出站 + MCP 下单�
 php tests/api_shop_test.php "${BASE}" || FAIL=1
 echo "-- 专项：customer_account_test（客户账户：注册/登录/会话/我的订单/地址簿/MCP）--"
 php tests/customer_account_test.php "${BASE}" || FAIL=1
+echo "-- 专项：shop_abandoned_test（弃单挽回：识别/状态/提醒/成交转化/MCP）--"
+php tests/shop_abandoned_test.php "${BASE}" || FAIL=1
 echo "-- 专项：element_presets_html_test（常规模板库/HTML 媒体分析替换/多选控件）--"
 php tests/element_presets_html_test.php || FAIL=1
 echo "-- 专项：css_scope_editor_test（编辑器画布注入站点模板真实样式）--"

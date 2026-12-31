@@ -57,6 +57,7 @@ $navGroups = [
             ['key' => 'shop-reviews', 'label' => '评价', 'icon' => 'chat', 'href' => $base . '/shop/reviews'],
             ['key' => 'shop-orders', 'label' => '订单', 'icon' => 'file', 'href' => $base . '/shop/orders'],
             ['key' => 'shop-customers', 'label' => '客户', 'icon' => 'users', 'href' => $base . '/shop/customers'],
+            ['key' => 'shop-abandoned', 'label' => '弃单', 'icon' => 'bell', 'href' => $base . '/shop/abandoned'],
             ['key' => 'shop-report', 'label' => '销售报表', 'icon' => 'chart', 'href' => $base . '/shop/report'],
             ['key' => 'shop-coupons', 'label' => '优惠券', 'icon' => 'tag', 'href' => $base . '/shop/coupons'],
             ['key' => 'shop-settings', 'label' => '商城设置', 'icon' => 'settings', 'href' => $base . '/shop/settings'],

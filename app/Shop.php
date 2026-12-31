@@ -43,6 +43,7 @@ final class Shop
             'tax_rate' => '0',
             'tax_inclusive' => '0',
             'payment_gateway' => 'manual',
+            'abandoned_remind_enabled' => '1',
             'market_currencies' => '',
             'fx_rates' => '',
         ];
@@ -1459,7 +1460,7 @@ final class Shop
             $cart = Db::one('SELECT * FROM shop_carts WHERE id = ? AND site_id = ? AND deleted_at IS NULL', [$token, $siteId]);
         }
         if (!$cart) {
-            return ['id' => '', 'items' => [], 'lines' => [], 'count' => 0, 'total_cents' => 0, 'currency' => self::settings($siteId)['currency']];
+            return ['id' => '', 'items' => [], 'lines' => [], 'count' => 0, 'total_cents' => 0, 'currency' => self::settings($siteId)['currency'], 'buyer_email' => ''];
         }
         return self::hydrate((array) $cart);
     }
@@ -1477,6 +1478,31 @@ final class Shop
         return ['cart' => self::hydrate(['id' => $id, 'site_id' => $siteId, 'items_json' => '[]']), 'changed' => true];
     }
 
+    /** 为 cookie 车绑定买家邮箱（弃单提醒用；空邮箱忽略） */
+    public static function setCartEmail(string $siteId, string $email): array
+    {
+        $email = strtolower(trim($email));
+        if ($email === '') {
+            return self::cartOf($siteId);
+        }
+        $cur = self::cartOf($siteId);
+        if ($cur['id'] !== '' && filter_var($email, FILTER_VALIDATE_EMAIL)) {
+            Db::q('UPDATE shop_carts SET buyer_email = ?, updated_at = ? WHERE id = ? AND site_id = ?', [$email, Str::now(), $cur['id'], $siteId]);
+        }
+        return self::cartOf($siteId);
+    }
+
+    /** 为指定车（无 cookie）绑定买家邮箱（弃单提醒用） */
+    public static function setCartEmailBy(string $siteId, string $cartId, string $email): array
+    {
+        $email = strtolower(trim($email));
+        $cartId = trim($cartId);
+        if ($cartId !== '' && $email !== '' && filter_var($email, FILTER_VALIDATE_EMAIL)) {
+            Db::q('UPDATE shop_carts SET buyer_email = ?, updated_at = ? WHERE id = ? AND site_id = ?', [$email, Str::now(), $cartId, $siteId]);
+        }
+        return self::apiCart($siteId, $cartId);
+    }
+
     /* ---------------- 无状态购物车（REST API） ---------------- */
 
     /** 取指定车（无 cookie）；$cartId 为空返回空车结构 */
@@ -1484,11 +1510,11 @@ final class Shop
     {
         $cartId = trim($cartId);
         if ($cartId === '') {
-            return ['id' => '', 'items' => [], 'lines' => [], 'count' => 0, 'total_cents' => 0, 'currency' => self::settings($siteId)['currency']];
+            return ['id' => '', 'items' => [], 'lines' => [], 'count' => 0, 'total_cents' => 0, 'currency' => self::settings($siteId)['currency'], 'buyer_email' => ''];
         }
         $cart = Db::one('SELECT * FROM shop_carts WHERE id = ? AND site_id = ? AND deleted_at IS NULL', [$cartId, $siteId]);
         if (!$cart) {
-            return ['id' => '', 'items' => [], 'lines' => [], 'count' => 0, 'total_cents' => 0, 'currency' => self::settings($siteId)['currency']];
+            return ['id' => '', 'items' => [], 'lines' => [], 'count' => 0, 'total_cents' => 0, 'currency' => self::settings($siteId)['currency'], 'buyer_email' => ''];
         }
         return self::hydrate((array) $cart);
     }
@@ -1528,6 +1554,128 @@ final class Shop
         $order = self::checkout($siteId, $in);
         $_COOKIE[self::CART_COOKIE] = '';
         return $order;
+    }
+
+    /* ---------------- 弃单挽回 ---------------- */
+
+    /**
+     * 弃车列表：deleted_at IS NULL + 有商品行 + 无 live 订单指向该 cart。
+     * @return array<int,array> 每行含 id/items/total_cents/currency/count/buyer_email/created_at/updated_at/reminder_status
+     */
+    public static function abandonedCarts(string $siteId, int $minAgeMinutes = 0, int $limit = 100, ?string $search = null): array
+    {
+        $limit = max(1, min(500, $limit));
+        $minAgeMinutes = max(0, $minAgeMinutes);
+        $cutoff = gmdate('Y-m-d\TH:i:s\Z', time() - $minAgeMinutes * 60);
+        $sql = "SELECT c.*, r.status AS reminder_status
+                FROM shop_carts c
+                LEFT JOIN shop_cart_reminders r ON r.site_id = c.site_id AND r.cart_id = c.id AND r.deleted_at IS NULL
+                WHERE c.site_id = ? AND c.deleted_at IS NULL
+                AND c.items_json <> '[]' AND c.updated_at >= ?
+                AND NOT EXISTS (SELECT 1 FROM shop_orders o WHERE o.cart_id = c.id AND o.site_id = c.site_id AND o.deleted_at IS NULL)";
+        $args = [$siteId, $minAgeMinutes > 0 ? $cutoff : '1970-01-01T00:00:00Z'];
+        $rows = Db::all($sql . " ORDER BY c.updated_at DESC LIMIT " . $limit, $args);
+        foreach ($rows as $i => $r) {
+            $cart = self::hydrate((array) $r);
+            $rows[$i] = [
+                'id' => (string) $r['id'],
+                'items' => $cart['items'],
+                'lines' => $cart['lines'],
+                'count' => (int) $cart['count'],
+                'total_cents' => (int) $cart['total_cents'],
+                'currency' => (string) $cart['currency'],
+                'buyer_email' => (string) ($r['buyer_email'] ?? ''),
+                'created_at' => (string) $r['created_at'],
+                'updated_at' => (string) $r['updated_at'],
+                'reminder_status' => (string) ($r['reminder_status'] ?? 'new'),
+            ];
+        }
+        if (trim((string) $search) !== '') {
+            $s = strtolower(trim((string) $search));
+            $rows = array_values(array_filter($rows, static fn(array $r) => str_contains((string) $r['buyer_email'], $s) || str_contains((string) $r['id'], $s)));
+        }
+        return $rows;
+    }
+
+    /** 取某弃车的挽回状态（无记录返回 'new'） */
+    public static function abandonedReminderStatus(string $siteId, string $cartId): string
+    {
+        $row = Db::one('SELECT status FROM shop_cart_reminders WHERE site_id = ? AND cart_id = ? AND deleted_at IS NULL', [$siteId, $cartId]);
+        return (string) ($row['status'] ?? 'new');
+    }
+
+    /** 标记弃车挽回状态：reminded/converted/ignored（幂等 upsert） */
+    public static function setAbandonedStatus(string $siteId, string $cartId, string $status): string
+    {
+        if (!in_array($status, ['new', 'reminded', 'converted', 'ignored'], true)) {
+            $status = 'new';
+        }
+        $now = Str::now();
+        $existing = Db::one('SELECT id, status FROM shop_cart_reminders WHERE site_id = ? AND cart_id = ? AND deleted_at IS NULL', [$siteId, $cartId]);
+        if ($existing) {
+            $ts = $status === 'reminded' ? 'reminded_at' : ($status === 'converted' ? 'converted_at' : ($status === 'ignored' ? 'ignored_at' : null));
+            $sets = "status = ?, updated_at = ?";
+            $args = [$status, $now];
+            if ($ts !== null && empty($existing[$ts])) {
+                $sets .= ", {$ts} = ?";
+                $args[] = $now;
+            }
+            Db::q("UPDATE shop_cart_reminders SET {$sets} WHERE id = ?", array_merge($args, [(string) $existing['id']]));
+        } else {
+            Db::insert('shop_cart_reminders', [
+                'id' => Str::ulid(),
+                'site_id' => $siteId,
+                'cart_id' => $cartId,
+                'status' => $status,
+                'reminded_at' => $status === 'reminded' ? $now : null,
+                'converted_at' => $status === 'converted' ? $now : null,
+                'ignored_at' => $status === 'ignored' ? $now : null,
+                'created_at' => $now,
+                'updated_at' => $now,
+            ]);
+        }
+        return $status;
+    }
+
+    /**
+     * 给弃车发挽回邮件：收件人 = 车 buyer_email（或显式 $emailOverride）。
+     * 无收件人返回 ok=false。成功后状态置 reminded 并 dispatch `shop.cart.abandoned`。
+     * @return array{ok:bool,error:string,sent:bool}
+     */
+    public static function remindAbandonedCart(string $siteId, string $cartId, ?string $emailOverride = null): array
+    {
+        $cart = self::apiCart($siteId, $cartId);
+        if ($cart['id'] === '') {
+            return ['ok' => false, 'sent' => false, 'error' => '购物车不存在或已清空'];
+        }
+        $email = strtolower(trim((string) ($emailOverride ?? $cart['buyer_email'] ?? '')));
+        if ($email === '') {
+            return ['ok' => true, 'sent' => false, 'error' => '该购物车未留邮箱，无法发送提醒'];
+        }
+        if (!filter_var($email, FILTER_VALIDATE_EMAIL)) {
+            return ['ok' => false, 'sent' => false, 'error' => '邮箱格式不正确'];
+        }
+        $s = self::settings($siteId);
+        if ((string) ($s['abandoned_remind_enabled'] ?? '1') !== '1') {
+            return ['ok' => false, 'sent' => false, 'error' => '弃单提醒开关未开启'];
+        }
+        self::setAbandonedStatus($siteId, $cartId, 'reminded');
+        $sent = false;
+        try {
+            $results = Notifications::dispatch($siteId, 'shop.cart.abandoned', [
+                'order' => [
+                    'buyer_email' => $email,
+                    'cart_id' => $cartId,
+                    'total_cents' => (int) $cart['total_cents'],
+                    'currency' => (string) $cart['currency'],
+                    'count' => (int) $cart['count'],
+                ],
+            ], [], ['shop_email' => (string) $s['shop_email_enabled'] === '1']);
+            $sent = (bool) array_filter($results, static fn(array $r) => ($r['status'] ?? '') === 'sent');
+        } catch (Throwable) {
+            $sent = false;
+        }
+        return ['ok' => true, 'sent' => $sent, 'error' => $sent ? '' : '未配置可用的买家邮件渠道或未发送'];
     }
 
     /** 加购。$productId 必须属于该站点且未删；qty 1..99。$variantId 可选（变体商品）。返回新购物车。 */
@@ -1695,6 +1843,7 @@ final class Shop
             'count' => $count,
             'total_cents' => $total,
             'currency' => self::settings($siteId)['currency'],
+            'buyer_email' => (string) ($cart['buyer_email'] ?? ''),
         ];
     }
 
@@ -2464,6 +2613,14 @@ final class Shop
         // 核销优惠券 + 清车（车数据保留订单快照在 items）
         if ($cv['ok']) {
             self::redeemCoupon($siteId, (string) $cv['code']);
+        }
+        // 弃单挽回：下单成功 → 该车置 converted，并把买家邮箱落到车上（便于回溯/报表）
+        $cartIdForRemind = (string) $cart['id'];
+        if ($cartIdForRemind !== '' && $email !== '') {
+            Db::q('UPDATE shop_carts SET buyer_email = ? WHERE id = ? AND site_id = ?', [$email, $cartIdForRemind, $siteId]);
+        }
+        if ($cartIdForRemind !== '') {
+            self::setAbandonedStatus($siteId, $cartIdForRemind, 'converted');
         }
         self::clear($siteId);
 
