@@ -308,6 +308,7 @@ $r->post('/admin/s/{site}/shop/coupons/{id}/toggle', [Admin::class, 'shopCouponT
 $r->post('/admin/s/{site}/shop/coupons/{id}/delete', [Admin::class, 'shopCouponDelete']);
 $r->get('/admin/s/{site}/shop/settings', [Admin::class, 'shopSettings']);
 $r->post('/admin/s/{site}/shop/settings', [Admin::class, 'shopSettingsSave']);
+$r->get('/admin/s/{site}/shop/customers', [Admin::class, 'shopCustomers']);
 
 // ---- AI 助手（P0/P1/P2）----
 $r->get('/admin/s/{site}/ai', [Admin::class, 'aiIndex']);
@@ -715,6 +716,58 @@ if (!$isReserved) {
         if (Req::method() === 'POST' && array_key_exists('shop_review', Req::body())) {
             Shop::submitReview($site, (string) Req::input('slug', ''), (string) Req::input('name', ''), (int) Req::input('rating', 5), (string) Req::input('content', ''));
         }
+        // 客户账户：登录/注册/登出/地址（POST 拦截）
+        if (Req::method() === 'POST' && array_key_exists('shop_customer_login', Req::body())) {
+            $siteId = (string) $site['id'];
+            try {
+                Shop::loginCustomer($siteId, (string) Req::input('email', ''), (string) Req::input('password', ''));
+                Res::redirect('/account');
+            } catch (HttpError $e) {
+                Res::redirect('/account/login?err=' . rawurlencode($e->getMessage()));
+            }
+        }
+        if (Req::method() === 'POST' && array_key_exists('shop_customer_register', Req::body())) {
+            $siteId = (string) $site['id'];
+            $b = Req::body();
+            try {
+                Shop::registerCustomer($siteId, $b);
+                Shop::loginCustomer($siteId, (string) $b['email'], (string) $b['password']);
+                Res::redirect('/account');
+            } catch (HttpError $e) {
+                Res::redirect('/account/register?err=' . rawurlencode($e->getMessage()));
+            }
+        }
+        if (Req::method() === 'POST' && array_key_exists('shop_customer_logout', Req::body())) {
+            Shop::logoutCustomer((string) $site['id']);
+            Res::redirect('/account');
+        }
+        if (Req::method() === 'POST' && array_key_exists('shop_address_save', Req::body())) {
+            $siteId = (string) $site['id'];
+            $cust = Shop::currentCustomer($siteId);
+            if ($cust === null) {
+                Res::redirect('/account/login');
+            }
+            $in = Req::body();
+            try {
+                Shop::saveAddress($siteId, (string) $cust['id'], $in, trim((string) ($in['id'] ?? '')));
+                Res::redirect('/account/addresses');
+            } catch (HttpError $e) {
+                Res::redirect('/account/addresses?err=' . rawurlencode($e->getMessage()));
+            }
+        }
+        if (Req::method() === 'POST' && array_key_exists('shop_address_delete', Req::body())) {
+            $siteId = (string) $site['id'];
+            $cust = Shop::currentCustomer($siteId);
+            if ($cust === null) {
+                Res::redirect('/account/login');
+            }
+            try {
+                Shop::deleteAddress($siteId, (string) $cust['id'], trim((string) Req::input('id', '')));
+                Res::redirect('/account/addresses');
+            } catch (HttpError $e) {
+                Res::redirect('/account/addresses?err=' . rawurlencode($e->getMessage()));
+            }
+        }
         if (preg_match('#^/shop/?$#', $path)) {
             $catArg = trim((string) (Req::query('category') ?? ''));
             $args = ['list' => 24];
@@ -820,6 +873,41 @@ if (!$isReserved) {
         // slug 路由显式入口：/go/{slug}
         if (preg_match('#^/go/([A-Za-z0-9._-]{1,64})/?$#', $path, $m)) {
             Routes::dispatch($site, $m[1]);
+        }
+        // 客户账户：/account /account/login /account/register /account/orders /account/addresses
+        $siteIdA = (string) $site['id'];
+        $custA = Shop::currentCustomer($siteIdA);
+        if ($path === '/account' || $path === '/account/') {
+            Res::securityHeaders();
+            if ($custA === null) {
+                Res::html(PublicSiteShell::page($site, '客户登录', Shop::accountLoginHtml($site), '/account/login'));
+            }
+            Res::html(PublicSiteShell::page($site, '我的账户', Shop::accountPageHtml($site, $custA), '/account'));
+        }
+        if ($path === '/account/login') {
+            $err = trim((string) (Req::query('err') ?? ''));
+            Res::securityHeaders();
+            Res::html(PublicSiteShell::page($site, '客户登录', Shop::accountLoginHtml($site, $err !== '' ? $err : null), '/account/login'));
+        }
+        if ($path === '/account/register') {
+            $err = trim((string) (Req::query('err') ?? ''));
+            Res::securityHeaders();
+            Res::html(PublicSiteShell::page($site, '注册账户', Shop::accountRegisterHtml($site, $err !== '' ? $err : null), '/account/register'));
+        }
+        if ($path === '/account/orders' || $path === '/account/orders/') {
+            Res::securityHeaders();
+            if ($custA === null) {
+                Res::html(PublicSiteShell::page($site, '客户登录', Shop::accountLoginHtml($site, '请先登录'), '/account/login'));
+            }
+            Res::html(PublicSiteShell::page($site, '我的订单', Shop::accountOrdersHtml($site, $custA), '/account/orders'));
+        }
+        if ($path === '/account/addresses' || $path === '/account/addresses/') {
+            Res::securityHeaders();
+            if ($custA === null) {
+                Res::html(PublicSiteShell::page($site, '客户登录', Shop::accountLoginHtml($site, '请先登录'), '/account/login'));
+            }
+            $err = trim((string) (Req::query('err') ?? ''));
+            Res::html(PublicSiteShell::page($site, '地址簿', Shop::accountAddressesHtml($site, $custA, $err !== '' ? $err : null), '/account/addresses'));
         }
         // 多语言：消费 /{lang}/ 前缀 + ?lang，解析访客语言（cookie → Accept-Language → 站点默认）。
         // 零变化门禁：仅当「站点注册了语言」或「本次显式带了 ?lang / 语言前缀」时才走 i18n，否则按原路径原样渲染。

@@ -6797,6 +6797,20 @@ final class Admin
         ], $c, '商城设置'));
     }
 
+    /** 客户列表（只读；按邮箱/姓名/手机搜索） */
+    public static function shopCustomers(array $args): void
+    {
+        $c = self::ctx((string) $args['site'], 'shop-customers');
+        $sid = (string) $c['site']['id'];
+        $q = trim((string) (Req::query('q') ?? ''));
+        $rows = Shop::customers($sid, $q, 200);
+        Res::html(Views::admin('shop_customers', [
+            'site' => $c['site'],
+            'customers' => $rows,
+            'q' => $q,
+        ], $c, '客户'));
+    }
+
     /** 销售报表（KPI + 趋势 + 排行 + 维度拆分） */
     public static function shopReport(array $args): void
     {

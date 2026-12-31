@@ -3553,6 +3553,317 @@ final class Shop
         return $rows;
     }
 
+    /* ---------------- 客户账户（前台注册/登录/地址簿/我的订单） ---------------- */
+
+    private const CUSTOMER_COOKIE = 'ac_shop_customer';
+    private const CUSTOMER_SESSION_TTL = 86400 * 30; // 30 天
+
+    /** 注册客户：站点内邮箱唯一；密码强哈希。返回客户行。 */
+    public static function registerCustomer(string $siteId, array $in): array
+    {
+        $email = strtolower(trim((string) ($in['email'] ?? '')));
+        if ($email === '' || filter_var($email, FILTER_VALIDATE_EMAIL) === false) {
+            throw new HttpError('邮箱格式不正确', 422, 'SHOP_CUST_EMAIL_INVALID');
+        }
+        $pw = (string) ($in['password'] ?? '');
+        if (strlen($pw) < 6) {
+            throw new HttpError('密码至少 6 位', 422, 'SHOP_CUST_PASSWORD_WEAK');
+        }
+        $name = mb_substr(trim((string) ($in['name'] ?? '')), 0, 100);
+        $phone = mb_substr(trim((string) ($in['phone'] ?? '')), 0, 32);
+        $dup = Db::one('SELECT id FROM shop_customers WHERE site_id = ? AND lower(email) = ? AND deleted_at IS NULL', [$siteId, $email]);
+        if ($dup) {
+            throw new HttpError('该邮箱已注册', 409, 'SHOP_CUST_EXISTS');
+        }
+        $id = Str::ulid();
+        Db::insert('shop_customers', [
+            'id' => $id,
+            'site_id' => $siteId,
+            'email' => $email,
+            'name' => $name,
+            'phone' => $phone,
+            'password_hash' => Auth::hashPassword($pw),
+            'status' => 'active',
+            'created_at' => Str::now(),
+            'updated_at' => Str::now(),
+        ]);
+        return (array) Db::one('SELECT * FROM shop_customers WHERE id = ?', [$id]);
+    }
+
+    /** 登录：邮箱 + 密码校验，签发独立客户会话（cookie `ac_shop_customer`）。 */
+    public static function loginCustomer(string $siteId, string $email, string $password): array
+    {
+        $email = strtolower(trim($email));
+        $row = Db::one('SELECT * FROM shop_customers WHERE site_id = ? AND lower(email) = ? AND deleted_at IS NULL', [$siteId, $email]);
+        if (!$row || !password_verify($password, (string) $row['password_hash'])) {
+            throw new HttpError('邮箱或密码不正确', 401, 'SHOP_CUST_BAD_CREDENTIALS');
+        }
+        if ((string) $row['status'] !== 'active') {
+            throw new HttpError('账户已停用', 403, 'SHOP_CUST_DISABLED');
+        }
+        $token = Str::rand(32);
+        $secure = (($_SERVER['HTTPS'] ?? '') === 'on') || Env::bool('COOKIE_SECURE', false);
+        Db::insert('shop_customer_sessions', [
+            'id' => Str::shortuuid(),
+            'site_id' => $siteId,
+            'customer_id' => (string) $row['id'],
+            'token_hash' => hash('sha256', $token),
+            'ip_hash' => Req::ipHash(),
+            'ua_hash' => substr(hash('sha256', (string) ($_SERVER['HTTP_USER_AGENT'] ?? '')), 0, 32),
+            'created_at' => Str::now(),
+            'expires_at' => gmdate('Y-m-d\TH:i:s\Z', time() + self::CUSTOMER_SESSION_TTL),
+        ]);
+        setcookie(self::CUSTOMER_COOKIE, $token, [
+            'expires' => time() + self::CUSTOMER_SESSION_TTL,
+            'path' => '/',
+            'httponly' => true,
+            'samesite' => 'Lax',
+            'secure' => $secure,
+        ]);
+        return self::publicCustomer($row);
+    }
+
+    public static function logoutCustomer(string $siteId = ''): void
+    {
+        $token = Req::cookie(self::CUSTOMER_COOKIE);
+        if ($token !== null && $token !== '') {
+            Db::q('DELETE FROM shop_customer_sessions WHERE token_hash = ?', [hash('sha256', (string) $token)]);
+        }
+        setcookie(self::CUSTOMER_COOKIE, '', ['expires' => time() - 3600, 'path' => '/', 'httponly' => true, 'samesite' => 'Lax']);
+    }
+
+    /** 取当前登录客户（cookie → 会话 → 客户行）；未登录返回 null */
+    public static function currentCustomer(string $siteId): ?array
+    {
+        $token = trim((string) Req::cookie(self::CUSTOMER_COOKIE));
+        if ($token === '') {
+            return null;
+        }
+        $row = Db::one(
+            'SELECT c.* FROM shop_customer_sessions s JOIN shop_customers c ON c.id = s.customer_id
+                 WHERE s.token_hash = ? AND s.site_id = ? AND s.expires_at >= ? AND c.deleted_at IS NULL AND c.status = "active"',
+            [hash('sha256', $token), $siteId, Str::now()]
+        );
+        if (!$row) {
+            return null;
+        }
+        return self::publicCustomer((array) $row);
+    }
+
+    private static function publicCustomer(array $c): array
+    {
+        return [
+            'id' => (string) $c['id'],
+            'site_id' => (string) ($c['site_id'] ?? ''),
+            'email' => (string) $c['email'],
+            'name' => (string) ($c['name'] ?? ''),
+            'phone' => (string) ($c['phone'] ?? ''),
+            'created_at' => (string) ($c['created_at'] ?? ''),
+        ];
+    }
+
+    /** 客户列表（后台只读；按创建倒序） */
+    public static function customers(string $siteId, string $q = '', int $limit = 50): array
+    {
+        $limit = max(1, min(200, $limit));
+        $where = 'site_id = ? AND deleted_at IS NULL';
+        $args = [$siteId];
+        $q = trim($q);
+        if ($q !== '') {
+            $like = '%' . $q . '%';
+            $where .= ' AND (email LIKE ? OR name LIKE ? OR phone LIKE ?)';
+            $args = array_merge($args, [$like, $like, $like]);
+        }
+        return Db::all('SELECT id, site_id, email, name, phone, status, created_at FROM shop_customers WHERE ' . $where . ' ORDER BY created_at DESC LIMIT ' . $limit, $args);
+    }
+
+    /** 我的订单：按客户邮箱聚合该站点订单（倒序，含商品行） */
+    public static function myOrders(string $siteId, string $customerEmail, int $limit = 50): array
+    {
+        $limit = max(1, min(200, $limit));
+        $orders = Db::all(
+            'SELECT * FROM shop_orders WHERE site_id = ? AND lower(buyer_email) = ? AND deleted_at IS NULL ORDER BY created_at DESC LIMIT ' . $limit,
+            [$siteId, strtolower(trim($customerEmail))]
+        );
+        foreach ($orders as $i => $o) {
+            $orders[$i]['items'] = Db::all('SELECT * FROM shop_order_items WHERE order_id = ? ORDER BY created_at ASC', [(string) $o['id']]);
+        }
+        return $orders;
+    }
+
+    /* ---------------- 地址簿 ---------------- */
+
+    public static function addresses(string $siteId, string $customerId): array
+    {
+        return Db::all('SELECT * FROM shop_addresses WHERE site_id = ? AND customer_id = ? AND deleted_at IS NULL ORDER BY is_default DESC, updated_at DESC', [$siteId, $customerId]);
+    }
+
+    /** 增/改地址。$id 空 = 新增；设默认会清同客户其他默认。 */
+    public static function saveAddress(string $siteId, string $customerId, array $in, string $id = ''): array
+    {
+        $recipient = mb_substr(trim((string) ($in['recipient'] ?? '')), 0, 100);
+        if ($recipient === '') {
+            throw new HttpError('请填写收件人', 422, 'SHOP_ADDR_RECIPIENT_REQUIRED');
+        }
+        $fields = [
+            'recipient' => $recipient,
+            'phone' => mb_substr(trim((string) ($in['phone'] ?? '')), 0, 32),
+            'address' => mb_substr(trim((string) ($in['address'] ?? '')), 0, 500),
+            'city' => mb_substr(trim((string) ($in['city'] ?? '')), 0, 64),
+            'postcode' => mb_substr(trim((string) ($in['postcode'] ?? '')), 0, 16),
+            'note' => mb_substr(trim((string) ($in['note'] ?? '')), 0, 500),
+            'is_default' => !empty($in['is_default']) ? 1 : 0,
+        ];
+        $now = Str::now();
+        if ($id === '') {
+            $id = Str::ulid();
+            Db::insert('shop_addresses', array_merge(['id' => $id, 'site_id' => $siteId, 'customer_id' => $customerId, 'created_at' => $now, 'updated_at' => $now], $fields));
+        } else {
+            $existing = Db::one('SELECT id FROM shop_addresses WHERE id = ? AND site_id = ? AND customer_id = ? AND deleted_at IS NULL', [$id, $siteId, $customerId]);
+            if (!$existing) {
+                throw new HttpError('地址不存在', 404, 'SHOP_ADDR_NOT_FOUND');
+            }
+            Db::q('UPDATE shop_addresses SET recipient = ?, phone = ?, address = ?, city = ?, postcode = ?, note = ?, is_default = ?, updated_at = ? WHERE id = ? AND site_id = ?',
+                [$fields['recipient'], $fields['phone'], $fields['address'], $fields['city'], $fields['postcode'], $fields['note'], $fields['is_default'], $now, $id, $siteId]);
+        }
+        if ($fields['is_default'] === 1) {
+            Db::q('UPDATE shop_addresses SET is_default = 0, updated_at = ? WHERE site_id = ? AND customer_id = ? AND id <> ? AND deleted_at IS NULL', [$now, $siteId, $customerId, $id]);
+            Db::q('UPDATE shop_addresses SET is_default = 1 WHERE id = ? AND site_id = ? AND customer_id = ?', [$id, $siteId, $customerId]);
+        }
+        return (array) Db::one('SELECT * FROM shop_addresses WHERE id = ? AND site_id = ?', [$id, $siteId]);
+    }
+
+    public static function deleteAddress(string $siteId, string $customerId, string $id): void
+    {
+        $row = Db::one('SELECT id FROM shop_addresses WHERE id = ? AND site_id = ? AND customer_id = ? AND deleted_at IS NULL', [$id, $siteId, $customerId]);
+        if (!$row) {
+            throw new HttpError('地址不存在', 404, 'SHOP_ADDR_NOT_FOUND');
+        }
+        Db::q('UPDATE shop_addresses SET deleted_at = ? WHERE id = ?', [Str::now(), $id]);
+    }
+
+    /* ---------------- 客户账户视图（HTML） ---------------- */
+
+    /** @return string */
+    public static function accountLoginHtml(array $site, ?string $err = null): string
+    {
+        $siteId = (string) $site['id'];
+        $cur = self::currentCustomer($siteId);
+        if ($cur !== null) {
+            return '<div style="padding:16px">已登录（' . Str::h($cur['email']) . '）<br><a href="/account" style="color:#2563eb">进入我的账户</a><br><form method="post" style="margin-top:10px"><button type="submit" name="shop_customer_logout" style="cursor:pointer">退出登录</button></form></div>';
+        }
+        $errHtml = $err !== null && $err !== '' ? '<p style="color:#dc2626;font-size:14px;margin:0 0 10px">' . Str::h($err) . '</p>' : '';
+        return $errHtml
+            . '<form method="post" action="/account/login" style="display:grid;gap:10px;max-width:340px">'
+            . '<input type="hidden" name="shop_customer_login" value="1">'
+            . '<input type="email" name="email" required placeholder="邮箱" style="padding:8px 10px;border:1px solid #d1d5db;border-radius:6px">'
+            . '<input type="password" name="password" required placeholder="密码" style="padding:8px 10px;border:1px solid #d1d5db;border-radius:6px">'
+            . '<button type="submit" style="padding:8px 14px;background:#2563eb;color:#fff;border:none;border-radius:6px;cursor:pointer">登录</button>'
+            . '<div style="font-size:13px;color:#6b7280">还没有账户？<a href="/account/register" style="color:#2563eb">注册</a></div>'
+            . '</form>';
+    }
+
+    /** @return string */
+    public static function accountRegisterHtml(array $site, ?string $err = null): string
+    {
+        $errHtml = $err !== null && $err !== '' ? '<p style="color:#dc2626;font-size:14px;margin:0 0 10px">' . Str::h($err) . '</p>' : '';
+        return $errHtml
+            . '<form method="post" action="/account/register" style="display:grid;gap:10px;max-width:340px">'
+            . '<input type="hidden" name="shop_customer_register" value="1">'
+            . '<input type="text" name="name" placeholder="姓名（可选）" style="padding:8px 10px;border:1px solid #d1d5db;border-radius:6px">'
+            . '<input type="email" name="email" required placeholder="邮箱" style="padding:8px 10px;border:1px solid #d1d5db;border-radius:6px">'
+            . '<input type="tel" name="phone" placeholder="电话（可选）" style="padding:8px 10px;border:1px solid #d1d5db;border-radius:6px">'
+            . '<input type="password" name="password" required minlength="6" placeholder="密码（至少 6 位）" style="padding:8px 10px;border:1px solid #d1d5db;border-radius:6px">'
+            . '<button type="submit" style="padding:8px 14px;background:#2563eb;color:#fff;border:none;border-radius:6px;cursor:pointer">注册</button>'
+            . '<div style="font-size:13px;color:#6b7280">已有账户？<a href="/account/login" style="color:#2563eb">登录</a></div>'
+            . '</form>';
+    }
+
+    /** @return string */
+    public static function accountPageHtml(array $site, array $customer): string
+    {
+        $siteId = (string) $site['id'];
+        $orders = self::myOrders($siteId, (string) $customer['email'], 5);
+        $n = count($orders);
+        $rows = '';
+        $statusLabel = ['pending' => '待收款', 'paid' => '已收款', 'shipped' => '已发货', 'cancelled' => '已取消', 'refunded' => '已退款'];
+        foreach ($orders as $o) {
+            $rows .= '<div style="display:flex;justify-content:space-between;align-items:center;padding:10px 0;border-bottom:1px solid #eef0f1;font-size:14px">'
+                . '<div><div style="font-weight:600">' . Str::h((string) $o['order_no']) . '</div><div style="font-size:12px;color:#6b7280">' . Str::h($statusLabel[(string) $o['status']] ?? (string) $o['status']) . ' · ' . Str::h((string) $o['created_at']) . '</div></div>'
+                . '<div style="font-weight:600">' . number_format((int) $o['total_cents'] / 100, 2) . ' ' . Str::h(self::settings($siteId)['currency']) . '</div></div>';
+        }
+        return '<div style="max-width:560px">'
+            . '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px"><div><div style="font-size:16px;font-weight:600">' . Str::h((string) ($customer['name'] !== '' ? $customer['name'] : $customer['email'])) . '</div><div style="font-size:13px;color:#6b7280">' . Str::h((string) $customer['email']) . '</div></div>'
+            . '<form method="post" style="display:inline"><button type="submit" name="shop_customer_logout" style="font-size:13px;color:#6b7280;background:none;border:none;cursor:pointer">退出</button></form></div>'
+            . '<div style="display:flex;gap:16px;margin:14px 0;font-size:14px"><a href="/account/orders" style="color:#2563eb">我的订单</a><a href="/account/addresses" style="color:#2563eb">地址簿</a></div>'
+            . '<div style="font-size:14px;font-weight:600;margin-bottom:6px">最近订单（' . $n . '）</div>'
+            . ($n > 0 ? $rows : '<div style="font-size:14px;color:#6b7280;padding:10px 0">暂无订单。</div>')
+            . '</div>';
+    }
+
+    /** @return string */
+    public static function accountOrdersHtml(array $site, array $customer): string
+    {
+        $siteId = (string) $site['id'];
+        $orders = self::myOrders($siteId, (string) $customer['email'], 50);
+        $statusLabel = ['pending' => '待收款', 'paid' => '已收款', 'shipped' => '已发货', 'cancelled' => '已取消', 'refunded' => '已退款'];
+        $cur = self::settings($siteId)['currency'];
+        if ($orders === []) {
+            return '<div style="max-width:640px"><div style="font-size:14px;color:#6b7280;margin:10px 0">暂无订单。</div><a href="/account" style="color:#2563eb;font-size:14px">返回账户</a></div>';
+        }
+        $out = '<div style="max-width:720px"><div style="font-size:14px;font-weight:600;margin:10px 0">我的订单（' . count($orders) . '）</div>';
+        foreach ($orders as $o) {
+            $items = '';
+            foreach ((array) ($o['items'] ?? []) as $it) {
+                $items .= '<div style="font-size:13px;color:#374151">· ' . Str::h((string) ($it['product_name'] ?? '')) . ' × ' . (int) $it['qty'] . '</div>';
+            }
+            $out .= '<div style="border:1px solid #eef0f1;border-radius:8px;padding:12px;margin-bottom:10px">'
+                . '<div style="display:flex;justify-content:space-between;font-size:14px"><div style="font-weight:600">' . Str::h((string) $o['order_no']) . '</div><div style="font-weight:600">' . number_format((int) $o['total_cents'] / 100, 2) . ' ' . Str::h($cur) . '</div></div>'
+                . '<div style="font-size:12px;color:#6b7280;margin:4px 0">' . Str::h($statusLabel[(string) $o['status']] ?? (string) $o['status']) . ' · ' . Str::h((string) $o['created_at']) . '</div>'
+                . $items
+                . '</div>';
+        }
+        $out .= '<a href="/account" style="color:#2563eb;font-size:14px">返回账户</a></div>';
+        return $out;
+    }
+
+    /** @return string */
+    public static function accountAddressesHtml(array $site, array $customer, ?string $err = null): string
+    {
+        $siteId = (string) $site['id'];
+        $cid = (string) $customer['id'];
+        $addrs = self::addresses($siteId, $cid);
+        $errHtml = $err !== null && $err !== '' ? '<p style="color:#dc2626;font-size:14px;margin:0 0 10px">' . Str::h($err) . '</p>' : '';
+        $list = '';
+        foreach ($addrs as $a) {
+            $def = (int) $a['is_default'] === 1 ? '<span style="font-size:12px;color:#2563eb">默认</span>' : '';
+            $list .= '<div style="border:1px solid #eef0f1;border-radius:8px;padding:12px;margin-bottom:10px;font-size:14px">'
+                . '<div style="font-weight:600">' . Str::h((string) $a['recipient']) . ' ' . $def . '</div>'
+                . '<div style="color:#374151">' . Str::h((string) $a['address']) . ' ' . Str::h((string) $a['city']) . ' ' . Str::h((string) $a['postcode']) . '</div>'
+                . '<div style="color:#6b7280;font-size:13px">' . Str::h((string) $a['phone']) . '</div>'
+                . '<form method="post" style="margin-top:8px;display:inline"><input type="hidden" name="shop_address_delete" value="1"><input type="hidden" name="id" value="' . Str::h((string) $a['id']) . '"><button type="submit" style="font-size:13px;color:#dc2626;background:none;border:none;cursor:pointer">删除</button></form>'
+                . '</div>';
+        }
+        $form = '<div style="border:1px dashed #d1d5db;border-radius:8px;padding:12px;margin-top:6px">'
+            . '<div style="font-size:14px;font-weight:600;margin-bottom:8px">新增 / 编辑地址</div>'
+            . '<form method="post" action="/account/addresses" style="display:grid;gap:8px;grid-template-columns:1fr 1fr">'
+            . '<input type="hidden" name="shop_address_save" value="1">'
+            . '<input type="hidden" name="id" value="">'
+            . '<input type="text" name="recipient" required placeholder="收件人" style="padding:7px 9px;border:1px solid #d1d5db;border-radius:6px">'
+            . '<input type="tel" name="phone" placeholder="电话" style="padding:7px 9px;border:1px solid #d1d5db;border-radius:6px">'
+            . '<input type="text" name="address" placeholder="街道地址" style="padding:7px 9px;border:1px solid #d1d5db;border-radius:6px;grid-column:span 2">'
+            . '<input type="text" name="city" placeholder="城市" style="padding:7px 9px;border:1px solid #d1d5db;border-radius:6px">'
+            . '<input type="text" name="postcode" placeholder="邮编" style="padding:7px 9px;border:1px solid #d1d5db;border-radius:6px">'
+            . '<label style="grid-column:span 2;font-size:13px;color:#6b7280"><input type="checkbox" name="is_default" value="1"> 设为默认</label>'
+            . '<button type="submit" style="justify-self:start;padding:7px 14px;background:#2563eb;color:#fff;border:none;border-radius:6px;cursor:pointer">保存地址</button>'
+            . '</form></div>';
+        return '<div style="max-width:560px">' . $errHtml
+            . '<div style="font-size:14px;font-weight:600;margin:10px 0">地址簿（' . count($addrs) . '）</div>'
+            . ($list !== '' ? $list : '<div style="font-size:14px;color:#6b7280;margin-bottom:10px">暂无地址。</div>')
+            . $form
+            . '<div style="margin-top:14px"><a href="/account" style="color:#2563eb;font-size:14px">返回账户</a></div></div>';
+    }
+
     private static function toInt(string $v): int
     {
         $v = preg_replace('/[^0-9-]/', '', $v) ?? '';

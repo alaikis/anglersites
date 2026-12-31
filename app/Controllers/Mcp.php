@@ -1285,6 +1285,32 @@ MD;
                 'inputSchema' => $obj(['id' => $str('订单 ID 或 order_no')], ['id']),
             ],
             [
+                'name' => 'shop_customers_list',
+                'description' => '列出站点客户（前台注册/登录的商城客户；按创建倒序；可按邮箱/姓名/手机搜索）',
+                'scope' => 'site:read',
+                'inputSchema' => $obj([
+                    'q' => $str('按邮箱/姓名/手机模糊搜索（可选）'),
+                    'limit' => ['type' => 'integer', 'description' => '默认 50，最大 200'],
+                ]),
+            ],
+            [
+                'name' => 'shop_customer_addresses',
+                'description' => '读取某客户的地址簿（默认地址优先）',
+                'scope' => 'site:read',
+                'inputSchema' => $obj([
+                    'customer_id' => $str('客户 ID（必填）'),
+                ], ['customer_id']),
+            ],
+            [
+                'name' => 'shop_customer_orders',
+                'description' => '按客户邮箱列出该客户的订单（我的订单；含商品行）',
+                'scope' => 'site:read',
+                'inputSchema' => $obj([
+                    'email' => $str('客户邮箱（必填）'),
+                    'limit' => ['type' => 'integer', 'description' => '默认 50，最大 200'],
+                ], ['email']),
+            ],
+            [
                 'name' => 'shop_order_set_status',
                 'description' => '订单状态机流转：pending→paid/shipped/refunded/cancelled；ref 作发货单号或核销备注；取消自动回补库存',
                 'scope' => 'site:write',
@@ -1325,8 +1351,7 @@ MD;
                 'name' => 'shop_order_refund',
                 'description' => '订单退款（金额分；仅 paid/shipped 可退；可选回补库存；全额退完自动置 refunded）',
                 'scope' => 'site:write',
-                'inputSchema' => $obj([
-                    'id' => $str('订单 ID 或 order_no'),
+                'inputSchema' => $obj([                    'id' => $str('订单 ID 或 order_no'),
                     'amount_cents' => $str('退款金额（分）'),
                     'reason' => $str('原因（可选）'),
                     'restock' => $bool('回补库存（默认 false）'),
@@ -2795,6 +2820,53 @@ MD;
                         'currency' => (string) ($cart['currency'] ?? 'CNY'),
                         'lines' => $cart['lines'] ?? [],
                     ],
+                ];
+
+            case 'shop_customers_list':
+                $cq = trim((string) ($in['q'] ?? ''));
+                $clim = isset($in['limit']) ? max(1, min(200, (int) $in['limit'])) : 50;
+                $crows = Shop::customers($sid, $cq, $clim);
+                return [
+                    'count' => count($crows),
+                    'customers' => array_map(static fn(array $cu): array => [
+                        'id' => (string) $cu['id'],
+                        'email' => (string) $cu['email'],
+                        'name' => (string) ($cu['name'] ?? ''),
+                        'phone' => (string) ($cu['phone'] ?? ''),
+                        'status' => (string) ($cu['status'] ?? 'active'),
+                        'created_at' => (string) ($cu['created_at'] ?? ''),
+                    ], $crows),
+                ];
+
+            case 'shop_customer_addresses':
+                $cuId = trim((string) ($in['customer_id'] ?? ''));
+                if ($cuId === '') {
+                    throw new HttpError('缺少 customer_id', 422, 'VALIDATION');
+                }
+                $addrs = Shop::addresses($sid, $cuId);
+                return [
+                    'customer_id' => $cuId,
+                    'addresses' => array_map(static fn(array $a): array => [
+                        'id' => (string) $a['id'],
+                        'recipient' => (string) $a['recipient'],
+                        'phone' => (string) $a['phone'],
+                        'address' => (string) $a['address'],
+                        'city' => (string) $a['city'],
+                        'postcode' => (string) $a['postcode'],
+                        'is_default' => (int) $a['is_default'] === 1,
+                    ], $addrs),
+                ];
+
+            case 'shop_customer_orders':
+                $cemail = strtolower(trim((string) ($in['email'] ?? '')));
+                if ($cemail === '') {
+                    throw new HttpError('缺少 email', 422, 'VALIDATION');
+                }
+                $clim2 = isset($in['limit']) ? max(1, min(200, (int) $in['limit'])) : 50;
+                $corders = Shop::myOrders($sid, $cemail, $clim2);
+                return [
+                    'count' => count($corders),
+                    'orders' => array_map([self::class, 'shapeShopOrder'], $corders),
                 ];
 
             case 'shop_settings_get':
