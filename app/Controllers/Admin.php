@@ -6787,9 +6787,13 @@ final class Admin
     public static function shopSettings(array $args): void
     {
         $c = self::ctx((string) $args['site'], 'shop-settings');
+        $sid = (string) $c['site']['id'];
+        $settings = Shop::settings($sid);
+        $settings['market_currencies_list'] = Shop::marketCurrencies($sid);
+        $settings['fx_rates_arr'] = json_decode((string) ($settings['fx_rates'] ?? ''), true) ?: [];
         Res::html(Views::admin('shop_settings', [
             'site' => $c['site'],
-            'settings' => Shop::settings((string) $c['site']['id']),
+            'settings' => $settings,
         ], $c, '商城设置'));
     }
 
@@ -6973,6 +6977,20 @@ final class Admin
             $gw = 'manual';
         }
         Shop::setSetting($sid, 'payment_gateway', $gw);
+        // 多币种/市场：市场货币 + 汇率（基础币→各币）
+        $marketCurrencies = array_values(array_filter(array_map(static function ($v) {
+            return strtoupper(trim((string) $v));
+        }, preg_split('/[,，;]/', trim((string) ($in['market_currencies'] ?? ''))) ?: []), static fn($c) => $c !== ''));
+        Shop::setSetting($sid, 'market_currencies', json_encode($marketCurrencies, JSON_UNESCAPED_UNICODE));
+        $fx = [];
+        foreach (array_keys($marketCurrencies) as $i) {
+            $code = $marketCurrencies[$i];
+            $val = trim((string) (($in['fx_' . $code] ?? '') !== '' ? $in['fx_' . $code] : ''));
+            if ($val !== '' && is_numeric($val) && (float) $val > 0) {
+                $fx[$code] = (float) $val;
+            }
+        }
+        Shop::setSetting($sid, 'fx_rates', json_encode($fx, JSON_UNESCAPED_UNICODE));
         self::go((string) $c['site']['slug'], '/shop/settings', '商城设置已保存');
     }
 }

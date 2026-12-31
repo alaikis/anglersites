@@ -33,8 +33,9 @@ $on = static fn(string $k) => ((string) ($settings[$k] ?? '') === '1') ? ' check
     </div>
     <div class="grid-2">
       <div class="field">
-        <label for="ss-currency">币种</label>
+        <label for="ss-currency">主币种（结算/报表基准）</label>
         <input type="text" id="ss-currency" name="currency" value="<?= Str::h((string) ($settings['currency'] ?? 'CNY')) ?>" maxlength="8">
+        <div class="hint">结算、报表、CSV 导出以此币为基准；各商品可单独覆盖币种。</div>
       </div>
       <div class="field">
         <label for="ss-mode">运费策略</label>
@@ -47,6 +48,41 @@ $on = static fn(string $k) => ((string) ($settings[$k] ?? '') === '1') ? ' check
         </select>
       </div>
     </div>
+
+    <div class="field">
+      <label for="ss-mkc">市场货币（逗号分隔，主币 + 外币）</label>
+      <input type="text" id="ss-mkc" name="market_currencies" value="<?= Str::h((string) ($settings['market_currencies'] ?? '')) ?>" placeholder="例如：EUR,USD">
+      <div class="hint">在「主币种」基础上额外展示/结算的外币；留空仅用主币种。当前市场货币：<?= Str::h(implode(', ', (array) ($settings['market_currencies_list'] ?? []))) ?>。</div>
+    </div>
+
+    <div class="field">
+      <label>汇率（1 主币 = X 外币，按市场货币逐行）</label>
+      <div class="hint" style="margin-bottom:var(--s2)">仅用于展示与报表换算；不改变下单/库存逻辑。未填按 1:1。</div>
+      <?php
+      $primary = strtoupper((string) ($settings['currency'] ?? 'CNY'));
+      $rates = (array) ($settings['fx_rates_arr'] ?? []);
+      $fxRows = [];
+      foreach ((array) ($settings['market_currencies_list'] ?? []) as $code) {
+          $codeU = strtoupper((string) $code);
+          if ($codeU !== '' && $codeU !== $primary) {
+              $fxRows[] = $codeU;
+          }
+      }
+      ?>
+      <?php if ($fxRows === []): ?>
+        <div class="hint">暂无外币；在「市场货币」添加非主币种（如 EUR,USD）后会在此出现对应汇率输入行。</div>
+      <?php else: ?>
+        <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:var(--s3)">
+          <?php foreach ($fxRows as $codeU): ?>
+            <div class="field">
+              <label for="ss-fx-<?= Str::h($codeU) ?>">1 主币 = ?（<?= Str::h($codeU) ?>）</label>
+              <input type="number" id="ss-fx-<?= Str::h($codeU) ?>" name="fx_<?= Str::h($codeU) ?>" value="<?= Str::h((string) ($rates[$codeU] ?? '')) ?>" min="0" step="0.0001" placeholder="例如 7.1">
+            </div>
+          <?php endforeach; ?>
+        </div>
+      <?php endif; ?>
+    </div>
+
     <div class="grid-2">
       <div class="field">
         <label for="ss-flat">固定运费（元）</label>

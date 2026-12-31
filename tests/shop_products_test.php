@@ -920,6 +920,28 @@ ok('CSV 模板仅表头', $tplExport['status'] === 200 && str_contains($tplExpor
 $ordExport = http2('GET', $base . '/admin/s/' . $slug . '/shop/orders/export.csv', array_merge($host, [$cookie, 'Host: ' . $domain]));
 ok('后台订单导出 CSV', $ordExport['status'] === 200 && str_contains($ordExport['body'], 'order_no') && str_contains($ordExport['body'], 'total_yuan'));
 
+// ------------------------------------------------------------ 多币种/市场（S21）
+Shop::setSetting($siteId, 'currency', 'USD');
+Shop::setSetting($siteId, 'market_currencies', json_encode(['EUR', 'USD']));
+Shop::setSetting($siteId, 'fx_rates', json_encode(['EUR' => 0.9, 'CNY' => 7.1]));
+$mk = Shop::marketCurrencies($siteId);
+ok('marketCurrencies 含主币 + 市场外币', in_array('USD', $mk, true) && in_array('EUR', $mk, true) && in_array('CNY', $mk, true), json_encode($mk));
+ok('fxRate 取汇率', Shop::fxRate($siteId, 'EUR') === 0.9 && Shop::fxRate($siteId, 'USD') === 1.0, 'eur=' . Shop::fxRate($siteId, 'EUR'));
+ok('convertCents 主币→外币（100 USD × 0.9 = 90 EUR）', Shop::convertCents($siteId, 10000, 'USD', 'EUR') === 9000, (string) Shop::convertCents($siteId, 10000, 'USD', 'EUR'));
+ok('convertCents 外币→主币（100 EUR ÷ 0.9 ≈ 111.11 USD）', Shop::convertCents($siteId, 10000, 'EUR', 'USD') === 11111, (string) Shop::convertCents($siteId, 10000, 'EUR', 'USD'));
+ok('convertCents 无汇率不换算（JPY→USD 原样）', Shop::convertCents($siteId, 10000, 'JPY', 'USD') === 10000, (string) Shop::convertCents($siteId, 10000, 'JPY', 'USD'));
+$rep2 = Shop::salesReport($siteId, '30d', 'day');
+ok('销售报表 currency 取站点主币', ($rep2['currency'] ?? '') === 'USD', (string) ($rep2['currency'] ?? ''));
+$settingsPage = http2('GET', $base . '/admin/s/' . $slug . '/shop/settings', array_merge($host, [$cookie, 'Host: ' . $domain]));
+ok('后台商城设置页含市场货币与汇率', $settingsPage['status'] === 200 && str_contains($settingsPage['body'], '市场货币') && str_contains($settingsPage['body'], '汇率'));
+$saveSet = $mkPost('/admin/s/' . $slug . '/shop/settings', [
+    'enabled' => '1', 'currency' => 'USD', 'market_currencies' => 'EUR,CNY', 'fx_EUR' => '0.85', 'fx_CNY' => '7.0',
+    'notify_on_order' => '1', 'shipping_mode' => 'flat',
+]);
+ok('保存商城设置（含市场货币+汇率）走 PRG', $saveSet['status'] === 303);
+ok('market_currencies 已持久化', json_decode(Shop::settings($siteId)['market_currencies'], true) === ['EUR', 'CNY'], Shop::settings($siteId)['market_currencies']);
+ok('fx_rates 已持久化', (json_decode(Shop::settings($siteId)['fx_rates'], true) ?: [])['EUR'] === 0.85, Shop::settings($siteId)['fx_rates']);
+
 // ------------------------------------------------------------ 汇总
 fwrite(STDOUT, "\n---- {$pass} passed, {$fail} failed ----\n");
 if ($fail > 0) {

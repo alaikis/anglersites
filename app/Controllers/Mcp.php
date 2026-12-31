@@ -2812,6 +2812,8 @@ MD;
                     'tax_rate' => (float) ($s['tax_rate'] ?? 0),
                     'tax_inclusive' => ($s['tax_inclusive'] ?? '0') === '1',
                     'payment_gateway' => (string) ($s['payment_gateway'] ?? 'manual'),
+                    'market_currencies' => Shop::marketCurrencies($sid),
+                    'fx_rates' => json_decode((string) ($s['fx_rates'] ?? ''), true) ?: [],
                 ]];
 
             case 'shop_settings_set':
@@ -2849,7 +2851,22 @@ MD;
                         Shop::setSetting($sid, 'payment_gateway', $gwId);
                     }
                 }
-                $changed = array_values(array_intersect(array_keys($in2), ['enabled', 'notify_on_order', 'currency', 'shipping_mode', 'shipping_flat_yuan', 'shipping_per_item_yuan', 'free_threshold_yuan', 'shipping_weight_per_kg_yuan', 'tax_enabled', 'tax_rate', 'tax_inclusive', 'payment_gateway']));
+                if (array_key_exists('market_currencies', $in2)) {
+                    $mc = is_array($in2['market_currencies']) ? $in2['market_currencies'] : (preg_split('/[,，;]/', trim((string) $in2['market_currencies'])) ?: []);
+                    $mc = array_values(array_filter(array_map(static fn($v) => strtoupper(trim((string) $v)), $mc), static fn($cc) => $cc !== ''));
+                    Shop::setSetting($sid, 'market_currencies', json_encode($mc, JSON_UNESCAPED_UNICODE));
+                }
+                if (array_key_exists('fx_rates', $in2) && is_array($in2['fx_rates'])) {
+                    $fx = [];
+                    foreach ($in2['fx_rates'] as $k => $v) {
+                        $code = strtoupper(trim((string) $k));
+                        if ($code !== '' && is_numeric((string) $v) && (float) $v > 0) {
+                            $fx[$code] = (float) $v;
+                        }
+                    }
+                    Shop::setSetting($sid, 'fx_rates', json_encode($fx, JSON_UNESCAPED_UNICODE));
+                }
+                $changed = array_values(array_intersect(array_keys($in2), ['enabled', 'notify_on_order', 'currency', 'shipping_mode', 'shipping_flat_yuan', 'shipping_per_item_yuan', 'free_threshold_yuan', 'shipping_weight_per_kg_yuan', 'tax_enabled', 'tax_rate', 'tax_inclusive', 'payment_gateway', 'market_currencies', 'fx_rates']));
                 Audit::log('shop.settings.mcp_update', $sid, 'shop_settings', null, ['fields' => $changed]);
                 $s = Shop::settings($sid);
                 return ['ok' => true, 'settings' => [
@@ -2865,6 +2882,8 @@ MD;
                     'tax_rate' => (float) ($s['tax_rate'] ?? 0),
                     'tax_inclusive' => ($s['tax_inclusive'] ?? '0') === '1',
                     'payment_gateway' => (string) ($s['payment_gateway'] ?? 'manual'),
+                    'market_currencies' => Shop::marketCurrencies($sid),
+                    'fx_rates' => json_decode((string) ($s['fx_rates'] ?? ''), true) ?: [],
                 ]];
 
             case 'ads_config_get':

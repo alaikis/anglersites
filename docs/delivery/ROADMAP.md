@@ -53,7 +53,7 @@
 
 | ID | 能力项 | 优先级 | 状态 | 关联 change | 备注（证据） |
 |---|---|---|---|---|---|
-| S21 | 多币种/市场 | P2 | 待确认 | — | 仅每商品 `currency` 字段（`migrations/040_shop.sql:12`） |
+| S21 | 多币种/市场 | P2 | 已交付 | `shop-multicurrency` | 仅每商品 `currency` 字段。已交付：`shop_settings` 增 `market_currencies`/`fx_rates`（主币+市场外币+汇率）、`Shop::marketCurrencies/fxRate/convertCents`（主币基准换算，无汇率不换算，仅展示层不改下单）、后台商城设置「市场货币+汇率」输入、MCP settings 暴露；`shop_products_test` 211 passed、`verify.sh` PASS 156 FAIL 0 |
 | S22 | 商品多语言翻译 | P2 | 待确认 | — | 站点 i18n 框架存在，商品未接 |
 | S23 | 弃单挽回 | P2 | 待确认 | — | 购物车 30d 持久化已有（`app/Shop.php:18`），无挽回 |
 | S24 | 心愿单 | P2 | 待确认 | — | 无 |

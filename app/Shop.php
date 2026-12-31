@@ -43,6 +43,8 @@ final class Shop
             'tax_rate' => '0',
             'tax_inclusive' => '0',
             'payment_gateway' => 'manual',
+            'market_currencies' => '',
+            'fx_rates' => '',
         ];
         foreach ($def as $k => $v) {
             if (!array_key_exists($k, $map)) {
@@ -50,6 +52,96 @@ final class Shop
             }
         }
         return $map;
+    }
+
+    /* ---------------- 多币种 / 汇率（展示层） ---------------- */
+
+    /** 市场货币列表（主币 + 市场外币）；未配置则取站点币种 + 已配置汇率的币种。 */
+    public static function marketCurrencies(string $siteId): array
+    {
+        $s = self::settings($siteId);
+        $primary = strtoupper(trim((string) ($s['currency'] ?? 'CNY'))) ?: 'CNY';
+        $list = [
+            'market_currencies' => array_map('strval', json_decode((string) ($s['market_currencies'] ?? ''), true) ?: []),
+            'fx_rates' => array_map('floatval', json_decode((string) ($s['fx_rates'] ?? ''), true) ?: []),
+        ];
+        $out = [$primary];
+        foreach ($list['market_currencies'] as $c) {
+            $c = strtoupper(trim($c));
+            if ($c !== '' && !in_array($c, $out, true)) {
+                $out[] = $c;
+            }
+        }
+        foreach (array_keys($list['fx_rates']) as $c) {
+            $c = strtoupper(trim((string) $c));
+            if ($c !== '' && !in_array($c, $out, true)) {
+                $out[] = $c;
+            }
+        }
+        return $out;
+    }
+
+    /** 汇率：基础币（主币）→ 目标币。未配置目标币或目标为主币返回 1.0；$rates 可选覆盖。 */
+    public static function fxRate(string $siteId, string $toCurrency, ?array $ratesOverride = null): float
+    {
+        $to = strtoupper(trim($toCurrency));
+        if ($to === '') {
+            return 1.0;
+        }
+        $primary = strtoupper(trim((string) (self::settings($siteId)['currency'] ?? 'CNY'))) ?: 'CNY';
+        if ($to === $primary) {
+            return 1.0;
+        }
+        $rates = $ratesOverride;
+        if ($rates === null) {
+            $rates = json_decode((string) (self::settings($siteId)['fx_rates'] ?? ''), true) ?: [];
+            $rates = array_map('floatval', $rates);
+        }
+        $v = (float) ($rates[$to] ?? 0);
+        return $v > 0 ? $v : 1.0;
+    }
+
+    /**
+     * 跨币换算（展示层）：把 $from 币种的「分」换算为 $to 币种的「分」。
+     * 主币 → 目标币：cents × fxRate(to)；目标币 → 主币：cents / fxRate(from)。
+     * 未配置目标币汇率时按 1:1（不换算），避免误算。
+     */
+    public static function convertCents(string $siteId, int $fromCents, string $fromCurrency, string $toCurrency, ?array $ratesOverride = null): int
+    {
+        $from = strtoupper(trim($fromCurrency));
+        $to = strtoupper(trim($toCurrency));
+        if ($from === '' || $to === '' || $from === $to) {
+            return $fromCents;
+        }
+        $primary = strtoupper(trim((string) (self::settings($siteId)['currency'] ?? 'CNY'))) ?: 'CNY';
+        $rates = $ratesOverride;
+        if ($rates === null) {
+            $rates = json_decode((string) (self::settings($siteId)['fx_rates'] ?? ''), true) ?: [];
+            $rates = array_map('floatval', $rates);
+        }
+        // 主币为基准：rate[X] = 1 主币 = X 外币（分）
+        if ($from === $primary) {
+            $rate = (float) ($rates[$to] ?? 0);
+            if ($rate <= 0) {
+                return $fromCents; // 无汇率不换算
+            }
+            return (int) round($fromCents * $rate);
+        }
+        if ($to === $primary) {
+            $rate = (float) ($rates[$from] ?? 0);
+            if ($rate <= 0) {
+                return $fromCents;
+            }
+            return (int) round($fromCents / $rate);
+        }
+        // 非主币互转：先 from→主币（cents/rateFrom），再 主币→to（×rateTo）
+        $rateFrom = (float) ($rates[$from] ?? 0);
+        $rateTo = (float) ($rates[$to] ?? 0);
+        if ($rateFrom <= 0 || $rateTo <= 0) {
+            return $fromCents;
+        }
+        $inPrimaryCents = (int) round($fromCents / $rateFrom);
+        return (int) round($inPrimaryCents * $rateTo);
     }
 
     public static function setSetting(string $siteId, string $key, string $value): void
