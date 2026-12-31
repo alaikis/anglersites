@@ -38,6 +38,7 @@ final class Shop
             'shipping_weight_per_kg_cents' => '0',
             'free_threshold_cents' => '0',
             'notify_on_order' => '1',
+            'shop_email_enabled' => '1',
             'tax_enabled' => '0',
             'tax_rate' => '0',
             'tax_inclusive' => '0',
@@ -2196,15 +2197,16 @@ final class Shop
         // 通知（手动收款：新订单通知）
         $orderNo2 = $orderNo;
         try {
+            $orderCtx = [
+                'order_no' => $orderNo2,
+                'buyer' => $name,
+                'buyer_email' => $email,
+                'total_cents' => $total,
+                'currency' => (string) $cart['currency'],
+            ];
+            $gates = ['shop_email' => (string) self::settings($siteId)['shop_email_enabled'] === '1'];
             if ((string) self::settings($siteId)['notify_on_order'] === '1') {
-                Notifications::dispatch($siteId, 'shop.order.created', [
-                    'order' => [
-                        'order_no' => $orderNo2,
-                        'buyer' => $name,
-                        'total_cents' => $total,
-                        'currency' => (string) $cart['currency'],
-                    ],
-                ]);
+                Notifications::dispatch($siteId, 'shop.order.created', ['order' => $orderCtx], [], $gates);
             }
         } catch (Throwable) { /* 通知失败不阻断下单 */ }
 
@@ -2279,11 +2281,13 @@ final class Shop
             }
         }
         // 通知
+        $email = (string) ($row['buyer_email'] ?? '');
+        $gates = ['shop_email' => (string) self::settings($siteId)['shop_email_enabled'] === '1'];
         try {
             if ($to === 'paid') {
-                Notifications::dispatch($siteId, 'shop.order.paid', ['order' => ['order_no' => (string) $row['order_no']]]);
+                Notifications::dispatch($siteId, 'shop.order.paid', ['order' => ['order_no' => (string) $row['order_no'], 'buyer_email' => $email]], [], $gates);
             } elseif ($to === 'shipped') {
-                Notifications::dispatch($siteId, 'shop.order.shipped', ['order' => ['order_no' => (string) $row['order_no'], 'tracking' => $ref]]);
+                Notifications::dispatch($siteId, 'shop.order.shipped', ['order' => ['order_no' => (string) $row['order_no'], 'tracking' => $ref, 'buyer_email' => $email, 'total_cents' => (int) ($row['total_cents'] ?? 0), 'currency' => (string) (self::settings($siteId)['currency'] ?? '')]], [], $gates);
             }
         } catch (Throwable) { /* 通知失败不阻断 */ }
         return self::order($siteId, $id);
@@ -2346,6 +2350,18 @@ final class Shop
         if ($newRefunded >= (int) $order['total_cents']) {
             Db::q('UPDATE shop_orders SET status = ?, updated_at = ? WHERE id = ? AND site_id = ?', ['refunded', $now, $orderId, $siteId]);
         }
+        try {
+            $gates = ['shop_email' => (string) self::settings($siteId)['shop_email_enabled'] === '1'];
+            Notifications::dispatch($siteId, 'shop.order.refunded', [
+                'order' => [
+                    'order_no' => (string) $order['order_no'],
+                    'buyer_email' => (string) ($order['buyer_email'] ?? ''),
+                    'refund_cents' => $amountCents,
+                    'reason' => mb_substr(trim($reason), 0, 200),
+                    'currency' => (string) (self::settings($siteId)['currency'] ?? ''),
+                ],
+            ], [], $gates);
+        } catch (Throwable) { /* 通知失败不阻断退款 */ }
         return (array) Db::one('SELECT * FROM shop_order_refunds WHERE id = ?', [$id]);
     }
 

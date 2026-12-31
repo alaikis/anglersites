@@ -880,16 +880,16 @@ MD;
             /* ---- 通知中心（渠道 / SMTP / 投递日志 / 联系留言） ---- */
             [
                 'name' => 'notify_channels_list',
-                'description' => '列出站点通知渠道（email / webhook / telegram；密钥字段打码）',
+                'description' => '列出站点通知渠道（email / webhook / telegram / shop_email；密钥字段打码）',
                 'scope' => 'site:read',
                 'inputSchema' => $obj(),
             ],
             [
                 'name' => 'notify_channel_create',
-                'description' => '新建通知渠道。kind=email 需 config{to,subject_prefix?}；webhook 需 config{url,secret?}；telegram 需 config{bot_token,chat_id}。events 默认 ["contact.submitted"]，可含 "*"',
+                'description' => '新建通知渠道。kind=email 需 config{to,subject_prefix?}；webhook 需 config{url,secret?}；telegram 需 config{bot_token,chat_id}；shop_email 收件人取自事件 payload（买家邮箱），仅需 config{subject_prefix?}。events 默认 ["contact.submitted"]，可含 "*"',
                 'scope' => 'site:write',
                 'inputSchema' => $obj([
-                    'kind' => ['type' => 'string', 'description' => 'email / webhook / telegram', 'enum' => ['email', 'webhook', 'telegram']],
+                    'kind' => ['type' => 'string', 'description' => 'email / webhook / telegram / shop_email', 'enum' => ['email', 'webhook', 'telegram', 'shop_email']],
                     'name' => $str('渠道名称（可选）'),
                     'config' => ['type' => 'object', 'description' => '渠道配置（按 kind）', 'additionalProperties' => true],
                     'events' => ['type' => 'array', 'items' => ['type' => 'string'], 'description' => '订阅事件（contact.submitted / notify.test / *）'],

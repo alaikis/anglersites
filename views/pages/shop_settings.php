@@ -25,6 +25,12 @@ $on = static fn(string $k) => ((string) ($settings[$k] ?? '') === '1') ? ' check
         <span>新订单 / 收款 / 发货 推送通知</span>
       </label>
     </div>
+    <div class="field">
+      <label class="row" style="gap:var(--s2)">
+        <input type="checkbox" name="shop_email_enabled" value="1"<?= $on('shop_email_enabled') ?>>
+        <span>向买家发送订单确认 / 发货 / 退款邮件（需先配置 SMTP）</span>
+      </label>
+    </div>
     <div class="grid-2">
       <div class="field">
         <label for="ss-currency">币种</label>

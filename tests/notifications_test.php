@@ -235,6 +235,40 @@ ok('停用渠道不再收到', !in_array('email', array_column($r2, 'kind'), tru
 Notifications::deleteChannel($sid, $chHook['id']);
 ok('删除后 listChannels 不含', !in_array($chHook['id'], array_column(Notifications::listChannels($sid), 'id'), true));
 
+echo "== 10. 商城买家邮件渠道（shop_email） ==\n";
+$smtpOn = ['enabled' => true, 'host' => 'smtp.test', 'port' => 587, 'encryption' => 'tls', 'username' => 'u', 'password' => '', 'from_email' => 'noreply@test.dev', 'from_name' => 'Test', 'timeout' => 10];
+$smtpCaptured = [];
+Notifications::setTransport([
+    'http' => fn() => [200, ''],
+    'smtp' => function (array $cfg, array $mail) use (&$smtpCaptured): array {
+        $smtpCaptured[] = ['cfg' => $cfg, 'mail' => $mail];
+        return ['ok' => true, 'error' => ''];
+    },
+]);
+$chBuyer = Notifications::createChannel($sid, [
+    'kind' => 'shop_email',
+    'name' => '买家订单邮件',
+    'config' => ['subject_prefix' => '[TEST]'],
+    'events' => ['shop.order.created', 'shop.order.shipped', 'shop.order.refunded'],
+]);
+ok('shop_email 渠道创建', ($chBuyer['kind'] ?? '') === 'shop_email');
+$shipRes = Notifications::dispatch($sid, 'shop.order.shipped', [
+    'order' => ['order_no' => 'SO42', 'buyer_email' => 'buyer@test.dev', 'tracking' => 'SF123', 'total_cents' => 1990, 'currency' => 'CNY'],
+]);
+ok('shop_email 投递成功', count($shipRes) === 1 && $shipRes[0]['status'] === 'sent');
+$last = end($smtpCaptured);
+ok('收件人取自 payload.buyer_email', in_array('buyer@test.dev', $last['mail']['to'], true));
+ok('发货主题含物流', str_contains($last['mail']['subject'], '已发货') && str_contains($last['mail']['text'], 'SF123'));
+$refRes = Notifications::dispatch($sid, 'shop.order.refunded', [
+    'order' => ['order_no' => 'SO42', 'buyer_email' => 'buyer@test.dev', 'refund_cents' => 1990, 'reason' => '七天无理由', 'currency' => 'CNY'],
+]);
+$lastRef = end($smtpCaptured);
+ok('退款邮件含金额', in_array('buyer@test.dev', $lastRef['mail']['to'], true) && str_contains($lastRef['mail']['text'], '19.90'));
+$noEmailRes = Notifications::dispatch($sid, 'shop.order.created', ['order' => ['order_no' => 'SO43', 'buyer_email' => '']]);
+ok('无买家邮箱 → 投递失败（收件为空）', $noEmailRes[0]['status'] === 'failed' && str_contains($noEmailRes[0]['error'], '收件邮箱为空'));
+$gated = Notifications::dispatch($sid, 'shop.order.shipped', ['order' => ['order_no' => 'SO44', 'buyer_email' => 'buyer@test.dev']], [], ['shop_email' => false]);
+ok('shop_email 开关门控（gates=false 跳过）', $gated === []);
+
 Notifications::setTransport(null);
 @unlink($tmp);
 fwrite(STDOUT, "\n========================\nPASS {$pass} / FAIL {$fail}\n");

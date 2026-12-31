@@ -15,7 +15,7 @@ declare(strict_types=1);
  */
 final class Notifications
 {
-    public const KINDS = ['email', 'webhook', 'telegram'];
+    public const KINDS = ['email', 'webhook', 'telegram', 'shop_email'];
 
     public const EVENTS = [
         'contact.submitted' => '联系表单提交',
@@ -23,6 +23,14 @@ final class Notifications
         'shop.order.created' => '商城新订单（待收款）',
         'shop.order.paid' => '商城订单已收款',
         'shop.order.shipped' => '商城订单已发货',
+        'shop.order.refunded' => '商城订单已退款',
+    ];
+
+    /** 面向买家的商城事务事件：收件人取自 payload.order.buyer_email */
+    public const SHOP_EMAIL_EVENTS = [
+        'shop.order.created',
+        'shop.order.shipped',
+        'shop.order.refunded',
     ];
 
     /** 测试注入：['http' => fn(url, body, headers, timeout): [code, resp], 'smtp' => fn(cfg, mail): [ok, err]] */
@@ -143,6 +151,11 @@ final class Notifications
                 'fields' => ['bot_token' => 'Bot Token', 'chat_id' => 'Chat ID（数字或 @channel）'],
                 'secrets' => ['bot_token'],
             ],
+            'shop_email' => [
+                'label' => '商城买家邮件（订单/发货/退款）',
+                'fields' => ['subject_prefix' => '主题前缀（可选）'],
+                'secrets' => [],
+            ],
         ];
     }
 
@@ -202,6 +215,10 @@ final class Notifications
                 }
                 $out['bot_token'] = $token;
                 $out['chat_id'] = $chat;
+                break;
+            case 'shop_email':
+                // 买家邮件：收件人取自事件 payload.order.buyer_email，无需静态收件箱
+                $out['subject_prefix'] = mb_substr(trim((string) ($cfg['subject_prefix'] ?? '')), 0, 80);
                 break;
             default:
                 throw new HttpError('渠道类型必须是 email / webhook / telegram', 422, 'NOTIFY_KIND_INVALID');
@@ -395,14 +412,19 @@ final class Notifications
 
     /**
      * 触发事件：对订阅该事件的启用的渠道逐个投递并记日志。
+     * $gates 形如 ['shop_email' => true|false]：为 false 时跳过该 kind 渠道（门控买家邮件开关）。
      * @return array<int,array{id:string,channel_id:string,channel:string,kind:string,status:string,error:string}>
      */
-    public static function dispatch(string $siteId, string $event, array $payload, array $opts = []): array
+    public static function dispatch(string $siteId, string $event, array $payload, array $opts = [], array $gates = []): array
     {
         $only = isset($opts['channel_id']) ? (string) $opts['channel_id'] : null;
         $channels = self::channelsForEvent($siteId, $event, $only);
         $results = [];
         foreach ($channels as $ch) {
+            $kind = (string) ($ch['kind'] ?? '');
+            if (isset($gates[$kind]) && !$gates[$kind]) {
+                continue;
+            }
             $results[] = self::deliver($siteId, $ch, $event, $payload);
         }
         return $results;
@@ -522,6 +544,56 @@ final class Notifications
         ];
     }
 
+    /** 面向买家的商城事务邮件正文（订单号/商品/金额/物流或退款/收件）。 */
+    private static function buildShopEmailMessage(string $siteId, string $event, array $payload): array
+    {
+        $siteName = (string) (Db::val('SELECT name FROM sites WHERE id = ?', [$siteId]) ?: 'Website');
+        $o = is_array($payload['order'] ?? null) ? $payload['order'] : $payload;
+        $orderNo = trim((string) ($o['order_no'] ?? ''));
+        $total = (int) ($o['total_cents'] ?? 0);
+        $currency = trim((string) ($o['currency'] ?? ''));
+        $money = $total > 0 ? (number_format($total / 100, 2) . ($currency !== '' ? ' ' . $currency : '')) : '';
+        $lines = [];
+        if ($event === 'shop.order.created') {
+            $label = '订单确认';
+            $subject = "{$siteName} 订单 {$orderNo} 已收到";
+            $lines[] = "{$siteName} 已收到您的订单 {$orderNo}，感谢下单。";
+            if ($money !== '') {
+                $lines[] = '订单金额：' . $money;
+            }
+            $lines[] = '我们会尽快安排发货，发货后将通过邮件通知物流信息。';
+        } elseif ($event === 'shop.order.shipped') {
+            $label = '发货通知';
+            $tracking = trim((string) ($o['tracking'] ?? ''));
+            $subject = "{$siteName} 订单 {$orderNo} 已发货";
+            $lines[] = "您的订单 {$orderNo} 已发货。";
+            if ($tracking !== '') {
+                $lines[] = '物流单号：' . $tracking;
+            }
+            if ($money !== '') {
+                $lines[] = '订单金额：' . $money;
+            }
+        } elseif ($event === 'shop.order.refunded') {
+            $label = '退款通知';
+            $refund = (int) ($o['refund_cents'] ?? 0);
+            $reason = trim((string) ($o['reason'] ?? ''));
+            $subject = "{$siteName} 订单 {$orderNo} 退款";
+            $lines[] = "您的订单 {$orderNo} 已退款。";
+            if ($refund > 0) {
+                $lines[] = '退款金额：' . number_format($refund / 100, 2) . ($currency !== '' ? ' ' . $currency : '');
+            }
+            if ($reason !== '') {
+                $lines[] = '原因：' . $reason;
+            }
+        } else {
+            $label = '订单通知';
+            $subject = "{$siteName} 订单 {$orderNo}";
+            $lines[] = "{$siteName} 订单 {$orderNo}：{$event}";
+        }
+        $text = "{$siteName} {$label}\n\n" . implode("\n", $lines) . "\n\n如有疑问，请回复本邮件或联系 {$siteName} 客服。\n";
+        return ['subject' => $subject, 'text' => $text, 'site_name' => $siteName];
+    }
+
     /** @return array{ok:bool,error:string} */
     private static function sendOnce(string $siteId, array $ch, string $event, array $payload): array
     {
@@ -590,6 +662,20 @@ final class Notifications
                     }
                     $desc = is_array($j) ? (string) ($j['description'] ?? '') : '';
                     return ['ok' => false, 'error' => 'Telegram 发送失败：' . ($desc !== '' ? $desc : 'HTTP ' . $code)];
+                case 'shop_email':
+                    $smtp = self::smtpConfig();
+                    if (!self::smtpReady($smtp)) {
+                        return ['ok' => false, 'error' => 'SMTP 未配置或未启用（设置 → 通知）'];
+                    }
+                    $order = is_array($payload['order'] ?? null) ? $payload['order'] : $payload;
+                    $to = self::parseEmails((string) ($order['buyer_email'] ?? ''));
+                    if ($to === []) {
+                        return ['ok' => false, 'error' => '收件邮箱为空（订单无买家邮箱）'];
+                    }
+                    $smsg = self::buildShopEmailMessage($siteId, $event, $payload);
+                    $prefix = trim((string) ($cfg['subject_prefix'] ?? ''));
+                    $subject = ($prefix !== '' ? $prefix . ' ' : '') . $smsg['subject'];
+                    return self::mailSend($smtp, $to, $subject, $smsg['text']);
                 default:
                     return ['ok' => false, 'error' => '未知渠道类型：' . $kind];
             }
