@@ -6039,6 +6039,8 @@ final class Admin
             'categories' => Shop::categoryFlat((string) $c['site']['id'], false),
             'options' => [],
             'matrix' => [],
+            'languages' => array_map(static fn(array $r): string => (string) $r['tag'], Sites::languages((string) $c['site']['id'])),
+            'translations' => [],
         ], $c, '新建商品'));
     }
 
@@ -6076,6 +6078,8 @@ final class Admin
             'options' => Shop::options($product),
             'matrix' => Shop::variantMatrix($product),
             'logs' => Shop::inventoryLogs($sid, (string) $product['id']),
+            'languages' => array_map(static fn(array $r): string => (string) $r['tag'], Sites::languages($sid)),
+            'translations' => Shop::translations($sid, (string) $product['id']),
         ], $c, '编辑商品'));
     }
 
@@ -6242,7 +6246,36 @@ final class Admin
             'related' => (string) ($in['related'] ?? ''),
             'options' => $options,
             'variants' => $variants,
+            'translations' => self::collectTranslations($in),
         ];
+    }
+
+    /** 收集多语言翻译输入：translations[<locale>][name|summary|meta_title|meta_description] */
+    private static function collectTranslations(array $in): array
+    {
+        $raw = $in['translations'] ?? null;
+        if (!is_array($raw)) {
+            return [];
+        }
+        $out = [];
+        $fields = ['name', 'summary', 'meta_title', 'meta_description'];
+        foreach ($raw as $locale => $f) {
+            if (!is_array($f)) {
+                continue;
+            }
+            $loc = strtolower(trim((string) $locale));
+            if ($loc === '') {
+                continue;
+            }
+            $row = [];
+            foreach ($fields as $fkey) {
+                $row[$fkey] = trim((string) ($f[$fkey] ?? ''));
+            }
+            if (array_filter($row, static fn($v) => $v !== '') !== []) {
+                $out[$loc] = $row;
+            }
+        }
+        return $out;
     }
 
     /** 库存调整：POST delta + reason（可选 variant_id） */

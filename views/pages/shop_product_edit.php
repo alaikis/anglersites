@@ -19,6 +19,8 @@ $categoryId = (string) ($product['category_id'] ?? '');
 $options = is_array($options ?? null) ? $options : [];
 $matrix = is_array($matrix ?? null) ? $matrix : [];
 $logs = is_array($logs ?? null) ? $logs : [];
+$languages = is_array($languages ?? null) ? $languages : [];
+$translations = is_array($translations ?? null) ? $translations : [];
 ?>
 <div class="page-head">
   <div>
@@ -125,6 +127,36 @@ $logs = is_array($logs ?? null) ? $logs : [];
       <input type="text" id="p-related" name="related" value="<?= Str::h(implode(',', Shop::relatedIds(is_array($product) ? $product : []))) ?>" maxlength="1000">
       <div class="hint">手动推荐优先，不足按同分类补足；最多 12 个。</div>
     </div>
+    <?php if ($languages !== []): ?>
+      <div class="card" style="margin-top:var(--s3)">
+        <div class="card-head"><strong>多语言翻译</strong><span class="muted" style="font-size:12px">未填字段回退默认语言（基表）；站点已注册语言：<?= Str::h(implode(', ', $languages)) ?></span></div>
+        <div class="card-pad">
+          <?php foreach ($languages as $langTag): $lt = strtolower($langTag); $tl = $translations[$lt] ?? []; ?>
+            <div style="border:1px solid var(--c-border);border-radius:var(--r-md);padding:var(--s3);margin-bottom:var(--s2)">
+              <div class="row" style="margin-bottom:var(--s2);font-weight:600;<?= $lt === 'zh-cn' ? 'color:var(--c-primary)' : '' ?>"><?= Str::h($langTag) ?><?= $lt === 'zh-cn' ? '（默认）' : '' ?></div>
+              <div class="grid-2">
+                <div class="field">
+                  <label>名称（<?= Str::h($langTag) ?>）</label>
+                  <input type="text" name="translations[<?= Str::h($lt) ?>][name]" value="<?= Str::h((string) ($tl['name'] ?? '')) ?>" maxlength="200">
+                </div>
+                <div class="field">
+                  <label>摘要（<?= Str::h($langTag) ?>）</label>
+                  <input type="text" name="translations[<?= Str::h($lt) ?>][summary]" value="<?= Str::h((string) ($tl['summary'] ?? '')) ?>" maxlength="500">
+                </div>
+                <div class="field">
+                  <label>SEO 标题</label>
+                  <input type="text" name="translations[<?= Str::h($lt) ?>][meta_title]" value="<?= Str::h((string) ($tl['meta_title'] ?? '')) ?>" maxlength="160">
+                </div>
+                <div class="field">
+                  <label>SEO 描述</label>
+                  <input type="text" name="translations[<?= Str::h($lt) ?>][meta_description]" value="<?= Str::h((string) ($tl['meta_description'] ?? '')) ?>" maxlength="300">
+                </div>
+              </div>
+            </div>
+          <?php endforeach; ?>
+        </div>
+      </div>
+    <?php endif; ?>
     <div class="field">
       <label for="p-category">分类</label>
       <select id="p-category" name="category_id">

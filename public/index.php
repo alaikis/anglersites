@@ -769,8 +769,9 @@ if (!$isReserved) {
             }
         }
         if (preg_match('#^/shop/?$#', $path)) {
+            $shopLocale = Shop::visitorLocale((string) $site['id'], $site);
             $catArg = trim((string) (Req::query('category') ?? ''));
-            $args = ['list' => 24];
+            $args = ['list' => 24, 'locale' => $shopLocale];
             $title = '全部商品';
             foreach (['tag' => '标签', 'vendor' => '品牌', 'type' => '类型'] as $qk => $qlabel) {
                 $qv = trim((string) (Req::query($qk) ?? ''));
@@ -820,14 +821,16 @@ if (!$isReserved) {
                 'description' => (string) ($cat['description'] ?? '') !== '' ? (string) $cat['description'] : (string) $cat['name'],
                 'canonical' => $host !== '' ? '//' . $host . '/shop/category/' . rawurlencode((string) $cat['slug']) : '/shop/category/' . rawurlencode((string) $cat['slug']),
             ]) : '';
-            Res::html(PublicSiteShell::page($site, '商品分类', Shop::categoryPageHtml($site, $pm[1]), '/shop/category/' . rawurlencode($pm[1]), $head));
+            Res::html(PublicSiteShell::page($site, '商品分类', Shop::categoryPageHtml($site, $pm[1], ['locale' => Shop::visitorLocale((string) $site['id'], $site)]), '/shop/category/' . rawurlencode($pm[1]), $head));
         }
         if (preg_match('#^/shop/([a-z0-9-]+)/?$#i', $path, $pm)) {
+            $shopLocale = (string) (Req::query('lang') ?? '') !== '' ? I18n::normalizeTag((string) Req::query('lang')) : Shop::visitorLocale((string) $site['id'], $site);
             $p = Shop::bySlug((string) $site['id'], $pm[1], true);
-            $head = $p !== null ? Shop::metaHeadHtml(Shop::productMeta($p)) : '';
-            $detail = Shop::productDetailHtml($site, $pm[1]);
+            $pDisp = $p !== null ? Shop::localizedProduct((string) $site['id'], $p, $shopLocale) : null;
+            $head = $pDisp !== null ? Shop::metaHeadHtml(Shop::productMeta($pDisp)) : '';
+            $detail = Shop::productDetailHtml($site, $pm[1], ['locale' => $shopLocale]);
             Res::securityHeaders();
-            Res::html(PublicSiteShell::page($site, $p !== null ? Shop::productMeta($p)['title'] : '商品', $detail, '/shop/' . rawurlencode($pm[1]), $head));
+            Res::html(PublicSiteShell::page($site, $pDisp !== null ? Shop::productMeta($pDisp)['title'] : '商品', $detail, '/shop/' . rawurlencode($pm[1]), $head));
         }
         if ($path === '/cart') {
             Res::securityHeaders();

@@ -334,6 +334,9 @@ final class Shop
         if (array_key_exists('variants', $in) && is_array($in['variants'])) {
             self::saveVariants($siteId, $id, $in['variants']);
         }
+        if (array_key_exists('translations', $in) && is_array($in['translations'])) {
+            self::saveTranslations($siteId, $id, $in['translations']);
+        }
         return (array) self::get($siteId, $id);
     }
 
@@ -429,6 +432,9 @@ final class Shop
         if (array_key_exists('variants', $in) && is_array($in['variants'])) {
             self::saveVariants($siteId, $id, $in['variants']);
         }
+        if (array_key_exists('translations', $in) && is_array($in['translations'])) {
+            self::saveTranslations($siteId, $id, $in['translations']);
+        }
         return (array) self::get($siteId, $id);
     }
 
@@ -450,6 +456,116 @@ final class Shop
         Db::q('UPDATE shop_products SET enabled = ?, updated_at = ? WHERE id = ? AND site_id = ?', [$next, Str::now(), $id, $siteId]);
         $fresh = self::get($siteId, $id);
         return $fresh !== null ? $fresh : $row;
+    }
+
+    /* ---------------- 商品多语言翻译 ---------------- */
+
+    /** 可翻译字段（基表默认语言版 + 翻译行） */
+    private const PRODUCT_I18N_FIELDS = ['name', 'summary', 'meta_title', 'meta_description'];
+
+    /** @return array<string,array<string,string>> locale => {name,summary,meta_title,meta_description} */
+    public static function translations(string $siteId, string $productId): array
+    {
+        $rows = Db::all('SELECT locale, name, summary, meta_title, meta_description FROM shop_product_translations WHERE site_id = ? AND product_id = ? AND deleted_at IS NULL', [$siteId, $productId]);
+        $out = [];
+        foreach ($rows as $r) {
+            $out[(string) $r['locale']] = [
+                'name' => (string) $r['name'],
+                'summary' => (string) $r['summary'],
+                'meta_title' => (string) $r['meta_title'],
+                'meta_description' => (string) $r['meta_description'],
+            ];
+        }
+        return $out;
+    }
+
+    /** 保存某语言翻译（upsert；仅写非空字段；全空则删该行） */
+    public static function saveTranslations(string $siteId, string $productId, array $translations): array
+    {
+        if (!is_array($translations)) {
+            return self::translations($siteId, $productId);
+        }
+        foreach ($translations as $locale => $fields) {
+            if (!is_array($fields)) {
+                continue;
+            }
+            $loc = strtolower(trim((string) $locale));
+            if ($loc === '') {
+                continue;
+            }
+            $clean = [];
+            $hasContent = false;
+            foreach (self::PRODUCT_I18N_FIELDS as $f) {
+                $v = mb_substr(trim((string) ($fields[$f] ?? '')), 0, $f === 'name' ? 200 : ($f === 'summary' ? 500 : ($f === 'meta_title' ? 160 : 300)));
+                $clean[$f] = $v;
+                if ($v !== '') {
+                    $hasContent = true;
+                }
+            }
+            $existing = Db::one('SELECT id FROM shop_product_translations WHERE site_id = ? AND product_id = ? AND lower(locale) = ? AND deleted_at IS NULL', [$siteId, $productId, $loc]);
+            if (!$hasContent) {
+                if ($existing) {
+                    Db::q('UPDATE shop_product_translations SET deleted_at = ?, updated_at = ? WHERE id = ?', [Str::now(), Str::now(), (string) $existing['id']]);
+                }
+                continue;
+            }
+            if ($existing) {
+                Db::q('UPDATE shop_product_translations SET name = ?, summary = ?, meta_title = ?, meta_description = ?, deleted_at = NULL, updated_at = ? WHERE id = ?',
+                    [$clean['name'], $clean['summary'], $clean['meta_title'], $clean['meta_description'], Str::now(), (string) $existing['id']]);
+            } else {
+                Db::insert('shop_product_translations', [
+                    'id' => Str::ulid(),
+                    'site_id' => $siteId,
+                    'product_id' => $productId,
+                    'locale' => $loc,
+                    'name' => $clean['name'],
+                    'summary' => $clean['summary'],
+                    'meta_title' => $clean['meta_title'],
+                    'meta_description' => $clean['meta_description'],
+                    'created_at' => Str::now(),
+                    'updated_at' => Str::now(),
+                ]);
+            }
+        }
+        return self::translations($siteId, $productId);
+    }
+
+    /**
+     * 按语言取本地化商品：请求语言 → 默认语言（基表）回退。
+     * 将命中行的 name/summary/meta_title/meta_description 覆盖到 $product（其余字段不变）。
+     */
+    public static function localizedProduct(string $siteId, array $product, string $locale): array
+    {
+        $loc = strtolower(trim($locale));
+        if ($loc === '') {
+            return $product;
+        }
+        $row = Db::one('SELECT locale, name, summary, meta_title, meta_description FROM shop_product_translations WHERE site_id = ? AND product_id = ? AND lower(locale) = ? AND deleted_at IS NULL', [$siteId, (string) $product['id'], $loc]);
+        if (!$row) {
+            return $product; // 无该语言版 → 用基表默认语言
+        }
+        foreach (self::PRODUCT_I18N_FIELDS as $f) {
+            if ((string) $row[$f] !== '') {
+                $product[$f] = (string) $row[$f];
+            }
+        }
+        $product['display_locale'] = $loc;
+        return $product;
+    }
+
+    /** 当前访客语言（cookie lang_pref → Accept-Language 首标签 → 站点默认）；供前台路由解析 */
+    public static function visitorLocale(string $siteId, array $site): string
+    {
+        $cookie = (string) (Req::cookie('lang_pref') ?? '');
+        if (preg_match('/^[a-z]{2,3}(-[a-z]{2,8})?$/i', $cookie)) {
+            return strtolower($cookie);
+        }
+        $accept = (string) (Req::header('accept-language') ?? '');
+        if (preg_match('/^\s*([a-z]{2,3}(-[a-z]{2,8})?)/i', $accept, $m)) {
+            return strtolower($m[1]);
+        }
+        $default = Sites::defaultTag($siteId);
+        return $default !== '' ? $default : 'zh-CN';
     }
 
     /** 规格键值清洗：最多 12 项，key/value 各 64 字 */
@@ -1309,7 +1425,19 @@ final class Shop
                 $min = $p;
             }
         }
-        return $c . ' ' . number_format(((int) $min) / 100, 2) . ' 起';
+        $from = self::fromLabel((string) ($product['display_locale'] ?? ''));
+        return $c . ' ' . number_format(((int) $min) / 100, 2) . ' ' . $from;
+    }
+
+    /** 价格“起”字本地化：未指定语言（默认）保留「起」；非 CJK 语言用 "from"。 */
+    private static function fromLabel(string $locale): string
+    {
+        $locale = strtolower(trim($locale));
+        if ($locale === '') {
+            return '起';
+        }
+        $short = explode('-', $locale)[0] ?? '';
+        return in_array($short, ['zh', 'ja', 'ko'], true) ? '起' : 'from';
     }
 
     /** 商品金额展示：分 → 币符 + 两位小数 */
@@ -2856,7 +2984,7 @@ final class Shop
     }
 
     /** 分类页 HTML（/shop/category/{slug}）：分类名 + 描述 + 该分类（含子分类）商品 */
-    public static function categoryPageHtml(array $site, string $slug): string
+    public static function categoryPageHtml(array $site, string $slug, array $args = []): string
     {
         $siteId = (string) ($site['id'] ?? '');
         if ($siteId === '' || !self::enabled($siteId)) {
@@ -2869,20 +2997,28 @@ final class Shop
         $desc = (string) ($cat['description'] ?? '') !== ''
             ? '<p style="color:#6b7280;font-size:14px;margin:0 0 12px">' . Str::h((string) $cat['description']) . '</p>'
             : '';
+        $listArgs = ['list' => 50, 'category' => (string) $cat['id']];
+        if (array_key_exists('locale', $args)) {
+            $listArgs['locale'] = $args['locale'];
+        }
         return '<section class="shop-category" style="max-width:960px;margin:0 auto">'
             . '<h1 style="font-size:22px;margin:0 0 4px">' . Str::h((string) $cat['name']) . '</h1>'
             . $desc
-            . self::productsListHtml($site, ['list' => 50, 'category' => (string) $cat['id']])
+            . self::productsListHtml($site, $listArgs)
             . '</section>';
     }
 
-    /** 商品列表 HTML（[[shop:products list=8]] 用）。$args 支持 list / as / class。 */
+    /** 商品列表 HTML（[[shop:products list=8]] 用）。$args 支持 list / as / class / locale。 */
     public static function productsListHtml(array $site, array $args = []): string
     {
         $siteId = (string) ($site['id'] ?? '');
         if ($siteId === '' || !self::enabled($siteId)) {
             return '';
         }
+        $locale = strtolower(trim((string) ($args['locale'] ?? '')));
+        $apply = static function (array $p) use ($siteId, $locale, $site): array {
+            return $locale !== '' ? self::localizedProduct($siteId, $p, $locale) : $p;
+        };
         $limit = isset($args['list']) ? max(1, min(50, (int) $args['list'])) : 8;
         $catArg = trim((string) ($args['category'] ?? ''));
         $cat = $catArg !== '' ? self::category($siteId, $catArg) : null;
@@ -2912,6 +3048,7 @@ final class Shop
             $filters['max_price_cents'] = $maxCents;
         }
         $items = array_slice(self::list($siteId, false, true, $cat !== null ? (string) $cat['id'] : '', $filters), 0, $limit);
+        $items = array_map($apply, $items);
         $controls = '';
         if (!empty($args['controls'])) {
             $hidden = '';
@@ -2998,16 +3135,20 @@ final class Shop
         return $controls . $html;
     }
 
-    /** 商品详情 HTML（[[shop:product <slug>]] 用），含加购按钮 */
+    /** 商品详情 HTML（[[shop:product <slug>]] 用），含加购按钮。$args 支持 locale。 */
     public static function productDetailHtml(array $site, string $slug, array $args = []): string
     {
         $siteId = (string) ($site['id'] ?? '');
         if ($siteId === '' || !self::enabled($siteId)) {
             return '';
         }
+        $locale = strtolower(trim((string) ($args['locale'] ?? '')));
         $p = self::bySlug($siteId, $slug, true);
         if (!$p) {
             return '<p style="color:#6b7280">商品不存在或已下架。</p>';
+        }
+        if ($locale !== '') {
+            $p = self::localizedProduct($siteId, $p, $locale);
         }
         $attrs = json_decode((string) ($p['attrs_json'] ?? '{}'), true) ?: [];
         $attrHtml = '';
@@ -3360,11 +3501,11 @@ final class Shop
     public const PRODUCT_CSV_COLUMNS = [
         'slug', 'name', 'summary', 'price_yuan', 'currency', 'sku', 'stock',
         'category', 'product_type', 'tags', 'vendor', 'low_stock_threshold',
-        'allow_backorder', 'meta_title', 'meta_description', 'enabled',
+        'allow_backorder', 'meta_title', 'meta_description', 'translations', 'enabled',
     ];
 
     /**
-     * 商品导出为 CSV 行（含表头）。价格为元（分/100），tags 逗号分隔。
+     * 商品导出为 CSV 行（含表头）。价格为元（分/100），tags 逗号分隔，translations 为 JSON。
      * @return array<int,string[]>
      */
     public static function exportProductsCsv(string $siteId, string $categorySlug = '', array $filters = []): array
@@ -3378,6 +3519,7 @@ final class Shop
         foreach ($products as $p) {
             $cid = (string) ($p['category_id'] ?? '');
             $tags = self::tags($p);
+            $trans = self::translations($siteId, (string) $p['id']);
             $rows[] = [
                 (string) ($p['slug'] ?? ''),
                 (string) ($p['name'] ?? ''),
@@ -3394,6 +3536,7 @@ final class Shop
                 (int) ($p['allow_backorder'] ?? 0) === 1 ? '1' : '0',
                 (string) ($p['meta_title'] ?? ''),
                 (string) ($p['meta_description'] ?? ''),
+                $trans !== [] ? json_encode($trans, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) : '',
                 (int) ($p['enabled'] ?? 1) === 1 ? '1' : '0',
             ];
         }
@@ -3472,6 +3615,7 @@ final class Shop
                 'allow_backorder' => $r['allow_backorder'] === '1',
                 'meta_title' => $r['meta_title'],
                 'meta_description' => $r['meta_description'],
+                'translations' => self::parseTranslationsCsv((string) ($rec['translations'] ?? '')),
                 'enabled' => $r['enabled'] === '1',
             ];
             try {
@@ -3524,8 +3668,43 @@ final class Shop
             'allow_backorder' => $get('allow_backorder'),
             'meta_title' => $get('meta_title'),
             'meta_description' => $get('meta_description'),
+            'translations' => $get('translations'),
             'enabled' => $get('enabled') !== '' ? $get('enabled') : '1',
         ];
+    }
+
+    /** 解析 CSV 里的 translations 列（JSON：{locale:{name,summary,meta_title,meta_description}}） */
+    private static function parseTranslationsCsv(string $raw): array
+    {
+        $raw = trim($raw);
+        if ($raw === '') {
+            return [];
+        }
+        $decoded = json_decode($raw, true);
+        if (!is_array($decoded)) {
+            return [];
+        }
+        $out = [];
+        foreach ($decoded as $locale => $fields) {
+            if (!is_array($fields)) {
+                continue;
+            }
+            $loc = strtolower(trim((string) $locale));
+            if ($loc === '') {
+                continue;
+            }
+            $row = [];
+            foreach (self::PRODUCT_I18N_FIELDS as $f) {
+                $v = trim((string) ($fields[$f] ?? ''));
+                if ($v !== '') {
+                    $row[$f] = $v;
+                }
+            }
+            if ($row !== []) {
+                $out[$loc] = $row;
+            }
+        }
+        return $out;
     }
 
     /** 订单导出为 CSV 行（含表头；金额元）。 */

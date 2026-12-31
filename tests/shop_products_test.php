@@ -903,7 +903,7 @@ ok('销售报表 CSV 导出', $csvPage['status'] === 200 && str_contains($csvPag
 // ------------------------------------------------------------ 批量导入导出 CSV（S19）
 $exp = Shop::exportProductsCsv($siteId);
 $expBody = str_contains($exp[0][0] ?? '', 'slug') && count($exp) > 1;
-ok('商品导出 CSV 含表头与数据行', $expBody && in_array('sku-a', $exp[1] ?? [], true) === false && count(Shop::PRODUCT_CSV_COLUMNS) === 16, 'cols=' . count(Shop::PRODUCT_CSV_COLUMNS));
+ok('商品导出 CSV 含表头与数据行', $expBody && in_array('sku-a', $exp[1] ?? [], true) === false && count(Shop::PRODUCT_CSV_COLUMNS) === 17 && in_array('translations', $exp[0], true), 'cols=' . count(Shop::PRODUCT_CSV_COLUMNS));
 ok('商品导出 CSV 价格为元（分/100）', (bool) array_filter(array_column($exp, 3), static fn($v) => is_numeric($v) && strlen((string) $v) > 0), 'price=' . (string) ($exp[1][3] ?? ''));
 $imp = Shop::importProductsCsv($siteId, [
     ['slug' => 'import-x', 'name' => '导入商品 X', 'price_yuan' => '12.5', 'sku' => 'imp-x', 'stock' => '7', 'enabled' => '1'],
@@ -941,6 +941,32 @@ $saveSet = $mkPost('/admin/s/' . $slug . '/shop/settings', [
 ok('保存商城设置（含市场货币+汇率）走 PRG', $saveSet['status'] === 303);
 ok('market_currencies 已持久化', json_decode(Shop::settings($siteId)['market_currencies'], true) === ['EUR', 'CNY'], Shop::settings($siteId)['market_currencies']);
 ok('fx_rates 已持久化', (json_decode(Shop::settings($siteId)['fx_rates'], true) ?: [])['EUR'] === 0.85, Shop::settings($siteId)['fx_rates']);
+
+// ------------------------------------------------------------ 商品多语言（S22）
+$pI18n = Shop::create($siteId, ['name' => '默认语言商品', 'summary' => '默认摘要', 'price_cents' => '3000', 'sku' => 'i18n-1', 'stock' => '5', 'enabled' => '1', 'meta_title' => '默认SEO']);
+$tr = Shop::saveTranslations($siteId, (string) $pI18n['id'], [
+    'en' => ['name' => 'Default Product', 'summary' => 'Default summary', 'meta_title' => 'Default SEO'],
+    'ja' => ['name' => 'デフォルト商品'],
+]);
+ok('saveTranslations 返回 2 语言', isset($tr['en']) && isset($tr['ja']) && ($tr['en']['name'] ?? '') === 'Default Product', json_encode(array_keys($tr)));
+$locEn = Shop::localizedProduct($siteId, $pI18n, 'en');
+ok('按语言取 name/summary/meta_title', ($locEn['name'] ?? '') === 'Default Product' && ($locEn['meta_title'] ?? '') === 'Default SEO' && ($locEn['display_locale'] ?? '') === 'en');
+$locJa = Shop::localizedProduct($siteId, $pI18n, 'ja');
+ok('日语版 name 命中、summary 回落基表', ($locJa['name'] ?? '') === 'デフォルト商品' && ($locJa['summary'] ?? '') === '默认摘要', json_encode([$locJa['name'], $locJa['summary']]));
+$locMissing = Shop::localizedProduct($siteId, $pI18n, 'fr');
+ok('无该语言版回退基表（不覆盖）', ($locMissing['name'] ?? '') === '默认语言商品');
+$up = Shop::update($siteId, (string) $pI18n['id'], ['translations' => ['de' => ['name' => 'Produkt']]]);
+ok('update 带 translations 落库', isset($up) && Shop::translations($siteId, (string) $pI18n['id'])['de']['name'] === 'Produkt');
+$detailEn = Shop::productDetailHtml(['id' => $siteId], (string) $pI18n['slug'], ['locale' => 'en']);
+ok('详情页按语言渲染 name', str_contains($detailEn, 'Default Product') && !str_contains($detailEn, '默认语言商品</h1>'));
+$listEn = Shop::productsListHtml(['id' => $siteId], ['list' => 8, 'locale' => 'en']);
+ok('列表按语言渲染 name', str_contains($listEn, 'Default Product'));
+// 前台 /shop/{slug}?lang=en
+$shopEn = http2('GET', $base . '/shop/' . rawurlencode((string) $pI18n['slug']) . '?lang=en', array_merge($host, ['Cookie: lang_pref=en']));
+ok('前台商品页按 ?lang 渲染（en）', $shopEn['status'] === 200 && str_contains($shopEn['body'], 'Default Product'));
+// 出参 translations 可读（MCP shapeShopProduct 亦经 Shop::translations 带出）
+$shaped = Shop::translations($siteId, (string) $pI18n['id']);
+ok('出参 translations 可读', isset($shaped['en']) && isset($shaped['ja']) && isset($shaped['de']));
 
 // ------------------------------------------------------------ 汇总
 fwrite(STDOUT, "\n---- {$pass} passed, {$fail} failed ----\n");

@@ -54,7 +54,7 @@
 | ID | 能力项 | 优先级 | 状态 | 关联 change | 备注（证据） |
 |---|---|---|---|---|---|
 | S21 | 多币种/市场 | P2 | 已交付 | `shop-multicurrency` | 仅每商品 `currency` 字段。已交付：`shop_settings` 增 `market_currencies`/`fx_rates`（主币+市场外币+汇率）、`Shop::marketCurrencies/fxRate/convertCents`（主币基准换算，无汇率不换算，仅展示层不改下单）、后台商城设置「市场货币+汇率」输入、MCP settings 暴露；`shop_products_test` 211 passed、`verify.sh` PASS 156 FAIL 0 |
-| S22 | 商品多语言翻译 | P2 | 待确认 | — | 站点 i18n 框架存在，商品未接 |
+| S22 | 商品多语言翻译 | P2 | 已交付 | `shop-product-i18n` | 站点 i18n 框架已有、商品未接。已交付：迁移 `056_shop_product_i18n.sql`（`shop_product_translations`，基表为默认语言）、`Shop::translations/saveTranslations/localizedProduct/visitorLocale`、前台 `/shop`/分类/详情按访客语言展示（请求语言→默认回退）、后台商品编辑多语言区块、MCP 商品工具 `translations` 入参/出参、CSV 加 `translations` 列；`shop_products_test` 220 passed、`verify.sh` PASS 156 FAIL 0 |
 | S23 | 弃单挽回 | P2 | 待确认 | — | 购物车 30d 持久化已有（`app/Shop.php:18`），无挽回 |
 | S24 | 心愿单 | P2 | 待确认 | — | 无 |
 | S25 | 订阅 / 礼品卡 / 数字商品 / 捆绑销售 | P2 | 待确认 | — | 明确不做（首期），列后续 |
@@ -83,3 +83,4 @@
 - 2026-12-30：**S19 批量导入导出 CSV 已交付**（change `shop-csv-io`，1.3.068）：`Shop::exportProductsCsv/importProductsCsv`（价格元、按 slug/sku 匹配更新，逐行 ok/skip/err + 首条错误）、`exportOrdersCsv`、后台商品页导出/导入/模板按钮 + 订单页导出（CSV UTF-8 BOM 附件下载，路由置于 `{id}` 通配前）、5MB/MIME 上传守卫；`shop_products_test` 201 passed、`verify.sh` PASS 156 FAIL 0。
 - 2026-12-30：**S21 多币种/市场 已交付**（change `shop-multicurrency`，1.3.070）：`shop_settings` 增 `market_currencies`/`fx_rates`（主币 + 市场外币 + 汇率）、`Shop::marketCurrencies/fxRate/convertCents`（主币基准换算，无汇率不换算，仅展示层不改下单/库存）、后台商城设置「市场货币 + 汇率」输入、MCP settings 暴露；`shop_products_test` 211 passed、`verify.sh` PASS 156 FAIL 0。
 - 2026-12-30：**S26 客户账户 已交付**（change `shop-customer-accounts`，1.3.071）：迁移 `055_shop_customers.sql`（`shop_customers`/`shop_customer_sessions`/`shop_addresses`，独立于平台后台会话）、`Shop::registerCustomer/loginCustomer/logoutCustomer/currentCustomer/myOrders` + 地址簿 CRUD、前台 `/account`/`/account/login`/`/account/register`/`/account/orders`/`/account/addresses` 路由与视图、后台客户列表、MCP 客户 3 工具；`customer_account_test` 23 passed、`verify.sh` PASS 156 FAIL 0。
+- 2026-12-30：**S22 商品多语言翻译 已交付**（change `shop-product-i18n`，1.3.072）：迁移 `056_shop_product_i18n.sql`（`shop_product_translations`，基表为默认语言版）、`Shop::translations/saveTranslations/localizedProduct/visitorLocale`（请求语言→默认回退）、前台 `/shop`/分类/详情按访客语言展示 name/summary/meta_*（价格“起”本地化）、后台商品编辑多语言区块（按站点已注册语言逐字段）、MCP 商品工具 `translations` 入参/出参、CSV 加 `translations` 列（JSON）；`shop_products_test` 220 passed、`verify.sh` PASS 156 FAIL 0。

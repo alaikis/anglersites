@@ -1048,8 +1048,9 @@ MD;
                     'stock' => $str('库存，-1=不限量，默认 -1'),
                     'low_stock_threshold' => $str('低库存预警阈值（0=不预警）'),
                     'allow_backorder' => $bool('允许缺货下单（backorder）'),
-                    'meta_title' => $str('SEO 标题（可选）'),
-                    'meta_description' => $str('SEO 描述（可选）'),
+                'meta_title' => $str('SEO 标题（可选）'),
+                'meta_description' => $str('SEO 描述（可选）'),
+                'translations' => ['type' => 'object', 'description' => '多语言翻译（可选），形如 {"en":{"name":"..","summary":"..","meta_title":"..","meta_description":".."},"ja":{...}}；未填字段回退默认语言'],
                     'related' => ['type' => 'array', 'description' => '相关推荐商品 id 数组（≤12）', 'items' => ['type' => 'string']],
                     'weight_g' => $str('重量克（可选，0）'),
                     'attrs' => ['type' => 'object', 'description' => '规格键值（颜色/尺码等），≤12 项', 'additionalProperties' => ['type' => 'string']],
@@ -1081,6 +1082,7 @@ MD;
                     'allow_backorder' => $bool('允许缺货下单'),
                     'meta_title' => $str('SEO 标题'),
                     'meta_description' => $str('SEO 描述'),
+                    'translations' => ['type' => 'object', 'description' => '多语言翻译（可选）{"en":{name,summary,meta_title,meta_description},...}'],
                     'related' => ['type' => 'array', 'description' => '相关推荐商品 id 数组', 'items' => ['type' => 'string']],
                     'weight_g' => $str('重量克'),
                     'attrs' => ['type' => 'object', 'description' => '规格键值', 'additionalProperties' => ['type' => 'string']],
@@ -2565,6 +2567,9 @@ MD;
                 if (array_key_exists('variants', $in) && is_array($in['variants'])) {
                     $patch['variants'] = $in['variants'];
                 }
+                if (array_key_exists('translations', $in) && is_array($in['translations'])) {
+                    $patch['translations'] = $in['translations'];
+                }
                 if (array_key_exists('category', $in) && !array_key_exists('category_id', $in)) {
                     $patch['category_id'] = (string) $in['category'];
                 }
@@ -4012,6 +4017,7 @@ MD;
             'allow_backorder' => (bool) ($p['allow_backorder'] ?? false),
             'meta_title' => (string) ($p['meta_title'] ?? ''),
             'meta_description' => (string) ($p['meta_description'] ?? ''),
+            'translations' => Shop::translations((string) ($p['site_id'] ?? ''), (string) ($p['id'] ?? '')),
             'related' => Shop::relatedIds($p),
             'options' => Shop::options($p),
             'variants' => array_map(static fn(array $v): array => [
