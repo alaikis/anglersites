@@ -1295,6 +1295,33 @@ MD;
                 ], ['id', 'to']),
             ],
             [
+                'name' => 'shop_checkout',
+                'description' => '无状态下单：先 shop_cart_add 建车（传 cart_id），再本工具下单；$in 同前台结算（name/email/phone/address/city/postcode/note/coupon）。返回订单。',
+                'scope' => 'site:write',
+                'inputSchema' => $obj([
+                'cart_id' => $str('无状态购物车 id（shop_cart_add 返回；为空则新建车）'),
+                'name' => $str('收货人姓名（必填）'),
+                'email' => $str('买家邮箱（可选）'),
+                'phone' => $str('电话（可选）'),
+                'address' => $str('收货地址（可选）'),
+                'city' => $str('城市（可选）'),
+                'postcode' => $str('邮编（可选）'),
+                'note' => $str('备注（可选）'),
+                'coupon' => $str('优惠券码（可选）'),
+            ], ['cart_id', 'name']),
+        ],
+        [
+            'name' => 'shop_cart_add',
+            'description' => '无状态加购：新建或追加到指定购物车（传 cart_id），返回车数据（cart_id + 行 + 合计）。',
+            'scope' => 'site:write',
+            'inputSchema' => $obj([
+                'cart_id' => $str('无状态购物车 id（可选，为空则新建）'),
+                'product_id' => $str('商品 ID 或 slug（必填）'),
+                'qty' => ['type' => 'integer', 'description' => '数量，默认 1，范围 1..99'],
+                'variant_id' => $str('变体 ID（变体商品可选）'),
+            ], ['product_id']),
+        ],
+            [
                 'name' => 'shop_order_refund',
                 'description' => '订单退款（金额分；仅 paid/shipped 可退；可选回补库存；全额退完自动置 refunded）',
                 'scope' => 'site:write',
@@ -2743,6 +2770,31 @@ MD;
                         'created_at' => (string) $rf['created_at'],
                     ],
                     'order' => $o ? self::shapeShopOrder($o) : null,
+                ];
+
+            case 'shop_checkout':
+                $cartId = trim((string) ($in['cart_id'] ?? ''));
+                $o = Shop::apiCheckout($sid, $cartId, $in);
+                Audit::log('shop.checkout.mcp', $sid, 'shop_order', (string) $o['id'], ['order_no' => $o['order_no'] ?? null, 'total_cents' => $o['total_cents'] ?? 0]);
+                return ['ok' => true, 'order' => self::shapeShopOrder($o)];
+
+            case 'shop_cart_add':
+                $cartId = trim((string) ($in['cart_id'] ?? ''));
+                $pid = trim((string) ($in['product_id'] ?? ''));
+                if ($pid === '') {
+                    throw new HttpError('缺少 product_id', 422, 'VALIDATION');
+                }
+                $qty = isset($in['qty']) ? (int) $in['qty'] : 1;
+                $cart = Shop::apiCartAdd($sid, $cartId, $pid, $qty, (string) ($in['variant_id'] ?? ''));
+                return [
+                    'ok' => true,
+                    'cart' => [
+                        'cart_id' => (string) ($cart['id'] ?? ''),
+                        'count' => (int) ($cart['count'] ?? 0),
+                        'total_cents' => (int) ($cart['total_cents'] ?? 0),
+                        'currency' => (string) ($cart['currency'] ?? 'CNY'),
+                        'lines' => $cart['lines'] ?? [],
+                    ],
                 ];
 
             case 'shop_settings_get':

@@ -519,8 +519,15 @@ $r->post('/api/v1/domains/{id}/verify', [Api::class, 'domainVerify']);
 $r->get('/api/v1/analytics/summary', [Api::class, 'analyticsSummary']);
 $r->get('/api/v1/logs/audit', [Api::class, 'auditLogs']);
 $r->post('/api/v1/reports', [Api::class, 'reportCreate']);
-$r->get('/api/v1/reports', [Api::class, 'reportsList']);
-$r->get('/api/v1/reports/{slug}', [Api::class, 'reportGet']);
+        $r->get('/api/v1/reports', [Api::class, 'reportsList']);
+        $r->get('/api/v1/reports/{slug}', [Api::class, 'reportGet']);
+        $r->get('/api/v1/shop/products', [Api::class, 'shopProducts']);
+        $r->get('/api/v1/shop/products/{id}', [Api::class, 'shopProduct']);
+        $r->get('/api/v1/shop/orders', [Api::class, 'shopOrders']);
+        $r->get('/api/v1/shop/orders/lookup', [Api::class, 'shopOrderLookup']);
+        $r->get('/api/v1/shop/orders/{id}', [Api::class, 'shopOrder']);
+        $r->post('/api/v1/shop/cart', [Api::class, 'shopCartAdd']);
+        $r->post('/api/v1/shop/checkout', [Api::class, 'shopCheckout']);
 
 /* ============ 2. 媒体读取（proxy 模式：/media/{id}） ============ */
 if (preg_match('#^/media/([A-Za-z0-9]+)(?:/([^/]+))?$#', $path, $m)) {

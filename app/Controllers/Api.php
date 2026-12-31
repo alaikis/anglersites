@@ -463,4 +463,179 @@ final class Api
             'updated_at' => $e['updated_at'] ?? null,
         ];
     }
+
+    /* ---------------- 商城（shop） ---------------- */
+
+    /** GET /api/v1/shop/products — 商品列表（site:read） */
+    public static function shopProducts(array $args): void
+    {
+        $c = self::auth('site:read');
+        $sid = (string) $c['site_id'];
+        $only = !empty(Req::query('enabled_only')) || (string) Req::query('enabled') === '1';
+        $q = trim((string) Req::query('q'));
+        $tag = trim((string) Req::query('tag'));
+        $vendor = trim((string) Req::query('vendor'));
+        $type = trim((string) Req::query('type'));
+        $sort = trim((string) Req::query('sort'));
+        $rows = Shop::list($sid, false, $only, '', [
+            'tag' => $tag, 'vendor' => $vendor, 'type' => $type, 'q' => $q,
+            'sort' => $sort !== '' ? $sort : 'default',
+        ]);
+        self::json([
+            'site_id' => $sid,
+            'count' => count($rows),
+            'products' => array_map([self::class, 'shapeShopProduct'], $rows),
+        ]);
+    }
+
+    /** GET /api/v1/shop/products/{id} — 商品详情（id 或 slug） */
+    public static function shopProduct(array $args): void
+    {
+        $c = self::auth('site:read');
+        $sid = (string) $c['site_id'];
+        $key = trim((string) $args['id']);
+        $p = Shop::get($sid, $key) ?: Shop::bySlug($sid, $key, false);
+        if (!$p) {
+            throw new HttpError('商品不存在', 404, 'SHOP_NOT_FOUND');
+        }
+        self::json(['product' => self::shapeShopProduct($p)]);
+    }
+
+    /** GET /api/v1/shop/orders — 订单列表（site:read） */
+    public static function shopOrders(array $args): void
+    {
+        $c = self::auth('site:read');
+        $sid = (string) $c['site_id'];
+        $status = trim((string) Req::query('status'));
+        $allowed = ['pending', 'paid', 'shipped', 'cancelled', 'refunded'];
+        if ($status !== '' && !in_array($status, $allowed, true)) {
+            throw new HttpError('status 需为 pending/paid/shipped/cancelled/refunded', 422, 'VALIDATION');
+        }
+        $limit = Req::query('limit') !== null ? max(1, min(200, (int) Req::query('limit'))) : 50;
+        $orders = Shop::orders($sid, $status, $limit);
+        self::json([
+            'site_id' => $sid,
+            'count' => count($orders),
+            'orders' => array_map([self::class, 'shapeShopOrder'], $orders),
+        ]);
+    }
+
+    /** GET /api/v1/shop/orders/{id} — 订单详情（id 或订单号） */
+    public static function shopOrder(array $args): void
+    {
+        $c = self::auth('site:read');
+        $sid = (string) $c['site_id'];
+        $o = Shop::order($sid, trim((string) $args['id']));
+        if (!$o) {
+            throw new HttpError('订单不存在', 404, 'SHOP_ORDER_NOT_FOUND');
+        }
+        self::json(['order' => self::shapeShopOrder($o)]);
+    }
+
+    /** GET /api/v1/shop/orders/lookup?order_no=&email= — 游客订单查询（订单号+邮箱校验） */
+    public static function shopOrderLookup(array $args): void
+    {
+        $c = self::auth('site:read');
+        $sid = (string) $c['site_id'];
+        $no = trim((string) Req::query('order_no'));
+        $email = strtolower(trim((string) Req::query('email')));
+        if ($no === '' || $email === '') {
+            throw new HttpError('需 order_no 与 email', 422, 'VALIDATION');
+        }
+        $o = Shop::orderLookup($sid, $no, $email);
+        if (!$o) {
+            throw new HttpError('订单不存在或邮箱不匹配', 404, 'SHOP_ORDER_NOT_FOUND');
+        }
+        self::json(['order' => self::shapeShopOrder($o)]);
+    }
+
+    /** POST /api/v1/shop/cart — 新建/加购（无状态车）（site:write） */
+    public static function shopCartAdd(array $args): void
+    {
+        $c = self::auth('site:write');
+        $sid = (string) $c['site_id'];
+        $b = Req::body();
+        $cartId = trim((string) ($b['cart_id'] ?? ''));
+        $productId = trim((string) ($b['product_id'] ?? ''));
+        $variantId = trim((string) ($b['variant_id'] ?? ''));
+        $qty = array_key_exists('qty', $b) ? (int) $b['qty'] : 1;
+        if ($productId === '') {
+            throw new HttpError('缺少 product_id', 422, 'VALIDATION');
+        }
+        $cart = Shop::apiCartAdd($sid, $cartId, $productId, $qty, $variantId);
+        Audit::log('shop.cart_add', $sid, 'shop_cart', $cart['id'], ['product_id' => $productId, 'qty' => $qty]);
+        self::json(['cart' => self::shapeShopCart($cart)], 200);
+    }
+
+    /** POST /api/v1/shop/checkout — 下单（site:write） */
+    public static function shopCheckout(array $args): void
+    {
+        $c = self::auth('site:write');
+        $sid = (string) $c['site_id'];
+        $b = Req::body();
+        $cartId = trim((string) ($b['cart_id'] ?? ''));
+        $order = Shop::apiCheckout($sid, $cartId, $b);
+        Audit::log('shop.checkout', $sid, 'shop_order', (string) $order['id'], ['order_no' => $order['order_no'] ?? null, 'total_cents' => $order['total_cents'] ?? 0]);
+        self::json(['order' => self::shapeShopOrder($order)], 201);
+    }
+
+    private static function shapeShopProduct(array $p): array
+    {
+        return [
+            'id' => (string) ($p['id'] ?? ''),
+            'slug' => (string) ($p['slug'] ?? ''),
+            'name' => (string) ($p['name'] ?? ''),
+            'summary' => (string) ($p['summary'] ?? ''),
+            'price_cents' => (int) ($p['price_cents'] ?? 0),
+            'currency' => (string) ($p['currency'] ?? 'CNY'),
+            'sku' => (string) ($p['sku'] ?? ''),
+            'stock' => (int) ($p['stock'] ?? -1),
+            'enabled' => (bool) ($p['enabled'] ?? true),
+            'tags' => Shop::tags($p),
+            'category_id' => (string) ($p['category_id'] ?? ''),
+            'product_type' => (string) ($p['product_type'] ?? ''),
+            'vendor' => (string) ($p['vendor'] ?? ''),
+            'attrs' => json_decode((string) ($p['attrs_json'] ?? '{}'), true) ?: [],
+        ];
+    }
+
+    private static function shapeShopCart(array $cart): array
+    {
+        return [
+            'id' => (string) ($cart['id'] ?? ''),
+            'count' => (int) ($cart['count'] ?? 0),
+            'total_cents' => (int) ($cart['total_cents'] ?? 0),
+            'currency' => (string) ($cart['currency'] ?? 'CNY'),
+            'lines' => $cart['lines'] ?? [],
+        ];
+    }
+
+    private static function shapeShopOrder(array $o): array
+    {
+        $items = [];
+        foreach ((array) ($o['items'] ?? []) as $it) {
+            $items[] = [
+                'product_id' => (string) ($it['product_id'] ?? ''),
+                'product_name' => (string) ($it['product_name'] ?? ''),
+                'sku' => (string) ($it['sku'] ?? ''),
+                'unit_price_cents' => (int) ($it['unit_price_cents'] ?? 0),
+                'qty' => (int) ($it['qty'] ?? 1),
+                'line_total_cents' => (int) ($it['line_total_cents'] ?? 0),
+            ];
+        }
+        return [
+            'id' => (string) ($o['id'] ?? ''),
+            'order_no' => (string) ($o['order_no'] ?? ''),
+            'status' => (string) ($o['status'] ?? 'pending'),
+            'buyer_name' => (string) ($o['buyer_name'] ?? ''),
+            'buyer_email' => (string) ($o['buyer_email'] ?? ''),
+            'items_total_cents' => (int) ($o['items_total_cents'] ?? 0),
+            'discount_cents' => (int) ($o['discount_cents'] ?? 0),
+            'shipping_cents' => (int) ($o['shipping_cents'] ?? 0),
+            'tax_cents' => (int) ($o['tax_cents'] ?? 0),
+            'total_cents' => (int) ($o['total_cents'] ?? 0),
+            'items' => $items,
+            'created_at' => (string) ($o['created_at'] ?? ''),
+        ];
+    }
 }

@@ -118,6 +118,8 @@ echo "-- 专项：elementor_editor_test（统一编辑器/后台 JSON/旧入口�
 php tests/elementor_editor_test.php "${BASE}" || FAIL=1
 echo "-- 专项：elementor_mcp_test（MCP 工具/文档章节）--"
 php tests/elementor_mcp_test.php "${BASE}" || FAIL=1
+echo "-- 专项：api_shop_test（商城 REST API + Webhook 出站 + MCP 下单）--"
+php tests/api_shop_test.php "${BASE}" || FAIL=1
 echo "-- 专项：element_presets_html_test（常规模板库/HTML 媒体分析替换/多选控件）--"
 php tests/element_presets_html_test.php || FAIL=1
 echo "-- 专项：css_scope_editor_test（编辑器画布注入站点模板真实样式）--"

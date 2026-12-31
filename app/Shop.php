@@ -1257,6 +1257,59 @@ final class Shop
         return ['cart' => self::hydrate(['id' => $id, 'site_id' => $siteId, 'items_json' => '[]']), 'changed' => true];
     }
 
+    /* ---------------- 无状态购物车（REST API） ---------------- */
+
+    /** 取指定车（无 cookie）；$cartId 为空返回空车结构 */
+    public static function apiCart(string $siteId, string $cartId): array
+    {
+        $cartId = trim($cartId);
+        if ($cartId === '') {
+            return ['id' => '', 'items' => [], 'lines' => [], 'count' => 0, 'total_cents' => 0, 'currency' => self::settings($siteId)['currency']];
+        }
+        $cart = Db::one('SELECT * FROM shop_carts WHERE id = ? AND site_id = ? AND deleted_at IS NULL', [$cartId, $siteId]);
+        if (!$cart) {
+            return ['id' => '', 'items' => [], 'lines' => [], 'count' => 0, 'total_cents' => 0, 'currency' => self::settings($siteId)['currency']];
+        }
+        return self::hydrate((array) $cart);
+    }
+
+    /** 新建空车（无 cookie），返回车数据 */
+    public static function apiCartCreate(string $siteId): array
+    {
+        $id = Str::ulid();
+        Db::insert('shop_carts', ['id' => $id, 'site_id' => $siteId, 'items_json' => '[]', 'created_at' => Str::now(), 'updated_at' => Str::now()]);
+        return self::hydrate(['id' => $id, 'site_id' => $siteId, 'items_json' => '[]']);
+    }
+
+    /** 指定车加购（无 cookie）：返回更新后的车数据 */
+    public static function apiCartAdd(string $siteId, string $cartId, string $productId, int $qty = 1, string $variantId = ''): array
+    {
+        $qty = max(1, min(99, $qty));
+        $cid = trim($cartId);
+        if ($cid === '') {
+            $cid = Str::ulid();
+            Db::insert('shop_carts', ['id' => $cid, 'site_id' => $siteId, 'items_json' => '[]', 'created_at' => Str::now(), 'updated_at' => Str::now()]);
+        }
+        self::setCartForRequest($cid);
+        self::add($siteId, $productId, $qty, $variantId);
+        $_COOKIE[self::CART_COOKIE] = '';
+        return self::apiCart($siteId, $cid);
+    }
+
+    private static function setCartForRequest(string $cartId): void
+    {
+        $_COOKIE[self::CART_COOKIE] = $cartId;
+    }
+
+    /** 指定车下单（无 cookie）：$in 同 checkout；返回订单 */
+    public static function apiCheckout(string $siteId, string $cartId, array $in): array
+    {
+        self::setCartForRequest($cartId);
+        $order = self::checkout($siteId, $in);
+        $_COOKIE[self::CART_COOKIE] = '';
+        return $order;
+    }
+
     /** 加购。$productId 必须属于该站点且未删；qty 1..99。$variantId 可选（变体商品）。返回新购物车。 */
     public static function add(string $siteId, string $productId, int $qty = 1, string $variantId = ''): array
     {

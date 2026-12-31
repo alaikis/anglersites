@@ -13,7 +13,7 @@ $ecKind = $ec !== null ? (string) ($ec['kind'] ?? 'email') : 'email';
 $ecCfg = $ec !== null && is_array($ec['config'] ?? null) ? $ec['config'] : [];
 $ecEvents = $ec !== null && is_array($ec['events'] ?? null) ? $ec['events'] : ['contact.submitted'];
 $ecEnabled = $ec !== null ? !empty($ec['enabled']) : true;
-$eventLabels = ['contact.submitted' => '联系表单提交', 'notify.test' => '测试通知'];
+$eventLabels = Notifications::EVENTS;
 ?>
 <div class="page-head">
   <div>
