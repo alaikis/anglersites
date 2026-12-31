@@ -6793,6 +6793,51 @@ final class Admin
         ], $c, '商城设置'));
     }
 
+    /** 销售报表（KPI + 趋势 + 排行 + 维度拆分） */
+    public static function shopReport(array $args): void
+    {
+        $c = self::ctx((string) $args['site'], 'shop-report');
+        $sid = (string) $c['site']['id'];
+        $range = trim((string) (Req::query('range') ?? '30d'));
+        if (!in_array($range, ['7d', '30d', '90d', 'all'], true)) {
+            $range = '30d';
+        }
+        $groupBy = trim((string) (Req::query('groupBy') ?? 'day'));
+        if (!in_array($groupBy, ['day', 'week', 'month'], true)) {
+            $groupBy = 'day';
+        }
+        $rep = Shop::salesReport($sid, $range, $groupBy);
+        Res::html(Views::admin('shop_report', [
+            'site' => $c['site'],
+            'report' => $rep,
+            'range' => $range,
+            'groupBy' => $groupBy,
+            'currency' => $rep['currency'],
+        ], $c, '销售报表'));
+    }
+
+    /** 销售报表 CSV 导出 */
+    public static function shopReportCsv(array $args): void
+    {
+        $c = self::ctx((string) $args['site'], 'shop-report');
+        $sid = (string) $c['site']['id'];
+        $range = trim((string) (Req::query('range') ?? '30d'));
+        if (!in_array($range, ['7d', '30d', '90d', 'all'], true)) {
+            $range = '30d';
+        }
+        $rows = Shop::salesReportCsv($sid, $range);
+        $file = 'shop-report-' . (string) $c['site']['slug'] . '-' . date('Ymd-His') . '.csv';
+        Res::header('Content-Type', 'text/csv; charset=utf-8');
+        Res::header('Content-Disposition', 'attachment; filename="' . rawurlencode($file) . '"');
+        $out = fopen('php://output', 'w');
+        fwrite($out, "\uFEFF");
+        foreach ($rows as $row) {
+            fputcsv($out, $row, ',', '"', '\\');
+        }
+        fclose($out);
+        exit;
+    }
+
     public static function shopSettingsSave(array $args): void
     {
         $c = self::ctx((string) $args['site'], 'shop-settings');

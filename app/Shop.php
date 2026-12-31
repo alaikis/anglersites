@@ -2293,6 +2293,190 @@ final class Shop
         return self::order($siteId, $id);
     }
 
+    /* ---------------- 销售报表 ---------------- */
+
+    /**
+     * 销售报表（纯读，不影响下单）。
+     * @param string $range  '7d' | '30d' | '90d' | 'all'
+     * @param string $groupBy 'day' | 'week' | 'month'（趋势聚合粒度）
+     * @return array{
+     *   kpi:array{revenue_cents:int,orders:int,avg_cents:int,refunded_cents:int,discount_cents:int},
+     *   status_breakdown:array<string,int>,
+     *   gateway_breakdown:array<string,int>,
+     *   top_products:array<int,array{product_id:string,name:string,qty:int,revenue_cents:int}>,
+     *   trend:array<int,array{key:string,label:string,orders:int,revenue_cents:int}>,
+     *   currency:string
+     * }
+     */
+    public static function salesReport(string $siteId, string $range = '30d', string $groupBy = 'day'): array
+    {
+        $from = self::rangeFrom($range);
+        $where = 'site_id = ? AND deleted_at IS NULL';
+        $args = [$siteId];
+        if ($from !== null) {
+            $where .= ' AND created_at >= ?';
+            $args[] = $from;
+        }
+        $kpiSql = "SELECT COUNT(*) AS orders,
+                COALESCE(SUM(CASE WHEN status IN ('paid','shipped','refunded') THEN total_cents ELSE 0 END),0) AS revenue,
+                COALESCE(SUM(refunded_cents),0) AS refunded,
+                COALESCE(SUM(discount_cents),0) AS discount
+                FROM shop_orders WHERE {$where}";
+        $k = (array) Db::one($kpiSql, $args);
+        $orders = (int) ($k['orders'] ?? 0);
+        $revenue = (int) ($k['revenue'] ?? 0);
+        $avg = $orders > 0 ? intdiv($revenue, $orders) : 0;
+
+        // 状态拆分
+        $statusBreakdown = [];
+        foreach (Db::all("SELECT status, COUNT(*) AS c FROM shop_orders WHERE {$where} GROUP BY status", $args) as $r) {
+            $statusBreakdown[(string) $r['status']] = (int) $r['c'];
+        }
+
+        // 支付网关拆分（从 payment_json 提取 gateway_name）
+        $gatewayBreakdown = [];
+        foreach (Db::all("SELECT payment_json, COUNT(*) AS c FROM shop_orders WHERE {$where} GROUP BY payment_json", $args) as $r) {
+            $pj = json_decode((string) $r['payment_json'], true) ?: [];
+            $key = (string) ($pj['gateway_name'] ?? '未选择');
+            $gatewayBreakdown[$key] = ($gatewayBreakdown[$key] ?? 0) + (int) $r['c'];
+        }
+
+        // 商品排行（销量/销售额 Top 10）
+        $topSql = "SELECT i.product_id, i.product_name, SUM(i.qty) AS qty, SUM(i.line_total_cents) AS rev
+                   FROM shop_order_items i JOIN shop_orders o ON o.id = i.order_id
+                   WHERE {$where} AND i.product_id <> '' GROUP BY i.product_id ORDER BY rev DESC LIMIT 10";
+        $topArgs = $args;
+        if ($from !== null) {
+            $topSql = "SELECT i.product_id, i.product_name, SUM(i.qty) AS qty, SUM(i.line_total_cents) AS rev
+                       FROM shop_order_items i JOIN shop_orders o ON o.id = i.order_id
+                       WHERE o.site_id = ? AND o.deleted_at IS NULL AND o.created_at >= ? AND i.product_id <> ''
+                       GROUP BY i.product_id ORDER BY rev DESC LIMIT 10";
+            $topArgs = [$siteId, $from];
+        } else {
+            $topSql = "SELECT i.product_id, i.product_name, SUM(i.qty) AS qty, SUM(i.line_total_cents) AS rev
+                       FROM shop_order_items i JOIN shop_orders o ON o.id = i.order_id
+                       WHERE o.site_id = ? AND o.deleted_at IS NULL AND i.product_id <> ''
+                       GROUP BY i.product_id ORDER BY rev DESC LIMIT 10";
+            $topArgs = [$siteId];
+        }
+        $topProducts = [];
+        foreach (Db::all($topSql, $topArgs) as $r) {
+            $topProducts[] = [
+                'product_id' => (string) $r['product_id'],
+                'name' => (string) ($r['product_name'] ?? ''),
+                'qty' => (int) $r['qty'],
+                'revenue_cents' => (int) $r['rev'],
+            ];
+        }
+
+        // 趋势（按 groupBy 聚合）
+        $trend = self::salesTrend($siteId, $range, $groupBy);
+
+        return [
+            'kpi' => [
+                'revenue_cents' => $revenue,
+                'orders' => $orders,
+                'avg_cents' => $avg,
+                'refunded_cents' => (int) ($k['refunded'] ?? 0),
+                'discount_cents' => (int) ($k['discount'] ?? 0),
+            ],
+            'status_breakdown' => $statusBreakdown,
+            'gateway_breakdown' => $gatewayBreakdown,
+            'top_products' => $topProducts,
+            'trend' => $trend,
+            'currency' => (string) (self::settings($siteId)['currency'] ?? 'CNY'),
+        ];
+    }
+
+    /** @return string|null 起始 ISO8601；'all' 返回 null */
+    private static function rangeFrom(string $range): ?string
+    {
+        $days = match ($range) {
+            '7d' => 7,
+            '90d' => 90,
+            'all' => null,
+            default => 30,
+        };
+        if ($days === null) {
+            return null;
+        }
+        $from = new DateTime('today -' . $days . ' days', new DateTimeZone('UTC'));
+        return $from->format('Y-m-d H:i:s');
+    }
+
+    /** @return array<int,array{key:string,label:string,orders:int,revenue_cents:int}> */
+    private static function salesTrend(string $siteId, string $range, string $groupBy): array
+    {
+        $from = self::rangeFrom($range);
+        $where = 'site_id = ? AND deleted_at IS NULL AND status IN (\'paid\',\'shipped\',\'refunded\')';
+        $args = [$siteId];
+        if ($from !== null) {
+            $where .= ' AND created_at >= ?';
+            $args[] = $from;
+        }
+        $bucket = match ($groupBy) {
+            'week' => "strftime('%Y-W%W', created_at)",
+            'month' => "strftime('%Y-%m', created_at)",
+            default => "strftime('%Y-%m-%d', created_at)",
+        };
+        $rows = Db::all("SELECT {$bucket} AS bucket, COUNT(*) AS orders, SUM(total_cents) AS rev FROM shop_orders WHERE {$where} GROUP BY bucket ORDER BY bucket", $args);
+        $out = [];
+        foreach ($rows as $r) {
+            $key = (string) ($r['bucket'] ?? '');
+            $out[] = [
+                'key' => $key,
+                'label' => self::bucketLabel($key, $groupBy),
+                'orders' => (int) $r['orders'],
+                'revenue_cents' => (int) $r['rev'],
+            ];
+        }
+        return $out;
+    }
+
+    private static function bucketLabel(string $key, string $groupBy): string
+    {
+        return match ($groupBy) {
+            'week' => '第 ' . substr($key, -2, 2) . ' 周',
+            'month' => $key,
+            default => $key,
+        };
+    }
+
+    /** @return array<int,string[]> CSV 行（含表头） */
+    public static function salesReportCsv(string $siteId, string $range = '30d'): array
+    {
+        $rep = self::salesReport($siteId, $range, 'day');
+        $rows = [['销售报表', '站点', '货币', '区间', '销售额(分)', '订单数', '客单价(分)', '退款额(分)', '折扣额(分)']];
+        $rows[] = ['汇总', $siteId, $rep['currency'], $range, (string) $rep['kpi']['revenue_cents'], (string) $rep['kpi']['orders'], (string) $rep['kpi']['avg_cents'], (string) $rep['kpi']['refunded_cents'], (string) $rep['kpi']['discount_cents']];
+        foreach ($rep['trend'] as $t) {
+            $rows[] = ['趋势', $t['key'], $t['label'], 'day', (string) $t['revenue_cents'], (string) $t['orders'], '', '', ''];
+        }
+        $head = ['商品排行', 'product_id', '名称', '销量', '销售额(分)'];
+        $rows[] = $head;
+        foreach ($rep['top_products'] as $p) {
+            $rows[] = ['top', (string) $p['product_id'], $p['name'], (string) $p['qty'], (string) $p['revenue_cents']];
+        }
+        // 订单明细
+        $rows[] = ['订单明细', 'order_no', '状态', '总额(分)', '商品额(分)', '运费(分)', '税(分)', '折扣(分)', '退款(分)', '买家', '创建于'];
+        $orders = self::orders($siteId, '', 200);
+        foreach ($orders as $o) {
+            $rows[] = [
+                'order',
+                (string) $o['order_no'],
+                (string) $o['status'],
+                (string) $o['total_cents'],
+                (string) $o['items_total_cents'],
+                (string) $o['shipping_cents'],
+                (string) ($o['tax_cents'] ?? 0),
+                (string) $o['discount_cents'],
+                (string) ($o['refunded_cents'] ?? 0),
+                (string) $o['buyer_name'],
+                (string) $o['created_at'],
+            ];
+        }
+        return $rows;
+    }
+
     /* ---------------- 退款 ---------------- */
 
     /** 订单退款记录（倒序） */

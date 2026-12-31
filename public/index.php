@@ -283,7 +283,9 @@ $r->post('/admin/s/{site}/shop/reviews/{id}/reject', [Admin::class, 'shopReviewR
 $r->post('/admin/s/{site}/shop/reviews/{id}/delete', [Admin::class, 'shopReviewDelete']);
 
 // 商城：订单 / 优惠券 / 商城设置（收款走手动核销）
-$r->get('/admin/s/{site}/shop/orders', [Admin::class, 'shopOrders']);
+        $r->get('/admin/s/{site}/shop/orders', [Admin::class, 'shopOrders']);
+        $r->get('/admin/s/{site}/shop/report', [Admin::class, 'shopReport']);
+        $r->get('/admin/s/{site}/shop/report/export.csv', [Admin::class, 'shopReportCsv']);
 $r->get('/admin/s/{site}/shop/orders/{id}/invoice', [Admin::class, 'shopOrderInvoice']);
 $r->get('/admin/s/{site}/shop/orders/{id}', [Admin::class, 'shopOrderEdit']);
 $r->post('/admin/s/{site}/shop/orders/{id}/status', [Admin::class, 'shopOrderStatus']);

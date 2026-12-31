@@ -881,6 +881,25 @@ ok('详情页含相关推荐区块', str_contains($relDetail, 'shop-related'));
 $relTag = TemplateTags::expand('[[shop:related product=' . $pRelMain['slug'] . ']]', $siteRow);
 ok('模板标签 [[shop:related]]', str_contains($relTag, '相关推荐'));
 
+// ------------------------------------------------------------ 销售报表（S18）
+$pRep = Shop::create($siteId, ['name' => '报表商品', 'price_cents' => '1000', 'stock' => '10', 'enabled' => '1']);
+unset($_COOKIE['ac_shop_cart']);
+Shop::add($siteId, (string) $pRep['id'], 2);
+$repOrder = Shop::checkout($siteId, ['name' => '报表买家', 'email' => 'rep-' . $stamp . '@example.test']);
+ok('报表下单成功', (string) ($repOrder['id'] ?? '') !== '');
+Shop::setOrderStatus($siteId, (string) $repOrder['id'], 'paid');
+$report = Shop::salesReport($siteId, '30d', 'day');
+ok('salesReport KPI（订单数/销售额）', (int) $report['kpi']['orders'] >= 1 && (int) $report['kpi']['revenue_cents'] >= 2000, json_encode($report['kpi']));
+ok('salesReport 状态拆分含 paid', isset($report['status_breakdown']['paid']) && (int) $report['status_breakdown']['paid'] >= 1, json_encode($report['status_breakdown']));
+ok('salesReport 商品排行含报表商品', (bool) array_filter($report['top_products'], static fn(array $p): bool => (string) $p['product_id'] === (string) $pRep['id']), json_encode(array_column($report['top_products'], 'name')));
+ok('salesReport 趋势为数组', is_array($report['trend']));
+$csvRows = Shop::salesReportCsv($siteId, '30d');
+ok('salesReportCsv 含表头与汇总/明细', count($csvRows) >= 3 && $csvRows[0][0] === '销售报表' && in_array('订单明细', array_map(static fn(array $r): string => (string) $r[0], $csvRows), true));
+$repPage = http2('GET', $base . '/admin/s/' . $slug . '/shop/report', array_merge($host, [$cookie, 'Host: ' . $domain]));
+ok('后台销售报表页渲染', $repPage['status'] === 200 && str_contains($repPage['body'], '销售报表') && str_contains($repPage['body'], '商品排行'));
+$csvPage = http2('GET', $base . '/admin/s/' . $slug . '/shop/report/export.csv', array_merge($host, [$cookie, 'Host: ' . $domain]));
+ok('销售报表 CSV 导出', $csvPage['status'] === 200 && str_contains($csvPage['body'], '销售报表') && str_contains($csvPage['body'], '订单明细'));
+
 // ------------------------------------------------------------ 汇总
 fwrite(STDOUT, "\n---- {$pass} passed, {$fail} failed ----\n");
 if ($fail > 0) {
