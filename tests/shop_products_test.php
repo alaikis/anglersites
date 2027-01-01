@@ -959,7 +959,7 @@ $up = Shop::update($siteId, (string) $pI18n['id'], ['translations' => ['de' => [
 ok('update 带 translations 落库', isset($up) && Shop::translations($siteId, (string) $pI18n['id'])['de']['name'] === 'Produkt');
 $detailEn = Shop::productDetailHtml(['id' => $siteId], (string) $pI18n['slug'], ['locale' => 'en']);
 ok('详情页按语言渲染 name', str_contains($detailEn, 'Default Product') && !str_contains($detailEn, '默认语言商品</h1>'));
-$listEn = Shop::productsListHtml(['id' => $siteId], ['list' => 8, 'locale' => 'en']);
+$listEn = Shop::productsListHtml(['id' => $siteId, 'currency' => 'CNY'], ['list' => 8, 'locale' => 'en', 'q' => 'i18n-1']);
 ok('列表按语言渲染 name', str_contains($listEn, 'Default Product'));
 // 前台 /shop/{slug}?lang=en
 $shopEn = http2('GET', $base . '/shop/' . rawurlencode((string) $pI18n['slug']) . '?lang=en', array_merge($host, ['Cookie: lang_pref=en']));
@@ -967,6 +967,32 @@ ok('前台商品页按 ?lang 渲染（en）', $shopEn['status'] === 200 && str_c
 // 出参 translations 可读（MCP shapeShopProduct 亦经 Shop::translations 带出）
 $shaped = Shop::translations($siteId, (string) $pI18n['id']);
 ok('出参 translations 可读', isset($shaped['en']) && isset($shaped['ja']) && isset($shaped['de']));
+
+// ------------------------------------------------------------ 商城提醒开关持久化（S23/S24 补齐后台设置表单）
+// 先重置两开关为默认，避免共享 DB 被前序运行污染
+Shop::setSetting($siteId, 'abandoned_remind_enabled', '1');
+Shop::setSetting($siteId, 'wishlist_price_drop_enabled', '1');
+$sBefore = Shop::settings($siteId);
+ok('商城设置含两个提醒开关（可置默认开）', $sBefore['abandoned_remind_enabled'] === '1' && $sBefore['wishlist_price_drop_enabled'] === '1', json_encode(array_intersect_key($sBefore, ['abandoned_remind_enabled' => 1, 'wishlist_price_drop_enabled' => 1])));
+Shop::setSetting($siteId, 'abandoned_remind_enabled', '0');
+Shop::setSetting($siteId, 'wishlist_price_drop_enabled', '0');
+$sMid = Shop::settings($siteId);
+ok('关闭两个提醒开关后落库', $sMid['abandoned_remind_enabled'] === '0' && $sMid['wishlist_price_drop_enabled'] === '0', json_encode(array_intersect_key($sMid, ['abandoned_remind_enabled' => 1, 'wishlist_price_drop_enabled' => 1])));
+Shop::setSetting($siteId, 'abandoned_remind_enabled', '1');
+Shop::setSetting($siteId, 'wishlist_price_drop_enabled', '1');
+$setPage = http2('GET', $base . '/admin/s/' . $slug . '/shop/settings', array_merge($host, [$cookie, 'Host: ' . $domain]));
+ok('后台商城设置页渲染两个提醒开关', $setPage['status'] === 200 && str_contains($setPage['body'], 'abandoned_remind_enabled') && str_contains($setPage['body'], 'wishlist_price_drop_enabled'));
+// 保存路径：POST 表单带两开关应回写
+$savedSet = $mkPost('/admin/s/' . $slug . '/shop/settings', [
+    'enabled' => '1', 'currency' => 'USD', 'shipping_mode' => 'flat',
+    'notify_on_order' => '1', 'shop_email_enabled' => '1',
+    'abandoned_remind_enabled' => '0', 'wishlist_price_drop_enabled' => '0',
+]);
+ok('保存商城设置（含两个提醒开关）走 PRG', $savedSet['status'] === 303, 'status=' . $savedSet['status']);
+$sAfter = Shop::settings($siteId);
+ok('两个提醒开关经后台表单落库', $sAfter['abandoned_remind_enabled'] === '0' && $sAfter['wishlist_price_drop_enabled'] === '0', json_encode(array_intersect_key($sAfter, ['abandoned_remind_enabled' => 1, 'wishlist_price_drop_enabled' => 1])));
+Shop::setSetting($siteId, 'abandoned_remind_enabled', '1');
+Shop::setSetting($siteId, 'wishlist_price_drop_enabled', '1');
 
 // ------------------------------------------------------------ 汇总
 fwrite(STDOUT, "\n---- {$pass} passed, {$fail} failed ----\n");

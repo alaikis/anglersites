@@ -1428,6 +1428,9 @@ MD;
                     'tax_rate' => $str('税率（百分比，如 13 表示 13%）'),
                     'tax_inclusive' => $bool('商品价含税（价内税，合计不变）'),
                     'payment_gateway' => ['type' => 'string', 'description' => '支付网关：manual（线下收款）/cod（货到付款）', 'enum' => ['manual', 'cod']],
+                    'shop_email_enabled' => $bool('向买家发送订单确认/发货/退款邮件（需 SMTP）'),
+                    'abandoned_remind_enabled' => $bool('允许对弃单购物车发挽回邮件'),
+                    'wishlist_price_drop_enabled' => $bool('商品降价/补货时通知心愿单买家'),
                 ]),
             ],
             [
@@ -3015,6 +3018,9 @@ MD;
                     'tax_rate' => (float) ($s['tax_rate'] ?? 0),
                     'tax_inclusive' => ($s['tax_inclusive'] ?? '0') === '1',
                     'payment_gateway' => (string) ($s['payment_gateway'] ?? 'manual'),
+                    'shop_email_enabled' => ($s['shop_email_enabled'] ?? '1') === '1',
+                    'abandoned_remind_enabled' => ($s['abandoned_remind_enabled'] ?? '1') === '1',
+                    'wishlist_price_drop_enabled' => ($s['wishlist_price_drop_enabled'] ?? '1') === '1',
                     'market_currencies' => Shop::marketCurrencies($sid),
                     'fx_rates' => json_decode((string) ($s['fx_rates'] ?? ''), true) ?: [],
                 ]];
@@ -3054,6 +3060,15 @@ MD;
                         Shop::setSetting($sid, 'payment_gateway', $gwId);
                     }
                 }
+                if (array_key_exists('shop_email_enabled', $in2)) {
+                    Shop::setSetting($sid, 'shop_email_enabled', !empty($in2['shop_email_enabled']) ? '1' : '0');
+                }
+                if (array_key_exists('abandoned_remind_enabled', $in2)) {
+                    Shop::setSetting($sid, 'abandoned_remind_enabled', !empty($in2['abandoned_remind_enabled']) ? '1' : '0');
+                }
+                if (array_key_exists('wishlist_price_drop_enabled', $in2)) {
+                    Shop::setSetting($sid, 'wishlist_price_drop_enabled', !empty($in2['wishlist_price_drop_enabled']) ? '1' : '0');
+                }
                 if (array_key_exists('market_currencies', $in2)) {
                     $mc = is_array($in2['market_currencies']) ? $in2['market_currencies'] : (preg_split('/[,，;]/', trim((string) $in2['market_currencies'])) ?: []);
                     $mc = array_values(array_filter(array_map(static fn($v) => strtoupper(trim((string) $v)), $mc), static fn($cc) => $cc !== ''));
@@ -3069,7 +3084,7 @@ MD;
                     }
                     Shop::setSetting($sid, 'fx_rates', json_encode($fx, JSON_UNESCAPED_UNICODE));
                 }
-                $changed = array_values(array_intersect(array_keys($in2), ['enabled', 'notify_on_order', 'currency', 'shipping_mode', 'shipping_flat_yuan', 'shipping_per_item_yuan', 'free_threshold_yuan', 'shipping_weight_per_kg_yuan', 'tax_enabled', 'tax_rate', 'tax_inclusive', 'payment_gateway', 'market_currencies', 'fx_rates']));
+                $changed = array_values(array_intersect(array_keys($in2), ['enabled', 'notify_on_order', 'currency', 'shipping_mode', 'shipping_flat_yuan', 'shipping_per_item_yuan', 'free_threshold_yuan', 'shipping_weight_per_kg_yuan', 'tax_enabled', 'tax_rate', 'tax_inclusive', 'payment_gateway', 'shop_email_enabled', 'abandoned_remind_enabled', 'wishlist_price_drop_enabled', 'market_currencies', 'fx_rates']));
                 Audit::log('shop.settings.mcp_update', $sid, 'shop_settings', null, ['fields' => $changed]);
                 $s = Shop::settings($sid);
                 return ['ok' => true, 'settings' => [
@@ -3085,6 +3100,9 @@ MD;
                     'tax_rate' => (float) ($s['tax_rate'] ?? 0),
                     'tax_inclusive' => ($s['tax_inclusive'] ?? '0') === '1',
                     'payment_gateway' => (string) ($s['payment_gateway'] ?? 'manual'),
+                    'shop_email_enabled' => ($s['shop_email_enabled'] ?? '1') === '1',
+                    'abandoned_remind_enabled' => ($s['abandoned_remind_enabled'] ?? '1') === '1',
+                    'wishlist_price_drop_enabled' => ($s['wishlist_price_drop_enabled'] ?? '1') === '1',
                     'market_currencies' => Shop::marketCurrencies($sid),
                     'fx_rates' => json_decode((string) ($s['fx_rates'] ?? ''), true) ?: [],
                 ]];
