@@ -1313,6 +1313,34 @@ MD;
                 ], ['email']),
             ],
             [
+                'name' => 'shop_wishlist_list',
+                'description' => '列出某客户/游客的心愿单（按 customer_id 或 email；含商品现价/降价/缺货状态）',
+                'scope' => 'site:read',
+                'inputSchema' => $obj([
+                    'customer_id' => $str('客户 ID（已登录客户，可选）'),
+                    'email' => $str('买家邮箱（游客/客户，可选；与 customer_id 二选一）'),
+                    'limit' => ['type' => 'integer', 'description' => '默认 50，最大 200'],
+                ]),
+            ],
+            [
+                'name' => 'shop_wishlist_add',
+                'description' => '加入心愿单（幂等；已存在则刷新价格并置 new）',
+                'scope' => 'site:write',
+                'inputSchema' => $obj([
+                    'product_id' => $str('商品 ID 或 slug（必填）'),
+                    'customer_id' => $str('客户 ID（可选）'),
+                    'email' => $str('买家邮箱（游客识别用，可选）'),
+                ], ['product_id']),
+            ],
+            [
+                'name' => 'shop_wishlist_remove',
+                'description' => '从心愿单移除（按条目 id）',
+                'scope' => 'site:write',
+                'inputSchema' => $obj([
+                    'wishlist_id' => $str('心愿单条目 ID（必填）'),
+                ], ['wishlist_id']),
+            ],
+            [
                 'name' => 'shop_abandoned_list',
                 'description' => '列出弃车（有商品未下单的购物车；可按滞留时长与邮箱搜索）',
                 'scope' => 'site:read',
@@ -2927,6 +2955,50 @@ MD;
                     'count' => count($corders),
                     'orders' => array_map([self::class, 'shapeShopOrder'], $corders),
                 ];
+
+            case 'shop_wishlist_list':
+                $wlCid = trim((string) ($in['customer_id'] ?? ''));
+                $wlEmail = strtolower(trim((string) ($in['email'] ?? '')));
+                $wlLim = isset($in['limit']) ? max(1, min(200, (int) $in['limit'])) : 50;
+                $witems = Shop::wishlistItems($sid, $wlCid, $wlEmail, $wlLim);
+                return [
+                    'count' => count($witems),
+                    'items' => array_map(static fn(array $w): array => [
+                        'wishlist_id' => (string) $w['wlist_id'],
+                        'product_id' => (string) $w['product_id'],
+                        'product_name' => (string) $w['product_name'],
+                        'slug' => (string) ($w['slug'] ?? ''),
+                        'price_cents' => (int) $w['price_cents'],
+                        'currency' => (string) ($w['currency'] ?? 'CNY'),
+                        'on_sale' => (bool) $w['on_sale'],
+                        'in_stock' => (bool) $w['in_stock'],
+                        'status' => (string) $w['wlist_status'],
+                    ], $witems),
+                ];
+
+            case 'shop_wishlist_add':
+                $wlPid = trim((string) ($in['product_id'] ?? ''));
+                if ($wlPid === '') {
+                    throw new HttpError('缺少 product_id', 422, 'VALIDATION');
+                }
+                $wlCid = trim((string) ($in['customer_id'] ?? ''));
+                $wlEmail = strtolower(trim((string) ($in['email'] ?? '')));
+                $entry = Shop::wishlistAdd($sid, $wlPid, $wlCid, $wlEmail);
+                Audit::log('shop.wishlist.mcp_add', $sid, 'shop_wishlist', (string) $entry['id'], ['product_id' => $wlPid]);
+                return ['ok' => true, 'entry' => [
+                    'wishlist_id' => (string) $entry['id'],
+                    'product_id' => (string) $entry['product_id'],
+                    'status' => (string) $entry['status'],
+                ]];
+
+            case 'shop_wishlist_remove':
+                $wlId = trim((string) ($in['wishlist_id'] ?? ''));
+                if ($wlId === '') {
+                    throw new HttpError('缺少 wishlist_id', 422, 'VALIDATION');
+                }
+                Shop::wishlistRemove($sid, $wlId);
+                Audit::log('shop.wishlist.mcp_remove', $sid, 'shop_wishlist', $wlId, []);
+                return ['ok' => true];
 
             case 'shop_settings_get':
                 $s = Shop::settings($sid);

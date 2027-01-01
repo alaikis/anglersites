@@ -25,6 +25,7 @@ final class Notifications
         'shop.order.shipped' => '商城订单已发货',
         'shop.order.refunded' => '商城订单已退款',
         'shop.cart.abandoned' => '商城弃单挽回',
+        'shop.wishlist.price_drop' => '商城心愿单降价/补货',
     ];
 
     /** 面向买家的商城事务事件：收件人取自 payload.order.buyer_email */
@@ -33,6 +34,7 @@ final class Notifications
         'shop.order.shipped',
         'shop.order.refunded',
         'shop.cart.abandoned',
+        'shop.wishlist.price_drop',
     ];
 
     /** 测试注入：['http' => fn(url, body, headers, timeout): [code, resp], 'smtp' => fn(cfg, mail): [ok, err]] */
@@ -596,6 +598,15 @@ final class Notifications
                 $lines[] = '合计：' . $money;
             }
             $lines[] = '库存有限，尽快结算以免错过。';
+        } elseif ($event === 'shop.wishlist.price_drop') {
+            $label = '心愿单降价提醒';
+            $pname = trim((string) ($o['product_name'] ?? ''));
+            $slug = trim((string) ($o['product_slug'] ?? ''));
+            $subject = "{$siteName}：您心愿单里的「{$pname}」降价了";
+            $lines[] = "您收藏的商品「{$pname}」当前价格" . ($money !== '' ? ' ' . $money : '') . '，已更新。';
+            if ($slug !== '') {
+                $lines[] = '查看商品：/shop/' . $slug;
+            }
         } else {
             $label = '订单通知';
             $subject = "{$siteName} 订单 {$orderNo}";

@@ -44,6 +44,7 @@ final class Shop
             'tax_inclusive' => '0',
             'payment_gateway' => 'manual',
             'abandoned_remind_enabled' => '1',
+            'wishlist_price_drop_enabled' => '1',
             'market_currencies' => '',
             'fx_rates' => '',
         ];
@@ -429,6 +430,14 @@ final class Shop
         if ($patch !== []) {
             $patch['updated_at'] = Str::now();
             Db::update('shop_products', $patch, 'id = :id AND site_id = :site_id', ['id' => $id, 'site_id' => $siteId]);
+        }
+        // 心愿单：降价（或补货）→ 触发该商品的心愿单提醒（门控 shop_email_enabled）
+        if (isset($patch['price_cents']) || isset($patch['stock'])) {
+            $s = self::settings($siteId);
+            if ((string) ($s['wishlist_price_drop_enabled'] ?? '1') === '1') {
+                $newPrice = isset($patch['price_cents']) ? (int) $patch['price_cents'] : (int) $row['price_cents'];
+                self::wishlistRemind($siteId, $id, $newPrice);
+            }
         }
         if (array_key_exists('variants', $in) && is_array($in['variants'])) {
             self::saveVariants($siteId, $id, $in['variants']);
@@ -3389,6 +3398,12 @@ final class Shop
             . '<label style="display:flex;align-items:center;gap:6px;font-size:14px">数量 <input type="number" name="qty" value="1" min="1" max="99" style="width:70px"></label>'
             . '<button type="submit" class="btn btn-primary" style="border:0;cursor:pointer">加入购物车</button>'
             . '</form>'
+            . '<form method="post" action="/wishlist" style="display:flex;gap:10px;align-items:center;margin:0 0 6px">'
+            . '<input type="hidden" name="shop_wishlist_add" value="1">'
+            . '<input type="hidden" name="slug" value="' . Str::h((string) $p['slug']) . '">'
+            . '<button type="submit" class="btn btn-sm" style="border:0;cursor:pointer;color:#2563eb">＋ 加入心愿单</button>'
+            . '<a href="/wishlist" style="font-size:13px;color:#6b7280">我的心愿单</a>'
+            . '</form>'
             . ($body !== '' ? '<div class="shop-product__body" style="margin-top:16px">' . $body . '</div>' : '')
             . '<p style="margin-top:18px"><a href="/cart">查看购物车</a> · <a href="/shop">全部商品</a></p>'
             . self::reviewSectionHtml($siteId, $p)
@@ -4078,6 +4093,173 @@ final class Shop
         Db::q('UPDATE shop_addresses SET deleted_at = ? WHERE id = ?', [Str::now(), $id]);
     }
 
+    /* ---------------- 心愿单 ---------------- */
+
+    /**
+     * 心愿单条目：owner = 已登录客户（customer_id）或游客（buyer_email）。
+     * 返回 JOIN 商品后的行（含 name/price_cents/sku/stock/enabled + 心愿单 id/status）。
+     */
+    public static function wishlistItems(string $siteId, string $customerId = '', string $buyerEmail = '', int $limit = 50): array
+    {
+        $limit = max(1, min(200, $limit));
+        $buyerEmail = strtolower(trim($buyerEmail));
+        $where = 'w.site_id = ? AND w.deleted_at IS NULL AND (w.customer_id = ? OR lower(w.buyer_email) = ?)';
+        $args = [$siteId, $customerId, $buyerEmail !== '' ? $buyerEmail : null];
+        $rows = Db::all(
+            "SELECT w.id AS wlist_id, w.status AS wlist_status, w.created_at AS wlist_created_at,
+                    w.product_id, p.name AS product_name, p.slug, p.price_cents, p.currency, p.sku, p.stock, p.enabled, p.meta_title
+             FROM shop_wishlist w LEFT JOIN shop_products p ON p.id = w.product_id
+             WHERE {$where} ORDER BY w.created_at DESC LIMIT {$limit}",
+            $args
+        );
+        foreach ($rows as $i => $r) {
+            $rows[$i]['total_cents'] = null;
+            if ((int) $r['price_cents'] > 0) {
+                $rows[$i]['total_cents'] = (int) $r['price_cents'];
+            }
+            $rows[$i]['added_price_cents'] = (int) $r['price_cents'];
+            $rows[$i]['on_sale'] = (int) $r['price_cents'] > 0 && (int) $r['price_cents'] < (int) ($r['added_price_cents'] ?? 0);
+            $rows[$i]['in_stock'] = (int) $r['stock'] < 0 || (int) $r['stock'] > 0;
+        }
+        return $rows;
+    }
+
+    /** 取某商品在某 owner 的心愿单条目；无返回 null */
+    public static function wishlistEntry(string $siteId, string $productId, string $customerId = '', string $buyerEmail = ''): ?array
+    {
+        $buyerEmail = strtolower(trim($buyerEmail));
+        $row = Db::one(
+            'SELECT * FROM shop_wishlist WHERE site_id = ? AND product_id = ? AND deleted_at IS NULL AND (customer_id = ? OR lower(buyer_email) = ?)',
+            [$siteId, $productId, $customerId, $buyerEmail !== '' ? $buyerEmail : '']
+        );
+        if (!$row && $buyerEmail === '') {
+            $row = Db::one('SELECT * FROM shop_wishlist WHERE site_id = ? AND product_id = ? AND deleted_at IS NULL AND customer_id = ?', [$siteId, $productId, $customerId]);
+        }
+        return $row;
+    }
+
+    /** 加入心愿单（幂等：已存在则刷新 added_price 并置 new） */
+    public static function wishlistAdd(string $siteId, string $productId, string $customerId = '', string $buyerEmail = ''): array
+    {
+        $buyerEmail = strtolower(trim($buyerEmail));
+        $product = self::get($siteId, $productId);
+        if (!$product) {
+            throw new HttpError('商品不存在', 404, 'SHOP_NOT_FOUND');
+        }
+        $now = Str::now();
+        $existing = self::wishlistEntry($siteId, $productId, $customerId, $buyerEmail);
+        if ($existing) {
+            Db::q('UPDATE shop_wishlist SET status = ?, reminded_at = NULL, added_price_cents = ?, updated_at = ? WHERE id = ?',
+                ['new', (int) $product['price_cents'], $now, (string) $existing['id']]);
+            $existing = Db::one('SELECT * FROM shop_wishlist WHERE id = ?', [(string) $existing['id']]);
+        } else {
+            $id = Str::ulid();
+            Db::insert('shop_wishlist', [
+                'id' => $id,
+                'site_id' => $siteId,
+                'customer_id' => (string) $customerId,
+                'buyer_email' => $buyerEmail,
+                'product_id' => $productId,
+                'price_cents' => (int) $product['price_cents'],
+                'added_price_cents' => (int) $product['price_cents'],
+                'status' => 'new',
+                'created_at' => $now,
+                'updated_at' => $now,
+            ]);
+            $existing = Db::one('SELECT * FROM shop_wishlist WHERE id = ?', [$id]);
+        }
+        return (array) $existing;
+    }
+
+    public static function wishlistRemove(string $siteId, string $entryId): void
+    {
+        $row = Db::one('SELECT id FROM shop_wishlist WHERE id = ? AND site_id = ? AND deleted_at IS NULL', [$entryId, $siteId]);
+        if (!$row) {
+            throw new HttpError('心愿单条目不存在', 404, 'SHOP_WISHLIST_NOT_FOUND');
+        }
+        Db::q('UPDATE shop_wishlist SET deleted_at = ? WHERE id = ?', [Str::now(), $entryId]);
+    }
+
+    /** 商品降价/补货时，批量触发心愿单提醒事件（返回受影响条目数） */
+    public static function wishlistRemind(string $siteId, string $productId, int $curPriceCents): int
+    {
+        $product = self::get($siteId, $productId);
+        if (!$product) {
+            return 0;
+        }
+        $curPriceCents = $curPriceCents > 0 ? $curPriceCents : (int) $product['price_cents'];
+        $entries = Db::all(
+            "SELECT w.id, w.customer_id, w.buyer_email FROM shop_wishlist w
+             WHERE w.site_id = ? AND w.product_id = ? AND w.deleted_at IS NULL AND w.status = 'new' AND w.added_price_cents > ? AND lower(w.buyer_email) <> ''",
+            [$siteId, $productId, $curPriceCents]
+        );
+        if ($entries === []) {
+            return 0;
+        }
+        $s = self::settings($siteId);
+        $gates = ['shop_email' => (string) $s['shop_email_enabled'] === '1'];
+        $count = 0;
+        try {
+            foreach ($entries as $e) {
+                $email = strtolower(trim((string) $e['buyer_email']));
+                if ($email === '') {
+                    continue;
+                }
+                Notifications::dispatch($siteId, 'shop.wishlist.price_drop', [
+                    'order' => [
+                        'buyer_email' => $email,
+                        'product_name' => (string) $product['name'],
+                        'product_slug' => (string) $product['slug'],
+                        'price_cents' => $curPriceCents,
+                        'currency' => (string) ($product['currency'] ?? $s['currency']),
+                    ],
+                ], [], $gates);
+                Db::q('UPDATE shop_wishlist SET status = ?, reminded_at = ?, updated_at = ? WHERE id = ?', ['reminded', Str::now(), Str::now(), (string) $e['id']]);
+                $count++;
+            }
+        } catch (Throwable) { /* 通知失败不阻断 */ }
+        return $count;
+    }
+
+    /* ---------------- 心愿单视图（HTML） ---------------- */
+
+    /** @return string */
+    public static function wishlistHtml(array $site, ?array $customer, string $guestEmail = '', ?string $err = null): string
+    {
+        $siteId = (string) $site['id'];
+        $cid = $customer !== null ? (string) $customer['id'] : '';
+        $email = $customer !== null ? (string) $customer['email'] : $guestEmail;
+        $items = self::wishlistItems($siteId, $cid, $email, 100);
+        $errHtml = $err !== null && $err !== '' ? '<p style="color:#dc2626;font-size:14px;margin:0 0 10px">' . Str::h($err) . '</p>' : '';
+        $cur = (string) ($site['currency'] ?? self::settings($siteId)['currency']);
+        $list = '';
+        foreach ($items as $it) {
+            $price = number_format((int) $it['price_cents'] / 100, 2);
+            $sale = !empty($it['on_sale']) ? '<span style="color:#16a34a;font-size:12px">已降价</span>' : '';
+            $oos = empty($it['in_stock']) ? '<span style="color:#dc2626;font-size:12px">缺货</span>' : '';
+            $list .= '<div style="display:flex;gap:12px;align-items:center;border:1px solid #e5e7eb;border-radius:10px;padding:12px;margin-bottom:10px">'
+                . '<div style="flex:1"><div style="font-weight:600;font-size:15px">' . Str::h((string) $it['product_name']) . '</div>'
+                . '<div style="font-size:12px;color:#6b7280">' . Str::h((string) $it['sku']) . ' · ' . Str::h((string) $it['wlist_created_at']) . '</div>'
+                . ($sale . $oos) . '</div>'
+                . '<div style="font-weight:700;font-size:16px">' . $price . ' ' . Str::h($cur) . '</div>'
+                . '<div style="display:flex;flex-direction:column;gap:6px">'
+                . '<a class="btn btn-sm" style="padding:5px 10px;font-size:13px" href="/shop/' . rawurlencode((string) $it['slug']) . '">查看</a>'
+                . '<form method="post" action="/wishlist" style="display:inline"><input type="hidden" name="shop_wishlist_remove" value="1"><input type="hidden" name="wishlist_id" value="' . Str::h((string) $it['wlist_id']) . '"><button type="submit" style="font-size:12px;color:#dc2626;background:none;border:none;cursor:pointer">移除</button></form>'
+                . '</div></div>';
+        }
+        $guestForm = '';
+        if ($customer === null) {
+            $guestForm = '<form method="post" action="/wishlist" style="margin:8px 0 16px;display:flex;gap:8px">'
+                . '<input type="hidden" name="shop_wishlist_add" value="1">'
+                . '<input type="email" name="email" value="' . Str::h($email) . '" placeholder="邮箱（游客心愿单识别用）" style="padding:6px 9px;border:1px solid #d1d5db;border-radius:6px;min-width:220px">'
+                . '<span class="muted" style="font-size:12px;align-self:center">登录后可同步多设备；游客按邮箱识别</span></form>';
+        }
+        return $errHtml . $guestForm
+            . '<div style="font-size:16px;font-weight:600;margin:8px 0">' . ($customer !== null ? '我的心愿单（' . count($items) . '）' : '我的心愿单') . '</div>'
+            . ($list !== '' ? $list : '<div style="font-size:14px;color:#6b7280;margin:8px 0">心愿单为空。在商品详情页点「加入心愿单」即可收藏。</div>')
+            . '<div style="margin-top:14px"><a href="/account" style="color:#2563eb;font-size:14px">返回账户</a></div>';
+    }
+
     /* ---------------- 客户账户视图（HTML） ---------------- */
 
     /** @return string */
@@ -4131,7 +4313,7 @@ final class Shop
         return '<div style="max-width:560px">'
             . '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px"><div><div style="font-size:16px;font-weight:600">' . Str::h((string) ($customer['name'] !== '' ? $customer['name'] : $customer['email'])) . '</div><div style="font-size:13px;color:#6b7280">' . Str::h((string) $customer['email']) . '</div></div>'
             . '<form method="post" style="display:inline"><button type="submit" name="shop_customer_logout" style="font-size:13px;color:#6b7280;background:none;border:none;cursor:pointer">退出</button></form></div>'
-            . '<div style="display:flex;gap:16px;margin:14px 0;font-size:14px"><a href="/account/orders" style="color:#2563eb">我的订单</a><a href="/account/addresses" style="color:#2563eb">地址簿</a></div>'
+            . '<div style="display:flex;gap:16px;margin:14px 0;font-size:14px"><a href="/account/orders" style="color:#2563eb">我的订单</a><a href="/account/addresses" style="color:#2563eb">地址簿</a><a href="/wishlist" style="color:#2563eb">心愿单</a></div>'
             . '<div style="font-size:14px;font-weight:600;margin-bottom:6px">最近订单（' . $n . '）</div>'
             . ($n > 0 ? $rows : '<div style="font-size:14px;color:#6b7280;padding:10px 0">暂无订单。</div>')
             . '</div>';

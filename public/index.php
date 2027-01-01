@@ -309,6 +309,7 @@ $r->post('/admin/s/{site}/shop/coupons/{id}/delete', [Admin::class, 'shopCouponD
 $r->get('/admin/s/{site}/shop/settings', [Admin::class, 'shopSettings']);
 $r->post('/admin/s/{site}/shop/settings', [Admin::class, 'shopSettingsSave']);
 $r->get('/admin/s/{site}/shop/customers', [Admin::class, 'shopCustomers']);
+$r->get('/admin/s/{site}/shop/customers/{id}', [Admin::class, 'shopCustomerDetail']);
 $r->get('/admin/s/{site}/shop/abandoned', [Admin::class, 'shopAbandoned']);
 $r->post('/admin/s/{site}/shop/abandoned/remind', [Admin::class, 'shopAbandonedRemind']);
 $r->post('/admin/s/{site}/shop/abandoned/mark', [Admin::class, 'shopAbandonedMark']);
@@ -771,6 +772,37 @@ if (!$isReserved) {
                 Res::redirect('/account/addresses?err=' . rawurlencode($e->getMessage()));
             }
         }
+        if (Req::method() === 'POST' && array_key_exists('shop_wishlist_add', Req::body())) {
+            $siteId = (string) $site['id'];
+            $cust = Shop::currentCustomer($siteId);
+            $slug = trim((string) Req::input('slug', ''));
+            $email = strtolower(trim((string) Req::input('email', '')));
+            $p = $slug !== '' ? Shop::bySlug($siteId, $slug, false) : null;
+            if ($p !== null) {
+                try {
+                    Shop::wishlistAdd($siteId, (string) $p['id'], $cust !== null ? (string) $cust['id'] : '', $cust !== null ? (string) $cust['email'] : $email);
+                    Res::redirect('/wishlist');
+                } catch (HttpError $e) {
+                    Res::redirect('/wishlist?err=' . rawurlencode($e->getMessage()));
+                }
+            }
+            Res::redirect('/wishlist');
+        }
+        if (Req::method() === 'POST' && array_key_exists('shop_wishlist_remove', Req::body())) {
+            $siteId = (string) $site['id'];
+            $cust = Shop::currentCustomer($siteId);
+            $email = strtolower(trim((string) Req::input('email', '')));
+            $ownerCid = $cust !== null ? (string) $cust['id'] : '';
+            $ownerEmail = $cust !== null ? (string) $cust['email'] : $email;
+            $wId = trim((string) Req::input('wishlist_id', ''));
+            if ($wId !== '') {
+                try {
+                    Shop::wishlistRemove($siteId, $wId);
+                } catch (HttpError) {
+                }
+            }
+            Res::redirect('/wishlist');
+        }
         if (preg_match('#^/shop/?$#', $path)) {
             $shopLocale = Shop::visitorLocale((string) $site['id'], $site);
             $catArg = trim((string) (Req::query('category') ?? ''));
@@ -914,6 +946,12 @@ if (!$isReserved) {
             }
             $err = trim((string) (Req::query('err') ?? ''));
             Res::html(PublicSiteShell::page($site, '地址簿', Shop::accountAddressesHtml($site, $custA, $err !== '' ? $err : null), '/account/addresses'));
+        }
+        if ($path === '/wishlist' || $path === '/wishlist/') {
+            Res::securityHeaders();
+            $err = trim((string) (Req::query('err') ?? ''));
+            $email = $custA !== null ? (string) $custA['email'] : (string) Req::cookie('ac_shop_wl_email');
+            Res::html(PublicSiteShell::page($site, '我的心愿单', Shop::wishlistHtml($site, $custA, $email, $err !== '' ? $err : null), '/wishlist'));
         }
         // 多语言：消费 /{lang}/ 前缀 + ?lang，解析访客语言（cookie → Accept-Language → 站点默认）。
         // 零变化门禁：仅当「站点注册了语言」或「本次显式带了 ?lang / 语言前缀」时才走 i18n，否则按原路径原样渲染。

@@ -29,7 +29,7 @@ $base = '/admin/s/' . Str::h((string) $site['slug']);
       <tbody>
         <?php foreach ($customers as $cu): ?>
           <tr>
-            <td class="mono" style="font-size:12.5px"><?= Str::h((string) $cu['email']) ?></td>
+            <td class="mono" style="font-size:12.5px"><a href="<?= $base ?>/shop/customers/<?= rawurlencode((string) $cu['id']) ?>" style="color:var(--c-primary)"><?= Str::h((string) $cu['email']) ?></a></td>
             <td><?= Str::h((string) ($cu['name'] !== '' ? $cu['name'] : '—')) ?></td>
             <td><?= Str::h((string) ($cu['phone'] !== '' ? $cu['phone'] : '—')) ?></td>
             <td><?php if ((string) $cu['status'] === 'active'): ?><span class="badge badge-success">正常</span><?php else: ?><span class="badge badge-muted"><?= Str::h((string) $cu['status']) ?></span><?php endif; ?></td>

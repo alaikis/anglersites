@@ -6844,6 +6844,27 @@ final class Admin
         ], $c, '客户'));
     }
 
+    /** 客户详情（只读：基础信息 + 地址簿 + 心愿单 + 订单数） */
+    public static function shopCustomerDetail(array $args): void
+    {
+        $c = self::ctx((string) $args['site'], 'shop-customers');
+        $sid = (string) $c['site']['id'];
+        $cid = trim((string) $args['id']);
+        $row = Db::one('SELECT * FROM shop_customers WHERE id = ? AND site_id = ? AND deleted_at IS NULL', [$cid, $sid]);
+        if (!$row) {
+            self::go((string) $c['site']['slug'], '/shop/customers', '', '客户不存在或已删除');
+            return;
+        }
+        $orders = Db::all('SELECT COUNT(*) AS n, COALESCE(SUM(total_cents),0) AS total FROM shop_orders WHERE site_id = ? AND buyer_email = ? AND deleted_at IS NULL', [$sid, (string) $row['email']]);
+        Res::html(Views::admin('shop_customer_detail', [
+            'site' => $c['site'],
+            'customer' => $row,
+            'addresses' => Shop::addresses($sid, $cid),
+            'wishlist' => Shop::wishlistItems($sid, $cid, (string) $row['email'], 100),
+            'order_stats' => $orders,
+        ], $c, '客户详情'));
+    }
+
     /* ---------------- 弃单挽回（S23） ---------------- */
 
     /** 弃单列表（有商品未下单的购物车） */

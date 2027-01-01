@@ -124,6 +124,8 @@ echo "-- 专项：customer_account_test（客户账户：注册/登录/会话/�
 php tests/customer_account_test.php "${BASE}" || FAIL=1
 echo "-- 专项：shop_abandoned_test（弃单挽回：识别/状态/提醒/成交转化/MCP）--"
 php tests/shop_abandoned_test.php "${BASE}" || FAIL=1
+echo "-- 专项：shop_wishlist_test（心愿单：CRUD/降价提醒/前台/MCP）--"
+php tests/shop_wishlist_test.php "${BASE}" || FAIL=1
 echo "-- 专项：element_presets_html_test（常规模板库/HTML 媒体分析替换/多选控件）--"
 php tests/element_presets_html_test.php || FAIL=1
 echo "-- 专项：css_scope_editor_test（编辑器画布注入站点模板真实样式）--"
