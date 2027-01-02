@@ -313,6 +313,8 @@ $r->get('/admin/s/{site}/shop/customers/{id}', [Admin::class, 'shopCustomerDetai
 $r->get('/admin/s/{site}/shop/abandoned', [Admin::class, 'shopAbandoned']);
 $r->post('/admin/s/{site}/shop/abandoned/remind', [Admin::class, 'shopAbandonedRemind']);
 $r->post('/admin/s/{site}/shop/abandoned/mark', [Admin::class, 'shopAbandonedMark']);
+// 注：线上支付网关入站 Webhook（POST /admin/s/{site}/shop/payment/webhook）走上方 3b 段免登录拦截，
+// 不在此 admin 路由注册（避免 requireUser 闸）；Admin::shopPaymentWebhook 内按 slug 解析 + 网关签名校验。
 
 // ---- AI 助手（P0/P1/P2）----
 $r->get('/admin/s/{site}/ai', [Admin::class, 'aiIndex']);
@@ -639,6 +641,12 @@ if (str_starts_with($path, '/preview/')) {
     $sub = isset($parts[1]) ? '/' . $parts[1] : '/';
     $site = SiteContext::resolve($slug, (string) $user['id']);
     PublicSite::render($site, $sub, true);
+}
+
+/* ============ 3b. 线上支付网关入站 Webhook（免登录，按网关签名校验） ============ */
+if (Req::method() === 'POST' && preg_match('#^/admin/s/([a-z0-9-]+)/shop/payment/webhook$#', $path, $wm)) {
+    Admin::shopPaymentWebhook(['site' => rawurldecode($wm[1])]);
+    exit;
 }
 
 /* ============ 4. 前台站点（按 Host 定位；/tenant/ 前缀按租户定位） ============ */

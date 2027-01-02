@@ -6911,6 +6911,60 @@ final class Admin
         self::go((string) $c['site']['slug'], '/shop/abandoned', '已标记忽略');
     }
 
+    /**
+     * 线上支付网关入站 Webhook（Stripe / PayPal）。
+     * CSRF 豁免：不走 ctx()，显式按 slug 解析站点 + 网关签名校验。
+     * 成功 → setOrderStatus(paid, ref)；失败/未识别 → 404。
+     */
+    public static function shopPaymentWebhook(array $args): void
+    {
+        // 非 ctx()（不 requireUser）：直接按 slug 解析站点，校验网关签名
+        $slug = rawurldecode((string) $args['site']);
+        $site = Db::one('SELECT * FROM sites WHERE slug = ? AND deleted_at IS NULL', [$slug]);
+        if (!$site) {
+            Res::json(['ok' => false, 'error' => 'site not found'], 404);
+            return;
+        }
+        $sid = (string) $site['id'];
+        $s = Shop::settings($sid);
+        $gwId = (string) ($s['payment_gateway'] ?? 'manual');
+        $gw = Shop::gateway($sid, $gwId);
+        if ($gw === null) {
+            Res::json(['ok' => false, 'error' => 'gateway not configured'], 404);
+            return;
+        }
+        $req = [
+            'signature' => (string) (Req::header('X-Stripe-Signature') ?? ''),
+            'transmission_id' => (string) (Req::header('PAYPAL-TRANSMISSION-ID') ?? ''),
+            'raw_body' => (string) file_get_contents('php://input'),
+        ];
+        $hook = $gw->webhook($sid, $req);
+        if ($hook === null) {
+            Res::json(['ok' => false, 'error' => 'invalid signature or unsupported event'], 400);
+            return;
+        }
+        $ref = (string) $hook['order_ref'];
+        $orders = Db::all('SELECT id, order_no, payment_json, status FROM shop_orders WHERE site_id = ? AND deleted_at IS NULL', [$sid]);
+        $order = null;
+        foreach ($orders as $o) {
+            $pj = json_decode((string) $o['payment_json'], true) ?: [];
+            if ((string) ($pj['ref'] ?? '') === $ref || (string) $o['order_no'] === $ref) {
+                $order = $o;
+                break;
+            }
+        }
+        if ($order === null) {
+            Res::json(['ok' => false, 'error' => 'order not found for ref'], 404);
+            return;
+        }
+        if (in_array((string) $order['status'], ['paid', 'shipped', 'refunded'], true)) {
+            Res::json(['ok' => true, 'skipped' => 'already settled', 'order_no' => $order['order_no']]);
+            return;
+        }
+        $upd = Shop::setOrderStatus($sid, (string) $order['id'], 'paid', $ref);
+        Res::json(['ok' => true, 'order_no' => (string) $upd['order_no'], 'status' => (string) $upd['status']]);
+    }
+
     /** 销售报表（KPI + 趋势 + 排行 + 维度拆分） */
     public static function shopReport(array $args): void
     {
@@ -7093,6 +7147,15 @@ final class Admin
             $gw = 'manual';
         }
         Shop::setSetting($sid, 'payment_gateway', $gw);
+        // 线上支付网关凭据（打码占位 '********' = 保留原值；留空 = 清除；填新值 = 更新）
+        foreach (['stripe_secret_key', 'stripe_webhook_secret', 'paypal_client_id', 'paypal_client_secret'] as $credKey) {
+            $val = trim((string) ($in[$credKey] ?? ''));
+            if ($val === '********') {
+                continue; // 占位符 = 保留原值，不动
+            }
+            Shop::setSetting($sid, $credKey, $val);
+        }
+        Shop::setSetting($sid, 'paypal_sandbox', !empty($in['paypal_sandbox']) ? '1' : '0');
         // 多币种/市场：市场货币 + 汇率（基础币→各币）
         $marketCurrencies = array_values(array_filter(array_map(static function ($v) {
             return strtoupper(trim((string) $v));

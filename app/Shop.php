@@ -47,6 +47,12 @@ final class Shop
             'wishlist_price_drop_enabled' => '1',
             'market_currencies' => '',
             'fx_rates' => '',
+            // 线上支付网关凭据（站点隔离，打码显示；空 = 网关不可用）
+            'stripe_secret_key' => '',
+            'stripe_webhook_secret' => '',
+            'paypal_client_id' => '',
+            'paypal_client_secret' => '',
+            'paypal_sandbox' => '0',
         ];
         foreach ($def as $k => $v) {
             if (!array_key_exists($k, $map)) {
@@ -2367,6 +2373,8 @@ final class Shop
     public const PAYMENT_GATEWAYS = [
         'manual' => ShopPaymentManual::class,
         'cod' => ShopPaymentCod::class,
+        'stripe' => ShopPaymentStripe::class,
+        'paypal' => ShopPaymentPaypal::class,
     ];
 
     /** 站点可用网关（id => 实例）；$siteId 为空时返回全部已注册实现 */
@@ -2588,6 +2596,7 @@ final class Shop
                     'status' => (string) ($gwStart['type'] ?? 'manual') === 'redirect' ? 'redirect' : 'pending',
                     'message' => (string) ($gwStart['message'] ?? ''),
                     'url' => $gwStart['url'] ?? null,
+                    'ref' => (string) ($gwStart['ref'] ?? ''),
                 ], JSON_UNESCAPED_UNICODE),
             ]);
             $oid = Str::ulid();
@@ -2945,6 +2954,25 @@ final class Shop
         }
         $id = Str::ulid();
         $now = Str::now();
+        // 网关退款：在线网关且有支付事务号 → 调 provider 退款，gateway_ref 落退款记录
+        $pj = json_decode((string) ($order['payment_json'] ?? ''), true) ?: [];
+        $gwId = (string) ($pj['gateway'] ?? '');
+        $gwRef = (string) ($pj['ref'] ?? '');
+        $gatewayRefId = '';
+        $gatewayErr = '';
+        if ($gwId !== '' && $gwRef !== '' && in_array($gwId, ['stripe', 'paypal'], true)) {
+            $gw = self::gateway($siteId, $gwId);
+            if ($gw !== null) {
+                // 网关 refund() 读 $order['ref']（标量），传入解码后的 ref + 订单上下文
+                $gwOrder = $order + ['ref' => $gwRef];
+                $r = $gw->refund($siteId, $gwOrder, $amountCents, $reason);
+                if (!empty($r['ok'])) {
+                    $gatewayRefId = (string) ($r['gateway_ref'] ?? '');
+                } else {
+                    $gatewayErr = (string) ($r['error'] ?? '网关退款失败');
+                }
+            }
+        }
         Db::insert('shop_order_refunds', [
             'id' => $id,
             'site_id' => $siteId,
@@ -2954,8 +2982,12 @@ final class Shop
             'reason' => mb_substr(trim($reason), 0, 200),
             'restock' => $restock ? 1 : 0,
             'created_by' => mb_substr($createdBy, 0, 100),
+            'gateway_ref' => $gatewayRefId,
             'created_at' => $now,
         ]);
+        if ($gatewayErr !== '') {
+            Db::q('UPDATE shop_order_refunds SET reason = ? WHERE id = ?', ['[网关退款失败：' . mb_substr($gatewayErr, 0, 120) . '] ' . mb_substr(trim($reason), 0, 80), $id]);
+        }
         $newRefunded = $refunded + $amountCents;
         Db::q('UPDATE shop_orders SET refunded_cents = ?, updated_at = ? WHERE id = ? AND site_id = ?', [$newRefunded, $now, $orderId, $siteId]);
         if ($restock) {

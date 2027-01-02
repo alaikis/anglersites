@@ -685,7 +685,17 @@ $lkBad = http2('POST', $base . '/order-lookup', array_merge($host, ['Host: ' . $
 ok('前台订单查询不匹配提示', $lkBad['status'] === 200 && str_contains($lkBad['body'], '订单号或邮箱不匹配'));
 
 // ------------------------------------------------------------ 支付网关（S9）
-ok('内置网关注册', array_keys(Shop::gateways($siteId)) === ['manual', 'cod'] && Shop::gateway($siteId, 'manual')->id() === 'manual');
+ok('内置网关注册（manual/cod + 在线 stripe/paypal 未配置时可用但不可用）', in_array('manual', array_keys(Shop::gateways('')), true) && in_array('cod', array_keys(Shop::gateways('')), true) && in_array('stripe', array_keys(Shop::gateways('')), true) && in_array('paypal', array_keys(Shop::gateways('')), true) && Shop::gateway($siteId, 'manual')->id() === 'manual');
+// 在线网关凭据门控：未配置时 available=false（不进站点网关列表）
+ok('未配置 Stripe/PayPal 凭据时不可用（不进站点列表）', !in_array('stripe', array_keys(Shop::gateways($siteId)), true) && !in_array('paypal', array_keys(Shop::gateways($siteId)), true));
+Shop::setSetting($siteId, 'stripe_secret_key', 'sk_test_abc123');
+ok('配置 Stripe 密钥后可用', in_array('stripe', array_keys(Shop::gateways($siteId)), true));
+Shop::setSetting($siteId, 'stripe_secret_key', '');
+Shop::setSetting($siteId, 'paypal_client_id', 'Cxxx');
+Shop::setSetting($siteId, 'paypal_client_secret', 'Exxxx');
+ok('配置 PayPal 密钥后可用', in_array('paypal', array_keys(Shop::gateways($siteId)), true));
+Shop::setSetting($siteId, 'paypal_client_id', '');
+Shop::setSetting($siteId, 'paypal_client_secret', '');
 Shop::setSetting($siteId, 'payment_gateway', 'nonexistent');
 ok('非法网关回落 manual', Shop::currentGateway($siteId)->id() === 'manual');
 Shop::setSetting($siteId, 'payment_gateway', 'cod');

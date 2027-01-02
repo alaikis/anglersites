@@ -2,6 +2,7 @@
 /** @var array $site */ /** @var array $settings */
 $base = '/admin/s/' . Str::h((string) $site['slug']);
 $on = static fn(string $k) => ((string) ($settings[$k] ?? '') === '1') ? ' checked' : '';
+$mask = static fn(string $k) => ((string) ($settings[$k] ?? '') !== '' ? '********' : '');
 ?>
 <div class="page-head">
   <div>
@@ -140,7 +141,38 @@ $on = static fn(string $k) => ((string) ($settings[$k] ?? '') === '1') ? ' check
           <option value="<?= Str::h($gid) ?>" <?= (string) ($settings['payment_gateway'] ?? 'manual') === $gid ? 'selected' : '' ?>><?= Str::h($gw->name()) ?></option>
         <?php endforeach; ?>
       </select>
-      <div class="hint">线下收款：订单待付款，后台核销；货到付款：发货时收款。更多网关实现可插拔注册。</div>
+      <div class="hint">线下收款：订单待付款，后台核销；货到付款：发货时收款；Stripe/PayPal：在线支付（需配置密钥，密钥打码显示，留空保留原值）。</div>
+    </div>
+
+    <div class="card" style="margin-top:var(--s3)">
+      <div class="card-head"><strong>线上支付网关密钥</strong><span class="muted" style="font-size:12px">仅在线支付（Stripe/PayPal）需要；打码显示，保存时留空/占位符保留原值</span></div>
+      <div class="card-pad">
+        <div class="grid-2">
+          <div class="field">
+            <label for="ss-stripe-key">Stripe Secret Key</label>
+            <input type="password" id="ss-stripe-key" name="stripe_secret_key" value="<?= Str::h($mask('stripe_secret_key')) ?>" placeholder="sk_live_… / sk_test_…（打码，留空保留）" autocomplete="off">
+            <div class="hint">当前：<?= $settings['stripe_secret_key'] !== '' ? '已配置（' . Str::h(substr((string) $settings['stripe_secret_key'], 0, 8)) . '…）' : '未配置' ?></div>
+          </div>
+          <div class="field">
+            <label for="ss-stripe-wh">Stripe Webhook Secret</label>
+            <input type="password" id="ss-stripe-wh" name="stripe_webhook_secret" value="<?= Str::h($mask('stripe_webhook_secret')) ?>" placeholder="whsec_…（入站 Webhook 自动核销；留空保留）" autocomplete="off">
+          </div>
+          <div class="field">
+            <label for="ss-paypal-cid">PayPal Client ID</label>
+            <input type="text" id="ss-paypal-cid" name="paypal_client_id" value="<?= Str::h($mask('paypal_client_id')) ?>" placeholder="Axxx / Cxxx（留空保留）" autocomplete="off">
+          </div>
+          <div class="field">
+            <label for="ss-paypal-cs">PayPal Client Secret</label>
+            <input type="password" id="ss-paypal-cs" name="paypal_client_secret" value="<?= Str::h($mask('paypal_client_secret')) ?>" placeholder="Exxxx（留空保留）" autocomplete="off">
+          </div>
+        </div>
+        <div class="field">
+          <label class="row" style="gap:var(--s2)">
+            <input type="checkbox" name="paypal_sandbox" value="1"<?= $on('paypal_sandbox') ?>>
+            <span>PayPal 沙箱模式（sandbox-m.paypal.com）</span>
+          </label>
+        </div>
+      </div>
     </div>
   </div>
   <div class="card-pad row" style="gap:var(--s2);border-top:1px solid var(--line)">

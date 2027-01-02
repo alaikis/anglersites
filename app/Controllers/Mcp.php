@@ -1427,10 +1427,15 @@ MD;
                     'tax_enabled' => $bool('启用税费'),
                     'tax_rate' => $str('税率（百分比，如 13 表示 13%）'),
                     'tax_inclusive' => $bool('商品价含税（价内税，合计不变）'),
-                    'payment_gateway' => ['type' => 'string', 'description' => '支付网关：manual（线下收款）/cod（货到付款）', 'enum' => ['manual', 'cod']],
+                    'payment_gateway' => ['type' => 'string', 'description' => '支付网关：manual（线下收款）/cod（货到付款）/stripe（在线）/paypal（在线）', 'enum' => ['manual', 'cod', 'stripe', 'paypal']],
                     'shop_email_enabled' => $bool('向买家发送订单确认/发货/退款邮件（需 SMTP）'),
                     'abandoned_remind_enabled' => $bool('允许对弃单购物车发挽回邮件'),
                     'wishlist_price_drop_enabled' => $bool('商品降价/补货时通知心愿单买家'),
+                    'stripe_secret_key' => $str('Stripe Secret Key（sk_live_/sk_test_；打码占位 ******** 保留原值）'),
+                    'stripe_webhook_secret' => $str('Stripe Webhook Secret（whsec_；入站自动核销；打码占位保留）'),
+                    'paypal_client_id' => $str('PayPal Client ID（打码占位保留）'),
+                    'paypal_client_secret' => $str('PayPal Client Secret（打码占位保留）'),
+                    'paypal_sandbox' => $bool('PayPal 沙箱模式（true=沙箱）'),
                 ]),
             ],
             [
@@ -3021,6 +3026,9 @@ MD;
                     'shop_email_enabled' => ($s['shop_email_enabled'] ?? '1') === '1',
                     'abandoned_remind_enabled' => ($s['abandoned_remind_enabled'] ?? '1') === '1',
                     'wishlist_price_drop_enabled' => ($s['wishlist_price_drop_enabled'] ?? '1') === '1',
+                    'stripe_configured' => trim((string) ($s['stripe_secret_key'] ?? '')) !== '',
+                    'paypal_configured' => trim((string) ($s['paypal_client_id'] ?? '')) !== '' && trim((string) ($s['paypal_client_secret'] ?? '')) !== '',
+                    'paypal_sandbox' => ($s['paypal_sandbox'] ?? '0') === '1',
                     'market_currencies' => Shop::marketCurrencies($sid),
                     'fx_rates' => json_decode((string) ($s['fx_rates'] ?? ''), true) ?: [],
                 ]];
@@ -3069,6 +3077,18 @@ MD;
                 if (array_key_exists('wishlist_price_drop_enabled', $in2)) {
                     Shop::setSetting($sid, 'wishlist_price_drop_enabled', !empty($in2['wishlist_price_drop_enabled']) ? '1' : '0');
                 }
+                // 线上支付网关凭据（打码占位 '********' = 保留原值）
+                foreach (['stripe_secret_key', 'stripe_webhook_secret', 'paypal_client_id', 'paypal_client_secret'] as $ck) {
+                    if (array_key_exists($ck, $in2)) {
+                        $cv = trim((string) $in2[$ck]);
+                        if ($cv !== '********') {
+                            Shop::setSetting($sid, $ck, $cv);
+                        }
+                    }
+                }
+                if (array_key_exists('paypal_sandbox', $in2)) {
+                    Shop::setSetting($sid, 'paypal_sandbox', !empty($in2['paypal_sandbox']) ? '1' : '0');
+                }
                 if (array_key_exists('market_currencies', $in2)) {
                     $mc = is_array($in2['market_currencies']) ? $in2['market_currencies'] : (preg_split('/[,，;]/', trim((string) $in2['market_currencies'])) ?: []);
                     $mc = array_values(array_filter(array_map(static fn($v) => strtoupper(trim((string) $v)), $mc), static fn($cc) => $cc !== ''));
@@ -3084,7 +3104,7 @@ MD;
                     }
                     Shop::setSetting($sid, 'fx_rates', json_encode($fx, JSON_UNESCAPED_UNICODE));
                 }
-                $changed = array_values(array_intersect(array_keys($in2), ['enabled', 'notify_on_order', 'currency', 'shipping_mode', 'shipping_flat_yuan', 'shipping_per_item_yuan', 'free_threshold_yuan', 'shipping_weight_per_kg_yuan', 'tax_enabled', 'tax_rate', 'tax_inclusive', 'payment_gateway', 'shop_email_enabled', 'abandoned_remind_enabled', 'wishlist_price_drop_enabled', 'market_currencies', 'fx_rates']));
+                $changed = array_values(array_intersect(array_keys($in2), ['enabled', 'notify_on_order', 'currency', 'shipping_mode', 'shipping_flat_yuan', 'shipping_per_item_yuan', 'free_threshold_yuan', 'shipping_weight_per_kg_yuan', 'tax_enabled', 'tax_rate', 'tax_inclusive', 'payment_gateway', 'shop_email_enabled', 'abandoned_remind_enabled', 'wishlist_price_drop_enabled', 'stripe_secret_key', 'stripe_webhook_secret', 'paypal_client_id', 'paypal_client_secret', 'paypal_sandbox', 'market_currencies', 'fx_rates']));
                 Audit::log('shop.settings.mcp_update', $sid, 'shop_settings', null, ['fields' => $changed]);
                 $s = Shop::settings($sid);
                 return ['ok' => true, 'settings' => [
@@ -3103,6 +3123,9 @@ MD;
                     'shop_email_enabled' => ($s['shop_email_enabled'] ?? '1') === '1',
                     'abandoned_remind_enabled' => ($s['abandoned_remind_enabled'] ?? '1') === '1',
                     'wishlist_price_drop_enabled' => ($s['wishlist_price_drop_enabled'] ?? '1') === '1',
+                    'stripe_configured' => trim((string) ($s['stripe_secret_key'] ?? '')) !== '',
+                    'paypal_configured' => trim((string) ($s['paypal_client_id'] ?? '')) !== '' && trim((string) ($s['paypal_client_secret'] ?? '')) !== '',
+                    'paypal_sandbox' => ($s['paypal_sandbox'] ?? '0') === '1',
                     'market_currencies' => Shop::marketCurrencies($sid),
                     'fx_rates' => json_decode((string) ($s['fx_rates'] ?? ''), true) ?: [],
                 ]];
