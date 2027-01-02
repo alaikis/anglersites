@@ -126,6 +126,8 @@ echo "-- 专项：shop_abandoned_test（弃单挽回：识别/状态/提醒/成�
 php tests/shop_abandoned_test.php "${BASE}" || FAIL=1
 echo "-- 专项：shop_wishlist_test（心愿单：CRUD/降价提醒/前台/MCP）--"
 php tests/shop_wishlist_test.php "${BASE}" || FAIL=1
+echo "-- 专项：payment_test（线上支付网关：Stripe/PayPal/支付宝/微信 + 退款 + Webhook + MCP 凭据）--"
+php tests/payment_test.php "${BASE}" || FAIL=1
 echo "-- 专项：element_presets_html_test（常规模板库/HTML 媒体分析替换/多选控件）--"
 php tests/element_presets_html_test.php || FAIL=1
 echo "-- 专项：css_scope_editor_test（编辑器画布注入站点模板真实样式）--"

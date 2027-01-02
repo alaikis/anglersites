@@ -6939,6 +6939,8 @@ final class Admin
             'signature' => (string) (Req::header('X-Stripe-Signature') ?? ''),
             'transmission_id' => (string) (Req::header('PAYPAL-TRANSMISSION-ID') ?? ''),
             'raw_body' => (string) file_get_contents('php://input'),
+            // 支付宝：异步通知为 form 参数（含 sign）；微信 Native：XML 回调在 raw_body
+            'params' => Req::method() === 'POST' ? Req::body() : [],
         ];
         $hook = $gw->webhook($sid, $req);
         if ($hook === null) {
@@ -6946,15 +6948,7 @@ final class Admin
             return;
         }
         $ref = (string) $hook['order_ref'];
-        $orders = Db::all('SELECT id, order_no, payment_json, status FROM shop_orders WHERE site_id = ? AND deleted_at IS NULL', [$sid]);
-        $order = null;
-        foreach ($orders as $o) {
-            $pj = json_decode((string) $o['payment_json'], true) ?: [];
-            if ((string) ($pj['ref'] ?? '') === $ref || (string) $o['order_no'] === $ref) {
-                $order = $o;
-                break;
-            }
-        }
+        $order = Shop::orderByGatewayRef($sid, $ref);
         if ($order === null) {
             Res::json(['ok' => false, 'error' => 'order not found for ref'], 404);
             return;
@@ -7150,7 +7144,7 @@ final class Admin
         }
         Shop::setSetting($sid, 'payment_gateway', $gw);
         // 线上支付网关凭据（打码占位 '********' = 保留原值；留空 = 清除；填新值 = 更新）
-        foreach (['stripe_secret_key', 'stripe_webhook_secret', 'paypal_client_id', 'paypal_client_secret'] as $credKey) {
+        foreach (['stripe_secret_key', 'stripe_webhook_secret', 'paypal_client_id', 'paypal_client_secret', 'alipay_app_id', 'alipay_private_key', 'alipay_public_key', 'wechat_mch_id', 'wechat_app_id', 'wechat_api_key'] as $credKey) {
             $val = trim((string) ($in[$credKey] ?? ''));
             if ($val === '********') {
                 continue; // 占位符 = 保留原值，不动
@@ -7158,6 +7152,8 @@ final class Admin
             Shop::setSetting($sid, $credKey, $val);
         }
         Shop::setSetting($sid, 'paypal_sandbox', !empty($in['paypal_sandbox']) ? '1' : '0');
+        Shop::setSetting($sid, 'alipay_sandbox', !empty($in['alipay_sandbox']) ? '1' : '0');
+        Shop::setSetting($sid, 'wechat_sandbox', !empty($in['wechat_sandbox']) ? '1' : '0');
         // 多币种/市场：市场货币 + 汇率（基础币→各币）
         $marketCurrencies = array_values(array_filter(array_map(static function ($v) {
             return strtoupper(trim((string) $v));

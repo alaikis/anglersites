@@ -1427,7 +1427,7 @@ MD;
                     'tax_enabled' => $bool('启用税费'),
                     'tax_rate' => $str('税率（百分比，如 13 表示 13%）'),
                     'tax_inclusive' => $bool('商品价含税（价内税，合计不变）'),
-                    'payment_gateway' => ['type' => 'string', 'description' => '支付网关：manual（线下收款）/cod（货到付款）/stripe（在线）/paypal（在线）', 'enum' => ['manual', 'cod', 'stripe', 'paypal']],
+                    'payment_gateway' => ['type' => 'string', 'description' => '支付网关：manual（线下收款）/cod（货到付款）/stripe（在线）/paypal（在线）/alipay（支付宝）/wechat（微信扫码）', 'enum' => ['manual', 'cod', 'stripe', 'paypal', 'alipay', 'wechat']],
                     'shop_email_enabled' => $bool('向买家发送订单确认/发货/退款邮件（需 SMTP）'),
                     'abandoned_remind_enabled' => $bool('允许对弃单购物车发挽回邮件'),
                     'wishlist_price_drop_enabled' => $bool('商品降价/补货时通知心愿单买家'),
@@ -1436,6 +1436,15 @@ MD;
                     'paypal_client_id' => $str('PayPal Client ID（打码占位保留）'),
                     'paypal_client_secret' => $str('PayPal Client Secret（打码占位保留）'),
                     'paypal_sandbox' => $bool('PayPal 沙箱模式（true=沙箱）'),
+                    'alipay_app_id' => $str('支付宝 App ID（打码占位保留）'),
+                    'alipay_private_key' => $str('支付宝应用私钥 RSA2（打码占位保留；完整 PEM 或 base64）'),
+                    'alipay_public_key' => $str('支付宝公钥（验签 Webhook 用，可空=不验签）'),
+                    'alipay_sandbox' => $bool('支付宝沙箱模式（true=沙箱网关）'),
+                    'wechat_mch_id' => $str('微信商户号 mch_id（打码占位保留）'),
+                    'wechat_app_id' => $str('微信 AppID（打码占位保留）'),
+                    'wechat_api_key' => $str('微信 API 密钥 / 证书序列号（打码占位保留）'),
+                    'wechat_sandbox' => $bool('微信开发联调模式'),
+                    'public_base_url' => $str('站点对外基础 URL（在线网关回调通知用，https）'),
                 ]),
             ],
             [
@@ -3029,6 +3038,9 @@ MD;
                     'stripe_configured' => trim((string) ($s['stripe_secret_key'] ?? '')) !== '',
                     'paypal_configured' => trim((string) ($s['paypal_client_id'] ?? '')) !== '' && trim((string) ($s['paypal_client_secret'] ?? '')) !== '',
                     'paypal_sandbox' => ($s['paypal_sandbox'] ?? '0') === '1',
+                    'alipay_configured' => trim((string) ($s['alipay_app_id'] ?? '')) !== '' && trim((string) ($s['alipay_private_key'] ?? '')) !== '',
+                    'wechat_configured' => trim((string) ($s['wechat_mch_id'] ?? '')) !== '' && trim((string) ($s['wechat_api_key'] ?? '')) !== '' && trim((string) ($s['wechat_app_id'] ?? '')) !== '',
+                    'public_base_url' => (string) ($s['public_base_url'] ?? ''),
                     'market_currencies' => Shop::marketCurrencies($sid),
                     'fx_rates' => json_decode((string) ($s['fx_rates'] ?? ''), true) ?: [],
                 ]];
@@ -3078,7 +3090,7 @@ MD;
                     Shop::setSetting($sid, 'wishlist_price_drop_enabled', !empty($in2['wishlist_price_drop_enabled']) ? '1' : '0');
                 }
                 // 线上支付网关凭据（打码占位 '********' = 保留原值）
-                foreach (['stripe_secret_key', 'stripe_webhook_secret', 'paypal_client_id', 'paypal_client_secret'] as $ck) {
+                foreach (['stripe_secret_key', 'stripe_webhook_secret', 'paypal_client_id', 'paypal_client_secret', 'alipay_app_id', 'alipay_private_key', 'alipay_public_key', 'wechat_mch_id', 'wechat_app_id', 'wechat_api_key'] as $ck) {
                     if (array_key_exists($ck, $in2)) {
                         $cv = trim((string) $in2[$ck]);
                         if ($cv !== '********') {
@@ -3088,6 +3100,15 @@ MD;
                 }
                 if (array_key_exists('paypal_sandbox', $in2)) {
                     Shop::setSetting($sid, 'paypal_sandbox', !empty($in2['paypal_sandbox']) ? '1' : '0');
+                }
+                if (array_key_exists('alipay_sandbox', $in2)) {
+                    Shop::setSetting($sid, 'alipay_sandbox', !empty($in2['alipay_sandbox']) ? '1' : '0');
+                }
+                if (array_key_exists('wechat_sandbox', $in2)) {
+                    Shop::setSetting($sid, 'wechat_sandbox', !empty($in2['wechat_sandbox']) ? '1' : '0');
+                }
+                if (array_key_exists('public_base_url', $in2)) {
+                    Shop::setSetting($sid, 'public_base_url', trim((string) $in2['public_base_url']));
                 }
                 if (array_key_exists('market_currencies', $in2)) {
                     $mc = is_array($in2['market_currencies']) ? $in2['market_currencies'] : (preg_split('/[,，;]/', trim((string) $in2['market_currencies'])) ?: []);
@@ -3104,7 +3125,7 @@ MD;
                     }
                     Shop::setSetting($sid, 'fx_rates', json_encode($fx, JSON_UNESCAPED_UNICODE));
                 }
-                $changed = array_values(array_intersect(array_keys($in2), ['enabled', 'notify_on_order', 'currency', 'shipping_mode', 'shipping_flat_yuan', 'shipping_per_item_yuan', 'free_threshold_yuan', 'shipping_weight_per_kg_yuan', 'tax_enabled', 'tax_rate', 'tax_inclusive', 'payment_gateway', 'shop_email_enabled', 'abandoned_remind_enabled', 'wishlist_price_drop_enabled', 'stripe_secret_key', 'stripe_webhook_secret', 'paypal_client_id', 'paypal_client_secret', 'paypal_sandbox', 'market_currencies', 'fx_rates']));
+                $changed = array_values(array_intersect(array_keys($in2), ['enabled', 'notify_on_order', 'currency', 'shipping_mode', 'shipping_flat_yuan', 'shipping_per_item_yuan', 'free_threshold_yuan', 'shipping_weight_per_kg_yuan', 'tax_enabled', 'tax_rate', 'tax_inclusive', 'payment_gateway', 'shop_email_enabled', 'abandoned_remind_enabled', 'wishlist_price_drop_enabled', 'stripe_secret_key', 'stripe_webhook_secret', 'paypal_client_id', 'paypal_client_secret', 'paypal_sandbox', 'alipay_app_id', 'alipay_private_key', 'alipay_public_key', 'alipay_sandbox', 'wechat_mch_id', 'wechat_app_id', 'wechat_api_key', 'wechat_sandbox', 'public_base_url', 'market_currencies', 'fx_rates']));
                 Audit::log('shop.settings.mcp_update', $sid, 'shop_settings', null, ['fields' => $changed]);
                 $s = Shop::settings($sid);
                 return ['ok' => true, 'settings' => [
@@ -3126,6 +3147,9 @@ MD;
                     'stripe_configured' => trim((string) ($s['stripe_secret_key'] ?? '')) !== '',
                     'paypal_configured' => trim((string) ($s['paypal_client_id'] ?? '')) !== '' && trim((string) ($s['paypal_client_secret'] ?? '')) !== '',
                     'paypal_sandbox' => ($s['paypal_sandbox'] ?? '0') === '1',
+                    'alipay_configured' => trim((string) ($s['alipay_app_id'] ?? '')) !== '' && trim((string) ($s['alipay_private_key'] ?? '')) !== '',
+                    'wechat_configured' => trim((string) ($s['wechat_mch_id'] ?? '')) !== '' && trim((string) ($s['wechat_api_key'] ?? '')) !== '' && trim((string) ($s['wechat_app_id'] ?? '')) !== '',
+                    'public_base_url' => (string) ($s['public_base_url'] ?? ''),
                     'market_currencies' => Shop::marketCurrencies($sid),
                     'fx_rates' => json_decode((string) ($s['fx_rates'] ?? ''), true) ?: [],
                 ]];

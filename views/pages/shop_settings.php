@@ -145,7 +145,7 @@ $mask = static fn(string $k) => ((string) ($settings[$k] ?? '') !== '' ? '******
     </div>
 
     <div class="card" style="margin-top:var(--s3)">
-      <div class="card-head"><strong>线上支付网关密钥</strong><span class="muted" style="font-size:12px">仅在线支付（Stripe/PayPal）需要；打码显示，保存时留空/占位符保留原值</span></div>
+      <div class="card-head"><strong>线上支付网关密钥</strong><span class="muted" style="font-size:12px">仅在线支付（Stripe/PayPal/支付宝/微信）需要；打码显示，保存时留空/占位符保留原值</span></div>
       <div class="card-pad">
         <div class="grid-2">
           <div class="field">
@@ -171,6 +171,38 @@ $mask = static fn(string $k) => ((string) ($settings[$k] ?? '') !== '' ? '******
             <input type="checkbox" name="paypal_sandbox" value="1"<?= $on('paypal_sandbox') ?>>
             <span>PayPal 沙箱模式（sandbox-m.paypal.com）</span>
           </label>
+        </div>
+
+        <div class="row" style="gap:var(--s2);align-items:center;margin:var(--s3) 0 var(--s2);border-top:1px solid var(--c-border)">
+          <strong style="font-size:13px">支付宝（当面付/网站支付）</strong>
+          <label class="row" style="gap:6px;font-size:12px"><input type="checkbox" name="alipay_sandbox" value="1"<?= $on('alipay_sandbox') ?>> 沙箱</label>
+          <label class="row" style="gap:6px;font-size:12px"><input type="checkbox" name="wechat_sandbox" value="1"<?= $on('wechat_sandbox') ?>> 微信沙箱（开发联调）</label>
+        </div>
+        <div class="grid-2">
+          <div class="field">
+            <label for="ss-ali-app">支付宝 App ID</label>
+            <input type="text" id="ss-ali-app" name="alipay_app_id" value="<?= Str::h($mask('alipay_app_id')) ?>" placeholder="2021xxxx（打码，留空保留）" autocomplete="off">
+          </div>
+          <div class="field">
+            <label for="ss-ali-key">支付宝应用私钥（RSA2）</label>
+            <textarea id="ss-ali-key" name="alipay_private_key" rows="3" placeholder="MIIEv…（完整 PEM 或 base64，打码）" autocomplete="off"><?= Str::h($mask('alipay_private_key')) ?></textarea>
+          </div>
+          <div class="field">
+            <label for="ss-ali-pub">支付宝公钥（验签 Webhook 用，可空=不验签）</label>
+            <textarea id="ss-ali-pub" name="alipay_public_key" rows="3" placeholder="MIGfMA0…（完整 PEM 或 base64）" autocomplete="off"><?= Str::h($mask('alipay_public_key')) ?></textarea>
+          </div>
+          <div class="field">
+            <label for="ss-wx-mch">微信商户号（mch_id）</label>
+            <input type="text" id="ss-wx-mch" name="wechat_mch_id" value="<?= Str::h($mask('wechat_mch_id')) ?>" placeholder="1900000000（打码，留空保留）" autocomplete="off">
+          </div>
+          <div class="field">
+            <label for="ss-wx-appid">微信 AppID（公众号/开放平台）</label>
+            <input type="text" id="ss-wx-appid" name="wechat_app_id" value="<?= Str::h($mask('wechat_app_id')) ?>" placeholder="wx123456（留空保留）" autocomplete="off">
+          </div>
+          <div class="field">
+            <label for="ss-wx-key">微信 API 密钥（APIv2 key / 证书序列号，视签名方式）</label>
+            <input type="password" id="ss-wx-key" name="wechat_api_key" value="<?= Str::h($mask('wechat_api_key')) ?>" placeholder="32 位密钥（打码，留空保留）" autocomplete="off">
+          </div>
         </div>
       </div>
     </div>

@@ -53,6 +53,15 @@ final class Shop
             'paypal_client_id' => '',
             'paypal_client_secret' => '',
             'paypal_sandbox' => '0',
+            'alipay_app_id' => '',
+            'alipay_private_key' => '',
+            'alipay_public_key' => '',
+            'alipay_sandbox' => '0',
+            'wechat_mch_id' => '',
+            'wechat_app_id' => '',
+            'wechat_api_key' => '',
+            'wechat_sandbox' => '0',
+            'public_base_url' => '',
         ];
         foreach ($def as $k => $v) {
             if (!array_key_exists($k, $map)) {
@@ -2375,6 +2384,8 @@ final class Shop
         'cod' => ShopPaymentCod::class,
         'stripe' => ShopPaymentStripe::class,
         'paypal' => ShopPaymentPaypal::class,
+        'alipay' => ShopPaymentAlipay::class,
+        'wechat' => ShopPaymentWechat::class,
     ];
 
     /** 站点可用网关（id => 实例）；$siteId 为空时返回全部已注册实现 */
@@ -2396,6 +2407,26 @@ final class Shop
     {
         $gw = self::gateways($siteId)[$id] ?? null;
         return $gw instanceof ShopPaymentGateway ? $gw : null;
+    }
+
+    /**
+     * 网关回调按 ref 匹配订单：先比 payment_json.ref，再比订单号（Alipay/WeChat 的 out_trade_no 即 order_no）。
+     * 命中返回订单行，否则 null。
+     */
+    public static function orderByGatewayRef(string $siteId, string $ref): ?array
+    {
+        $ref = trim($ref);
+        if ($ref === '') {
+            return null;
+        }
+        $rows = Db::all('SELECT id, order_no, payment_json, status FROM shop_orders WHERE site_id = ? AND deleted_at IS NULL', [$siteId]);
+        foreach ($rows as $o) {
+            $pj = json_decode((string) $o['payment_json'], true) ?: [];
+            if ((string) ($pj['ref'] ?? '') === $ref || (string) $o['order_no'] === $ref) {
+                return $o;
+            }
+        }
+        return null;
     }
 
     /** 站点当前支付网关（设置值不可用时回落 manual） */

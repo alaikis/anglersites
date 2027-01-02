@@ -148,6 +148,110 @@ ok('PayPal webhook 识别订单批准', $hookP !== null && ($hookP['order_ref'] 
 $hookPBad = $gwP->webhook($siteId, ['transmission_id' => '', 'raw_body' => '{}']);
 ok('PayPal webhook 无 transmission-id 拒绝', $hookPBad === null);
 
+/* ============ 支付宝（当面付/网站支付） ============ */
+Shop::setSetting($siteId, 'alipay_app_id', '');
+Shop::setSetting($siteId, 'alipay_private_key', '');
+ok('未配置支付宝不可用', !in_array('alipay', array_keys(Shop::gateways($siteId)), true));
+// 生成 RSA 密钥对（测试私钥裸 base64 / 公钥 PEM）；该运行时若无 keygen 能力则优雅跳过签名相关断言
+$alipayKey = @openssl_pkey_new(['private_key_bits' => 2048, 'private_key_type' => 'RSA']);
+$haveAlipayKey = (is_resource($alipayKey) || is_object($alipayKey));
+if ($haveAlipayKey) {
+    openssl_pkey_export($alipayKey, $alipayPrivPem);
+    $alipayPubPem = openssl_pkey_get_details($alipayKey)['key'];
+    $alipayPrivB64 = wordwrap(preg_replace('/-----[A-Z ]+-----/', '', preg_replace('/\s+/', '', $alipayPrivPem)), 64, '', true);
+} else {
+    $alipayPubPem = '';
+    $alipayPrivB64 = '';
+}
+if ($haveAlipayKey) {
+    Shop::setSetting($siteId, 'alipay_app_id', '2021000000');
+    Shop::setSetting($siteId, 'alipay_private_key', $alipayPrivB64);
+    Shop::setSetting($siteId, 'alipay_public_key', $alipayPubPem);
+    ok('配置支付宝后可用', in_array('alipay', array_keys(Shop::gateways($siteId)), true));
+    $gwAlipay = Shop::gateway($siteId, 'alipay');
+    $calls = [];
+    \ShopPaymentOnline::setHttp(function (string $method, string $url, array $headers, string $body) use (&$calls): array {
+        $calls[] = ['method' => $method, 'url' => $url, 'headers' => $headers, 'body' => $body];
+        if (str_contains($url, 'gateway.do')) {
+            if (str_contains($url, 'alipay.trade.page.pay')) {
+                return [200, ''];
+            }
+            return [200, json_encode(['alipay_trade_refund_response' => ['code' => '10000', 'msg' => 'Success', 'refund_trace_id' => 're_ali_1']])];
+        }
+        return [200, '{}'];
+    });
+    Shop::setSetting($siteId, 'payment_gateway', 'alipay');
+    $calls = [];
+    $stAl = $gwAlipay->start($siteId, ['order_no' => 'SO100', 'total_cents' => 10000, 'currency' => 'CNY']);
+    ok('支付宝 start 返回 redirect + ref(out_trade_no)', $stAl['type'] === 'redirect' && ($stAl['ref'] ?? '') === 'SO100' && str_contains((string) $stAl['url'], 'gateway.do'), json_encode($stAl));
+    ok('支付宝 start 请求含下单 API 与金额', str_contains((string) $stAl['url'], 'alipay.trade.page.pay') && str_contains((string) $stAl['url'], '100.00') && str_contains((string) $stAl['url'], 'SO100'), substr((string) $stAl['url'], 0, 160));
+    $calls = [];
+    $refAl = $gwAlipay->refund($siteId, ['ref' => 'SO100'], 10000, '测试退款');
+    ok('支付宝 refund 调 API 并返回 gateway_ref', $refAl['ok'] === true && ($refAl['gateway_ref'] ?? '') === 're_ali_1', json_encode($refAl));
+    // Webhook：异步通知验签（RSA2 公钥验证）
+    $notify = [
+        'trade_status' => 'TRADE_SUCCESS',
+        'out_trade_no' => 'SO100',
+        'app_id' => '2021000000',
+        'total_amount' => '100.00',
+    ];
+    $signBase = $gwAlipay->publicSignForTest($notify, $alipayPrivB64);
+    $hookAl = $gwAlipay->webhook($siteId, ['params' => $notify + ['sign' => $signBase]]);
+    ok('支付宝 webhook 验签通过', $hookAl !== null && ($hookAl['order_ref'] ?? '') === 'SO100', json_encode($hookAl));
+    $hookAlBad = $gwAlipay->webhook($siteId, ['params' => $notify + ['sign' => base64_encode('forged')]]);
+    ok('支付宝 webhook 验签失败拒绝', $hookAlBad === null);
+} else {
+    fwrite(STDOUT, "SKIP  支付宝 RSA2 签名/验签断言（当前运行时 openssl_pkey_new 不可用；网关类已在 PHP 语法与注册层面验证）\n");
+}
+\ShopPaymentOnline::setHttp(null);
+
+/* ============ 微信支付（Native 扫码） ============ */
+Shop::setSetting($siteId, 'wechat_mch_id', '');
+ok('未配置微信不可用', !in_array('wechat', array_keys(Shop::gateways($siteId)), true));
+Shop::setSetting($siteId, 'wechat_mch_id', '1900000001');
+Shop::setSetting($siteId, 'wechat_app_id', 'wx1234567890');
+Shop::setSetting($siteId, 'wechat_api_key', 'abcdef1234567890abcdef1234567890');
+ok('配置微信后可用', in_array('wechat', array_keys(Shop::gateways($siteId)), true));
+$gwWechat = Shop::gateway($siteId, 'wechat');
+$calls = [];
+\ShopPaymentOnline::setHttp(function (string $method, string $url, array $headers, string $body) use (&$calls): array {
+    $calls[] = ['method' => $method, 'url' => $url, 'headers' => $headers, 'body' => $body];
+    if (str_contains($url, '/pay/unifiedorder')) {
+        return [200, '<xml><return_code><![CDATA[SUCCESS]]></return_code><result_code><![CDATA[SUCCESS]]></result_code><prepay_id><![CDATA[wx_pre_123]]></prepay_id><code_url><![CDATA[weixin://wxpay/pay/...]]></code_url></xml>'];
+    }
+    if (str_contains($url, '/secapi/pay/refund')) {
+        return [200, '<xml><return_code><![CDATA[SUCCESS]]></return_code><refund_id><![CDATA[wx_ref_1]]></refund_id></xml>'];
+    }
+    return [200, '<xml><return_code><![CDATA[SUCCESS]]></return_code></xml>'];
+});
+Shop::setSetting($siteId, 'payment_gateway', 'wechat');
+$calls = [];
+$stWx = $gwWechat->start($siteId, ['order_no' => 'SO200', 'total_cents' => 10000, 'currency' => 'CNY']);
+ok('微信 start 返回 code_url + ref(prepay_id)', $stWx['type'] === 'redirect' && str_contains((string) $stWx['url'], 'weixin://') && ($stWx['ref'] ?? '') === 'wx_pre_123', json_encode($stWx));
+ok('微信 start 调 unifiedorder（total_fee=10000）', str_contains($calls[0]['url'], '/pay/unifiedorder') && str_contains($calls[0]['body'], '10000'), $calls[0]['url'] ?? '');
+$calls = [];
+$refWx = $gwWechat->refund($siteId, ['ref' => 'SO200', 'total_cents' => 10000], 10000, '退款');
+ok('微信 refund 调 API 并返回 gateway_ref', $refWx['ok'] === true && ($refWx['gateway_ref'] ?? '') === 'wx_ref_1', json_encode($refWx));
+// 微信 webhook：XML 验签（result_code=SUCCESS + sign 匹配）
+$wxNotify = ['return_code' => 'SUCCESS', 'result_code' => 'SUCCESS', 'out_trade_no' => 'SO200', 'transaction_id' => 'wx_txn_1'];
+$wxSig = ShopPaymentWechat::publicSignForTest($wxNotify, 'abcdef1234567890abcdef1234567890');
+$wxXml = '<xml>';
+foreach ($wxNotify as $k => $v) {
+    $wxXml .= "<{$k}><![CDATA[{$v}]]></{$k}>";
+}
+$wxXml .= '<sign><![CDATA[' . $wxSig . ']]></sign></xml>';
+$hookWx = $gwWechat->webhook($siteId, ['raw_body' => $wxXml]);
+ok('微信 webhook 验签通过', $hookWx !== null && ($hookWx['order_ref'] ?? '') === 'SO200', json_encode($hookWx));
+$wxNotifyBad = $wxNotify + ['sign' => str_repeat('0', 32)];
+$wxXmlBad = '<xml>';
+foreach ($wxNotifyBad as $k => $v) {
+    $wxXmlBad .= "<{$k}><![CDATA[{$v}]]></{$k}>";
+}
+$wxXmlBad .= '</xml>';
+$hookWxBad = $gwWechat->webhook($siteId, ['raw_body' => $wxXmlBad]);
+ok('微信 webhook 验签失败拒绝', $hookWxBad === null);
+\ShopPaymentOnline::setHttp(null);
+
 /* ============ createRefund 网关钩子 ============ */
 \ShopPaymentOnline::setHttp(null);
 // 造一个 stripe 在线订单（带 ref）

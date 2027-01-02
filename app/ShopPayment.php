@@ -126,11 +126,366 @@ abstract class ShopPaymentOnline
 
     protected function maskKey(string $key): bool
     {
-        return in_array($key, ['stripe_secret_key', 'stripe_webhook_secret', 'paypal_client_secret', 'paypal_client_id'], true);
+        return in_array($key, [
+            'stripe_secret_key', 'stripe_webhook_secret', 'paypal_client_secret', 'paypal_client_id',
+            'alipay_app_id', 'alipay_private_key', 'alipay_public_key',
+            'wechat_mch_id', 'wechat_api_key', 'wechat_app_id',
+        ], true);
+    }
+
+    /** 取站点回跳/回调 URL（https 网关必需；缺省用占位路径，生产需在设置里配 public_base_url） */
+    protected function notifyUrl(string $siteId, string $gatewayPath): string
+    {
+        $s = Shop::settings($siteId);
+        return (string) ($s['public_base_url'] ?? '');
     }
 }
 
-/* ---------------- Stripe ---------------- */
+/* ---------------- 支付宝（PC 网站/扫码） ---------------- */
+
+final class ShopPaymentAlipay extends ShopPaymentOnline implements ShopPaymentGateway
+{
+    public function id(): string
+    {
+        return 'alipay';
+    }
+
+    public function name(): string
+    {
+        return '支付宝（在线支付）';
+    }
+
+    public function available(string $siteId): bool
+    {
+        $appId = trim($this->setting($siteId, 'alipay_app_id'));
+        $pk = trim($this->setting($siteId, 'alipay_private_key'));
+        return $appId !== '' && $pk !== '' && $pk !== '********' && $appId !== '********';
+    }
+
+    private function baseUri(string $siteId): string
+    {
+        return $this->setting($siteId, 'alipay_sandbox') === '1'
+            ? 'https://openapi-sandbox.dl.alipaydev.com/gateway.do?charset=utf-8'
+            : 'https://openapi.alipay.com/gateway.do?charset=utf-8';
+    }
+
+    /** 支付宝 RSA2 签名：ksort + 去空参 + k=v&... + openssl_sign(sha256) → base64 */
+    private function sign(array $params, string $privateKey): string
+    {
+        ksort($params);
+        $pairs = [];
+        foreach ($params as $k => $v) {
+            if ($v !== '' && $v !== null && $k !== 'sign' && $k !== 'sign_type') {
+                $pairs[] = $k . '=' . $v;
+            }
+        }
+        $base = implode('&', $pairs);
+        $bare = str_replace(["\r", "\n"], '', trim($privateKey));
+        $key = \openssl_pkey_get_private('-----BEGIN PRIVATE KEY-----' . "\n" . wordwrap($bare, 64, "\n", true) . "\n" . '-----END PRIVATE KEY-----');
+        if ($key === false) {
+            $key = \openssl_pkey_get_private($privateKey);
+        }
+        $ok = $key !== false && \openssl_sign($base, $sig, $key, \OPENSSL_ALGO_SHA256);
+        return $ok ? base64_encode($sig) : '';
+    }
+
+    public function start(string $siteId, array $order): array
+    {
+        $appId = trim($this->setting($siteId, 'alipay_app_id'));
+        $pk = trim($this->setting($siteId, 'alipay_private_key'));
+        if ($appId === '' || $pk === '' || $appId === '********' || $pk === '********') {
+            return ['type' => 'manual', 'url' => null, 'ref' => '', 'message' => '支付宝未配置密钥，订单保持待付款。'];
+        }
+        $totalYuan = number_format((int) ($order['total_cents'] ?? 0) / 100, 2, '.', '');
+        $orderNo = (string) ($order['order_no'] ?? '');
+        $notifyUrl = $this->notifyUrl($siteId, 'alipay');
+        $params = [
+            'app_id' => $appId,
+            'method' => 'alipay.trade.page.pay',
+            'format' => 'json',
+            'sign_type' => 'RSA2',
+            'timestamp' => gmdate('Y-m-d H:i:s'),
+            'version' => '1.0',
+            'biz_content' => json_encode([
+                'out_trade_no' => $orderNo,
+                'total_amount' => $totalYuan,
+                'subject' => 'Order ' . $orderNo,
+                'product_code' => 'FAST_INSTANT_TRADE_PAY',
+            ], JSON_UNESCAPED_UNICODE),
+        ];
+        if ($notifyUrl !== '') {
+            $params['notify_url'] = rtrim($notifyUrl, '/') . '/admin/s/__site__/shop/payment/webhook?gw=alipay';
+        }
+        $params['sign'] = $this->sign($params, $pk);
+        $url = $this->baseUri($siteId) . '&' . http_build_query($params);
+        // 预取一次（测试经 setHttp 捕获 URL）；实际浏览器直接跳转 $url
+        $this->http('GET', $url, [], '');
+        return [
+            'type' => 'redirect',
+            'url' => $url,
+            'ref' => $orderNo,
+            'message' => '请使用支付宝扫码或跳转完成支付；完成后系统自动核销。',
+        ];
+    }
+
+    public function verify(string $siteId, array $order, array $request): bool
+    {
+        return (string) ($order['ref'] ?? '') !== '';
+    }
+
+    public function refund(string $siteId, array $order, int $amountCents, string $reason = ''): array
+    {
+        $appId = trim($this->setting($siteId, 'alipay_app_id'));
+        $pk = trim($this->setting($siteId, 'alipay_private_key'));
+        $ref = (string) ($order['ref'] ?? '');
+        if ($appId === '' || $pk === '' || $appId === '********' || $pk === '********' || $ref === '') {
+            return ['ok' => false, 'error' => '支付宝未配置或缺少支付事务号（ref）'];
+        }
+        $params = [
+            'app_id' => $appId,
+            'method' => 'alipay.trade.refund',
+            'format' => 'json',
+            'sign_type' => 'RSA2',
+            'timestamp' => gmdate('Y-m-d H:i:s'),
+            'version' => '1.0',
+            'biz_content' => json_encode([
+                'out_trade_no' => $ref,
+                'refund_amount' => number_format($amountCents / 100, 2, '.', ''),
+                'refund_reason' => mb_substr($reason, 0, 120),
+            ], JSON_UNESCAPED_UNICODE),
+        ];
+        $params['sign'] = $this->sign($params, $pk);
+        $body = http_build_query($params);
+        $r = $this->http('POST', $this->baseUri($siteId), ['Content-Type: application/x-www-form-urlencoded'], $body);
+        $j = json_decode($r['body'], true) ?: [];
+        $resp = (array) ($j['alipay_trade_refund_response'] ?? $j);
+        $code = (string) ($resp['code'] ?? '');
+        if (($r['code'] < 200 || $r['code'] >= 300) || !in_array($code, ['10000', '10003'], true)) {
+            return ['ok' => false, 'error' => '支付宝退款失败：' . (string) ($resp['sub_msg'] ?? $resp['msg'] ?? ('HTTP ' . $r['code']))];
+        }
+        return ['ok' => true, 'gateway_ref' => (string) ($resp['refund_trace_id'] ?? $ref), 'error' => ''];
+    }
+
+    public function webhook(string $siteId, array $request): ?array
+    {
+        $pubKey = trim($this->setting($siteId, 'alipay_public_key'));
+        $raw = (array) ($request['params'] ?? []);
+        if ($raw === []) {
+            return null;
+        }
+        $sign = (string) ($raw['sign'] ?? '');
+        if ($sign === '') {
+            return null;
+        }
+        if ($pubKey !== '' && $pubKey !== '********') {
+            $check = $raw;
+            unset($check['sign'], $check['sign_type']);
+            ksort($check);
+            $pairs = [];
+            foreach ($check as $k => $v) {
+                if ($v !== '' && $v !== null) {
+                    $pairs[] = $k . '=' . $v;
+                }
+            }
+            $base = implode('&', $pairs);
+            $bare = str_replace(["\r", "\n"], '', $pubKey);
+            $key = \openssl_pkey_get_public('-----BEGIN PUBLIC KEY-----' . "\n" . wordwrap($bare, 64, "\n", true) . "\n" . '-----END PUBLIC KEY-----')
+                ?: \openssl_pkey_get_public($pubKey);
+            if ($key !== false && !\openssl_verify($base, base64_decode($sign), $key, \OPENSSL_ALGO_SHA256)) {
+                return null;
+            }
+        }
+        $status = (string) ($raw['trade_status'] ?? '');
+        $outTradeNo = (string) ($raw['out_trade_no'] ?? '');
+        if (!in_array($status, ['TRADE_SUCCESS', 'TRADE_FINISHED'], true) || $outTradeNo === '') {
+            return null;
+        }
+        return ['order_ref' => $outTradeNo, 'event' => $status, 'raw' => json_encode($raw, JSON_UNESCAPED_UNICODE)];
+    }
+
+    /** 测试辅助：用给定私钥对异步通知参数做 RSA2 签名（供测试构造合法 sign） */
+    public function publicSignForTest(array $params, string $privateKeyB64): string
+    {
+        return $this->sign($params, $privateKeyB64);
+    }
+}
+
+/* ---------------- 微信支付（Native 扫码） ---------------- */
+
+final class ShopPaymentWechat extends ShopPaymentOnline implements ShopPaymentGateway
+{
+    public function id(): string
+    {
+        return 'wechat';
+    }
+
+    public function name(): string
+    {
+        return '微信支付（Native 扫码）';
+    }
+
+    public function available(string $siteId): bool
+    {
+        $mch = trim($this->setting($siteId, 'wechat_mch_id'));
+        $key = trim($this->setting($siteId, 'wechat_api_key'));
+        $appid = trim($this->setting($siteId, 'wechat_app_id'));
+        return $mch !== '' && $key !== '' && $appid !== '' && $key !== '********' && $mch !== '********' && $appid !== '********';
+    }
+
+    private function signV2(array $params, string $apiKey): string
+    {
+        ksort($params);
+        $pairs = [];
+        foreach ($params as $k => $v) {
+            if ($v !== '' && $v !== null) {
+                $pairs[] = $k . '=' . $v;
+            }
+        }
+        $pairs[] = 'key=' . $apiKey;
+        return strtoupper(hash('sha1', implode('&', $pairs)));
+    }
+
+    public function start(string $siteId, array $order): array
+    {
+        $mch = trim($this->setting($siteId, 'wechat_mch_id'));
+        $appid = trim($this->setting($siteId, 'wechat_app_id'));
+        $apiKey = trim($this->setting($siteId, 'wechat_api_key'));
+        if ($mch === '' || $appid === '' || $apiKey === '' || $mch === '********' || $apiKey === '********') {
+            return ['type' => 'manual', 'url' => null, 'ref' => '', 'message' => '微信支付未配置密钥，订单保持待付款。'];
+        }
+        $notifyUrl = $this->notifyUrl($siteId, 'wechat');
+        $params = [
+            'appid' => $appid,
+            'mch_id' => $mch,
+            'nonce_str' => strtoupper(substr(hash('sha256', (string) random_int(1, PHP_INT_MAX)), 0, 16)),
+            'body' => 'Order ' . (string) ($order['order_no'] ?? ''),
+            'out_trade_no' => (string) ($order['order_no'] ?? ''),
+            'total_fee' => (string) (int) ($order['total_cents'] ?? 0),
+            'spbill_create_ip' => '127.0.0.1',
+            'trade_type' => 'NATIVE',
+        ];
+        if ($notifyUrl !== '') {
+            $params['notify_url'] = $notifyUrl;
+        }
+        $params['sign'] = $this->signV2($params, $apiKey);
+        $r = $this->http('POST', 'https://api.mch.weixin.qq.com/pay/unifiedorder', ['Content-Type: application/xml'], $this->toXml($params));
+        $j = $this->fromXml($r['body']);
+        if (($r['code'] < 200 || $r['code'] >= 300) || ($j['return_code'] ?? '') !== 'SUCCESS' || ($j['result_code'] ?? '') !== 'SUCCESS') {
+            $errMsg = (string) ($j['err_code_des'] ?? $j['return_msg'] ?? ('HTTP ' . $r['code']));
+            return ['type' => 'manual', 'url' => null, 'ref' => '', 'message' => '微信支付下单失败：' . $errMsg];
+        }
+        return [
+            'type' => 'redirect',
+            'url' => (string) ($j['code_url'] ?? ''),
+            'ref' => (string) ($j['prepay_id'] ?? (string) $order['order_no']),
+            'message' => '请使用微信扫描二维码完成支付；完成后系统自动核销。',
+        ];
+    }
+
+    public function verify(string $siteId, array $order, array $request): bool
+    {
+        return (string) ($order['ref'] ?? '') !== '';
+    }
+
+    public function refund(string $siteId, array $order, int $amountCents, string $reason = ''): array
+    {
+        $mch = trim($this->setting($siteId, 'wechat_mch_id'));
+        $apiKey = trim($this->setting($siteId, 'wechat_api_key'));
+        $ref = (string) ($order['ref'] ?? '');
+        if ($mch === '' || $apiKey === '********' || $mch === '********' || $ref === '') {
+            return ['ok' => false, 'error' => '微信支付未配置或缺少支付事务号（ref）'];
+        }
+        $params = [
+            'appid' => trim($this->setting($siteId, 'wechat_app_id')),
+            'mch_id' => $mch,
+            'out_trade_no' => $ref,
+            'total_fee' => (string) (int) ($order['total_cents'] ?? $amountCents),
+            'out_refund_no' => 'R' . $ref . '-' . (string) random_int(1, 99999),
+            'refund_fee' => (string) $amountCents,
+            'refund_desc' => mb_substr($reason, 0, 120),
+            'nonce_str' => strtoupper(substr(hash('sha256', (string) random_int(1, PHP_INT_MAX)), 0, 16)),
+        ];
+        $params['sign'] = $this->signV2($params, $apiKey);
+        $r = $this->http('POST', 'https://api.mch.weixin.qq.com/secapi/pay/refund', ['Content-Type: application/xml'], $this->toXml($params));
+        $j = $this->fromXml($r['body']);
+        if (($r['code'] < 200 || $r['code'] >= 300) || ($j['return_code'] ?? '') !== 'SUCCESS') {
+            return ['ok' => false, 'error' => '微信退款失败：' . (string) ($j['return_msg'] ?? ('HTTP ' . $r['code']))];
+        }
+        return ['ok' => true, 'gateway_ref' => (string) ($j['refund_id'] ?? 'refunded'), 'error' => ''];
+    }
+
+    public function webhook(string $siteId, array $request): ?array
+    {
+        $rawXml = (string) ($request['raw_body'] ?? '');
+        if ($rawXml === '') {
+            return null;
+        }
+        $j = $this->fromXml($rawXml);
+        $result = (string) ($j['result_code'] ?? '');
+        $outTradeNo = (string) ($j['out_trade_no'] ?? '');
+        $apiKey = trim($this->setting($siteId, 'wechat_api_key'));
+        if ($apiKey !== '' && $apiKey !== '********' && !empty($j['sign'])) {
+            $check = $j;
+            unset($check['sign']);
+            $expect = $this->signV2($check, $apiKey);
+            if (!hash_equals($expect, strtoupper((string) $j['sign']))) {
+                return null;
+            }
+        }
+        if ($result !== 'SUCCESS' || $outTradeNo === '') {
+            return null;
+        }
+        return ['order_ref' => $outTradeNo, 'event' => 'PAY_SUCCESS', 'raw' => $rawXml];
+    }
+
+    private function toXml(array $d): string
+    {
+        $out = '<xml>';
+        foreach ($d as $k => $v) {
+            $out .= '<' . $k . '><![CDATA[' . $v . ']]></' . $k . '>';
+        }
+        return $out . '</xml>';
+    }
+
+    private function fromXml(string $xml): array
+    {
+        $out = [];
+        if (preg_match_all('/<(\w+)><!\[CDATA\[(.*?)\]\]><\/\1>/', $xml, $m, PREG_SET_ORDER)) {
+            foreach ($m as $pair) {
+                $out[$pair[1]] = $pair[2];
+            }
+        }
+        if ($out === []) {
+            $j = @simplexml_load_string($xml);
+            if ($j !== false) {
+                $out = json_decode(json_encode($j), true) ?: [];
+            }
+        }
+        return $out;
+    }
+
+    /** 测试辅助：用给定 API 密钥对微信通知参数做 V2 签名（供测试构造合法 sign） */
+    public static function publicSignForTest(array $params, string $apiKey): string
+    {
+        return self::signV2Static($params, $apiKey);
+    }
+
+    /** V2 签名（静态，供 publicSignForTest 复用） */
+    public static function signV2Static(array $params, string $apiKey): string
+    {
+        ksort($params);
+        $pairs = [];
+        foreach ($params as $k => $v) {
+            if ($v !== '' && $v !== null) {
+                $pairs[] = $k . '=' . $v;
+            }
+        }
+        $pairs[] = 'key=' . $apiKey;
+        return strtoupper(hash('sha1', implode('&', $pairs)));
+    }
+}
+
+/* ---------------- manual / cod（线下，不支持在线退款/webhook） ---------------- */
 
 final class ShopPaymentStripe extends ShopPaymentOnline implements ShopPaymentGateway
 {
