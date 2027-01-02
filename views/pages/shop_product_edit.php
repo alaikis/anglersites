@@ -92,6 +92,25 @@ $translations = is_array($translations ?? null) ? $translations : [];
         <span>允许缺货下单（backorder，库存可为负）</span>
       </label>
     </div>
+    <div class="card" style="border:1px solid var(--line,rgba(128,128,128,.2));border-radius:8px;padding:14px;margin-top:14px">
+      <div class="row" style="gap:var(--s2);margin-bottom:10px;font-weight:600">数字商品（虚拟交付）</div>
+      <div class="field">
+        <label class="row" style="gap:var(--s2)">
+          <input type="checkbox" name="digital" value="1" <?= !empty($product['digital']) ? 'checked' : '' ?>>
+          <span>数字商品（不占实体库存，下单后发放下载链接）</span>
+        </label>
+      </div>
+      <div class="row" style="gap:var(--s2)">
+        <div class="field" style="flex:1">
+          <label for="p-dmedia">可下载文件（媒体库 ID，空格分隔，取第一个）</label>
+          <input type="text" id="p-dmedia" name="digital_media_id" value="<?= Str::h((string) ($product['digital_media_id'] ?? '')) ?>" placeholder="媒体库文件 ID">
+        </div>
+        <div class="field">
+          <label for="p-dl">下载次数上限（0 = 不限）</label>
+          <input type="number" id="p-dl" name="download_limit" value="<?= (int) ($product['download_limit'] ?? 5) ?>" min="0">
+        </div>
+      </div>
+    </div>
       <div class="field">
         <label for="p-sort">排序（小先出）</label>
         <input type="number" id="p-sort" name="sort_order" value="<?= Str::h($sort) ?>">

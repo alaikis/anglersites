@@ -306,6 +306,20 @@ $r->get('/admin/s/{site}/shop/coupons/{id}', [Admin::class, 'shopCouponEdit']);
 $r->post('/admin/s/{site}/shop/coupons/{id}', [Admin::class, 'shopCouponUpdate']);
 $r->post('/admin/s/{site}/shop/coupons/{id}/toggle', [Admin::class, 'shopCouponToggle']);
 $r->post('/admin/s/{site}/shop/coupons/{id}/delete', [Admin::class, 'shopCouponDelete']);
+// S25 礼品卡
+$r->get('/admin/s/{site}/shop/gift-cards', [Admin::class, 'shopGiftCards']);
+$r->get('/admin/s/{site}/shop/gift-cards/new', [Admin::class, 'shopGiftCardNew']);
+$r->post('/admin/s/{site}/shop/gift-cards', [Admin::class, 'shopGiftCardStore']);
+// S25 数字商品
+$r->get('/admin/s/{site}/shop/digital', [Admin::class, 'shopDigital']);
+// S25 捆绑销售
+$r->get('/admin/s/{site}/shop/bundles', [Admin::class, 'shopBundles']);
+$r->post('/admin/s/{site}/shop/bundles', [Admin::class, 'shopBundleStore']);
+$r->post('/admin/s/{site}/shop/bundles/{id}/delete', [Admin::class, 'shopBundleDelete']);
+// S25 订阅
+$r->get('/admin/s/{site}/shop/subscriptions', [Admin::class, 'shopSubscriptions']);
+$r->post('/admin/s/{site}/shop/subscriptions/{id}/status', [Admin::class, 'shopSubscriptionStatus']);
+$r->post('/admin/s/{site}/shop/subscriptions/{id}/renew', [Admin::class, 'shopSubscriptionRenew']);
 $r->get('/admin/s/{site}/shop/settings', [Admin::class, 'shopSettings']);
 $r->post('/admin/s/{site}/shop/settings', [Admin::class, 'shopSettingsSave']);
 $r->get('/admin/s/{site}/shop/customers', [Admin::class, 'shopCustomers']);
@@ -855,6 +869,9 @@ if (!$isReserved) {
                 'canonical' => $host !== '' ? '//' . $host . '/shop' : '/shop',
             ]);
             Res::html(PublicSiteShell::page($site, $title, Shop::productsListHtml($site, $args), '/shop', $head));
+        }
+        if (preg_match('#^/shop/dl/([^/]+)/([^/]+)/?$#i', $path, $dlm)) {
+            Shop::digitalDownloadRoute($site, (string) $dlm[1], (string) $dlm[2]);
         }
         if (preg_match('#^/shop/category/([a-z0-9-]+)/?$#i', $path, $pm)) {
             Res::securityHeaders();

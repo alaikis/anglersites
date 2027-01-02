@@ -6247,6 +6247,9 @@ final class Admin
             'options' => $options,
             'variants' => $variants,
             'translations' => self::collectTranslations($in),
+            'digital' => !empty($in['digital']),
+            'digital_media_id' => (string) ($in['digital_media_id'] ?? ''),
+            'download_limit' => (string) ($in['download_limit'] ?? '5'),
         ];
     }
 
@@ -7169,5 +7172,123 @@ final class Admin
         }
         Shop::setSetting($sid, 'fx_rates', json_encode($fx, JSON_UNESCAPED_UNICODE));
         self::go((string) $c['site']['slug'], '/shop/settings', '商城设置已保存');
+    }
+
+    /* ---------------- S25 礼品卡 ---------------- */
+
+    public static function shopGiftCards(array $args): void
+    {
+        $c = self::ctx((string) $args['site'], 'shop-gift-cards');
+        $status = trim((string) (Req::query('status') ?? ''));
+        Res::html(Views::admin('shop_gift_cards', [
+            'site' => $c['site'],
+            'cards' => Shop::giftCards((string) $c['site']['id'], $status),
+            'status' => $status,
+        ], $c, '礼品卡'));
+    }
+
+    public static function shopGiftCardNew(array $args): void
+    {
+        $c = self::ctx((string) $args['site'], 'shop-gift-cards');
+        Res::html(Views::admin('shop_gift_card_edit', ['site' => $c['site'], 'values' => []], $c, '生成礼品卡'));
+    }
+
+    public static function shopGiftCardStore(array $args): void
+    {
+        $c = self::ctx((string) $args['site'], 'shop-gift-cards');
+        Auth::assertCsrf();
+        $in = Req::body();
+        try {
+            $out = Shop::createGiftCards((string) $c['site']['id'], Shop::yuanToCents((string) ($in['amount_yuan'] ?? '0')), max(1, (int) ($in['count'] ?? 1)), $in);
+            self::go((string) $c['site']['slug'], '/shop/gift-cards', '已生成 ' . count($out) . ' 张礼品卡');
+        } catch (HttpError $e) {
+            self::go((string) $c['site']['slug'], '/shop/gift-cards/new', '', $e->getMessage());
+        }
+    }
+
+    /* ---------------- S25 数字商品 ---------------- */
+
+    public static function shopDigital(array $args): void
+    {
+        $c = self::ctx((string) $args['site'], 'shop-digital');
+        $sid = (string) $c['site']['id'];
+        $products = array_values(array_filter(
+            Shop::list($sid, false, false, '', ['limit' => 200]),
+            static fn(array $p): bool => (int) ($p['digital'] ?? 0) === 1
+        ));
+        Res::html(Views::admin('shop_digital', ['site' => $c['site'], 'products' => $products], $c, '数字商品'));
+    }
+
+    /* ---------------- S25 捆绑销售 ---------------- */
+
+    public static function shopBundles(array $args): void
+    {
+        $c = self::ctx((string) $args['site'], 'shop-bundles');
+        Res::html(Views::admin('shop_bundles', [
+            'site' => $c['site'],
+            'bundles' => Shop::bundles((string) $c['site']['id']),
+        ], $c, '捆绑销售'));
+    }
+
+    public static function shopBundleStore(array $args): void
+    {
+        $c = self::ctx((string) $args['site'], 'shop-bundles');
+        Auth::assertCsrf();
+        $in = Req::body();
+        try {
+            Shop::createBundle((string) $c['site']['id'], $in + [
+                'bundle_price_cents' => Shop::yuanToCents((string) ($in['bundle_price_yuan'] ?? '0')),
+                'discount_cents' => Shop::yuanToCents((string) ($in['discount_yuan'] ?? '0')),
+            ]);
+            self::go((string) $c['site']['slug'], '/shop/bundles', '捆绑已创建');
+        } catch (HttpError $e) {
+            self::go((string) $c['site']['slug'], '/shop/bundles', '', $e->getMessage());
+        }
+    }
+
+    public static function shopBundleDelete(array $args): void
+    {
+        $c = self::ctx((string) $args['site'], 'shop-bundles');
+        Auth::assertCsrf();
+        Shop::deleteBundle((string) $c['site']['id'], (string) $args['id']);
+        self::go((string) $c['site']['slug'], '/shop/bundles', '捆绑已删除');
+    }
+
+    /* ---------------- S25 订阅 ---------------- */
+
+    public static function shopSubscriptions(array $args): void
+    {
+        $c = self::ctx((string) $args['site'], 'shop-subscriptions');
+        $status = trim((string) (Req::query('status') ?? ''));
+        Res::html(Views::admin('shop_subscriptions', [
+            'site' => $c['site'],
+            'subs' => Shop::subscriptions((string) $c['site']['id'], $status),
+            'status' => $status,
+        ], $c, '订阅'));
+    }
+
+    public static function shopSubscriptionStatus(array $args): void
+    {
+        $c = self::ctx((string) $args['site'], 'shop-subscriptions');
+        Auth::assertCsrf();
+        $status = (string) (Req::input('status', ''));
+        try {
+            Shop::setSubscriptionStatus((string) $c['site']['id'], (string) $args['id'], $status);
+            self::go((string) $c['site']['slug'], '/shop/subscriptions', '订阅状态已更新');
+        } catch (HttpError $e) {
+            self::go((string) $c['site']['slug'], '/shop/subscriptions', '', $e->getMessage());
+        }
+    }
+
+    public static function shopSubscriptionRenew(array $args): void
+    {
+        $c = self::ctx((string) $args['site'], 'shop-subscriptions');
+        Auth::assertCsrf();
+        try {
+            $order = Shop::renewSubscription((string) $c['site']['id'], (string) $args['id']);
+            self::go((string) $c['site']['slug'], '/shop/subscriptions', '续费已造单：' . (string) ($order['order_no'] ?? ''));
+        } catch (HttpError $e) {
+            self::go((string) $c['site']['slug'], '/shop/subscriptions', '', $e->getMessage());
+        }
     }
 }

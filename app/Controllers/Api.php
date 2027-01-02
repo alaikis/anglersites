@@ -638,6 +638,8 @@ final class Api
             'shipping_cents' => (int) ($o['shipping_cents'] ?? 0),
             'tax_cents' => (int) ($o['tax_cents'] ?? 0),
             'total_cents' => (int) ($o['total_cents'] ?? 0),
+            'coupon_code' => (string) ($o['coupon_code'] ?? ''),
+            'gift_card_code' => (string) ($o['gift_card_code'] ?? ''),
             'items' => $items,
             'created_at' => (string) ($o['created_at'] ?? ''),
         ];

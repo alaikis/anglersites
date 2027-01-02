@@ -343,6 +343,9 @@ final class Shop
             'related_ids' => json_encode(self::cleanRelated($in['related'] ?? []), JSON_UNESCAPED_UNICODE),
             'enabled' => array_key_exists('enabled', $in) ? (empty($in['enabled']) ? 0 : 1) : 1,
             'sort_order' => self::toInt((string) ($in['sort_order'] ?? '0')),
+            'digital' => !empty($in['digital']) ? '1' : '0',
+            'digital_media_id' => mb_substr(trim((string) ($in['digital_media_id'] ?? '')), 0, 64),
+            'download_limit' => max(0, self::toInt((string) ($in['download_limit'] ?? '5'))),
         ]);
         if (array_key_exists('options', $in)) {
             Db::q('UPDATE shop_products SET options_json = ?, updated_at = ? WHERE id = ? AND site_id = ?',
@@ -441,6 +444,15 @@ final class Shop
         }
         if (array_key_exists('related', $in)) {
             $patch['related_ids'] = json_encode(self::cleanRelated($in['related']), JSON_UNESCAPED_UNICODE);
+        }
+        if (array_key_exists('digital', $in)) {
+            $patch['digital'] = empty($in['digital']) ? '0' : '1';
+        }
+        if (array_key_exists('digital_media_id', $in)) {
+            $patch['digital_media_id'] = mb_substr(trim((string) $in['digital_media_id']), 0, 64);
+        }
+        if (array_key_exists('download_limit', $in)) {
+            $patch['download_limit'] = max(0, self::toInt((string) $in['download_limit']));
         }
         if ($patch !== []) {
             $patch['updated_at'] = Str::now();
@@ -2163,6 +2175,374 @@ final class Shop
             [$siteId, strtoupper(trim($code))]);
     }
 
+    /* ---------------- S25a 礼品卡 ---------------- */
+
+    /** 创建/生成礼品卡码（批量）。@return array<int,array> */
+    public static function createGiftCards(string $siteId, int $amountCents, int $count = 1, array $in = []): array
+    {
+        $amountCents = max(0, $amountCents);
+        $count = max(1, min(500, $count));
+        $ownerEmail = mb_substr(trim((string) ($in['owner_email'] ?? '')), 0, 120);
+        $expiresAt = $in['expires_at'] ?? null;
+        $out = [];
+        for ($i = 0; $i < $count; $i++) {
+            $code = strtoupper('GC-' . Str::rand(12));
+            $id = Str::ulid();
+            Db::insert('shop_gift_cards', [
+                'id' => $id,
+                'site_id' => $siteId,
+                'code' => $code,
+                'balance_cents' => $amountCents,
+                'initial_cents' => $amountCents,
+                'status' => 'active',
+                'issued_by' => mb_substr(trim((string) ($in['issued_by'] ?? '')), 0, 64),
+                'owner_email' => $ownerEmail,
+                'notes' => mb_substr(trim((string) ($in['notes'] ?? '')), 0, 200),
+                'expires_at' => $expiresAt,
+                'created_at' => Str::now(),
+                'updated_at' => Str::now(),
+            ]);
+            $out[] = ['id' => $id, 'code' => $code, 'balance_cents' => $amountCents];
+        }
+        return $out;
+    }
+
+    /** 取礼品卡（按码或 id，站点隔离） */
+    public static function giftCard(string $siteId, string $codeOrId): ?array
+    {
+        $key = strtoupper(trim($codeOrId));
+        if ($key === '') {
+            return null;
+        }
+        $row = Db::one('SELECT * FROM shop_gift_cards WHERE site_id = ? AND upper(code) = ? AND deleted_at IS NULL', [$siteId, $key])
+            ?: Db::one('SELECT * FROM shop_gift_cards WHERE site_id = ? AND id = ? AND deleted_at IS NULL', [$siteId, $codeOrId]);
+        return $row ? (array) $row : null;
+    }
+
+    /** 礼品卡列表（含已核销，供后台对账） */
+    public static function giftCards(string $siteId, string $status = ''): array
+    {
+        $where = 'site_id = ? AND deleted_at IS NULL';
+        $args = [$siteId];
+        if ($status !== '') {
+            $where .= ' AND status = ?';
+            $args[] = $status;
+        }
+        return Db::all('SELECT * FROM shop_gift_cards WHERE ' . $where . ' ORDER BY created_at DESC LIMIT 500', $args);
+    }
+
+    /** 礼品卡校验：可用 + 余额 + 未过期。返回可抵扣额（分，封顶 $cap）。 */
+    public static function validateGiftCard(string $siteId, string $code, int $capCents = 0): array
+    {
+        $empty = ['ok' => false, 'code' => '', 'discount_cents' => 0, 'card_id' => ''];
+        $card = self::giftCard($siteId, $code);
+        if (!$card || (string) $card['status'] !== 'active') {
+            return $empty;
+        }
+        $now = gmdate('Y-m-d H:i:s');
+        if (!empty($card['expires_at']) && (string) $card['expires_at'] <= $now) {
+            return $empty + ['code' => (string) $card['code']];
+        }
+        $balance = max(0, (int) $card['balance_cents']);
+        $discount = $capCents > 0 ? min($balance, $capCents) : $balance;
+        return ['ok' => $balance > 0, 'code' => (string) $card['code'], 'card_id' => (string) $card['id'], 'discount_cents' => $discount];
+    }
+
+    /** 核销礼品卡余额（下单成功后调用；$spend 为实际抵扣分）。 */
+    public static function redeemGiftCard(string $siteId, string $cardId, int $spendCents): void
+    {
+        if (trim($cardId) === '' || $spendCents <= 0) {
+            return;
+        }
+        $upd = Db::pdo()->prepare('UPDATE shop_gift_cards SET balance_cents = balance_cents - ?, status = CASE WHEN balance_cents - ? <= 0 THEN "depleted" ELSE "active" END, updated_at = ? WHERE id = ? AND site_id = ? AND balance_cents >= ?');
+        $upd->execute([$spendCents, $spendCents, Str::now(), $cardId, $siteId, $spendCents]);
+    }
+
+    /* ---------------- S25b 数字商品交付 ---------------- */
+
+    /** 前台数字下载路由（/shop/dl/{order}/{item}）：校验+记账+302 到媒体附件代理。永不返回。 */
+    public static function digitalDownloadRoute(array $site, string $orderNo, string $itemId): never
+    {
+        $siteId = (string) $site['id'];
+        // 路由传订单号（SOx）或订单 id（ULID）：先解析出订单，再按订单 id（ULID）查订单行
+        $order = self::order($siteId, $orderNo);
+        if (!$order) {
+            Res::securityHeaders();
+            http_response_code(404);
+            exit;
+        }
+        $orderId = (string) $order['id'];
+        $email = (string) ($order['buyer_email'] ?? '');
+        $res = self::digitalDownload($siteId, $orderId, $itemId, $email);
+        if (!$res || !$res['media']) {
+            Res::securityHeaders();
+            http_response_code(404);
+            echo '<!doctype html><meta charset="utf-8"><title>404</title><body style="font:14px/1.6 system-ui;background:#0f1115;color:#e5e7eb;padding:48px;text-align:center"><h1 style="font-size:18px;margin:0 0 12px">下载不可用</h1><p style="color:#9aa4b2;margin:0 0 20px">该数字商品链接不存在或下载次数已用完。如已购买请回到订单详情页重试。</p><p><a style="color:#4b9dff" href="/account/orders">返回我的订单</a></p></body>';
+            exit;
+        }
+        self::logDownload($siteId, (string) $res['item']['id'], $email, substr(hash('sha256', (string) ($_SERVER['REMOTE_ADDR'] ?? '')), 0, 16));
+        $mediaId = (string) $res['media']['id'];
+        Res::header('Location', '/media/' . rawurlencode($mediaId) . '/file');
+        Res::header('Cache-Control', 'no-store');
+        http_response_code(302);
+        exit;
+    }
+
+    /** 生成订单行的限时下载 token（下单成功后，数字商品行）。返回 token。 */
+    public static function issueDownloadToken(string $orderId, string $itemId): string
+    {
+        $tok = Str::rand(24);
+        Db::q('UPDATE shop_order_items SET download_token = ? WHERE id = ? AND order_id = ?', [$tok, $itemId, $orderId]);
+        return $tok;
+    }
+
+    /**
+     * 取数字商品下载项：校验订单属于 $email（或客户）+ 商品为数字 + 未超下载次数。
+     * @return array{item:array,media:array|null,remaining:int}|null
+     */
+    public static function digitalDownload(string $siteId, string $orderId, string $itemId, string $email = ''): ?array
+    {
+        $item = Db::one('SELECT * FROM shop_order_items WHERE order_id = ? AND id = ?', [$orderId, $itemId]);
+        if (!$item) {
+            return null;
+        }
+        $order = self::order($siteId, $orderId);
+        if (!$order) {
+            return null;
+        }
+        // $email 为空 → 信任订单归属；非空 → 必须与订单 buyer_email 一致
+        if (trim($email) !== '' && strtolower(trim((string) ($order['buyer_email'] ?? ''))) !== strtolower(trim($email))) {
+            return null;
+        }
+        $product = $item['product_id'] !== '' ? self::get($siteId, (string) $item['product_id']) : null;
+        if (!$product || (int) ($product['digital'] ?? 0) !== 1) {
+            return null;
+        }
+        $mediaId = (string) ($product['digital_media_id'] ?? '');
+        $media = $mediaId !== '' ? Db::one("SELECT * FROM media WHERE id = ? AND status = 'ready'", [$mediaId]) : null;
+        $limit = max(1, (int) ($product['download_limit'] ?? 5));
+        $used = (int) Db::val('SELECT COUNT(*) FROM shop_download_logs WHERE order_item_id = ?', [$itemId]);
+        if ($used >= $limit) {
+            return null;
+        }
+        return [
+            'item' => (array) $item,
+            'media' => $media ? (array) $media : null,
+            'remaining' => $limit - $used,
+        ];
+    }
+
+    /** 记录一次数字下载（限次 + 审计）。 */
+    public static function logDownload(string $siteId, string $itemId, string $email, string $ipHash): void
+    {
+        Db::insert('shop_download_logs', [
+            'id' => Str::ulid(),
+            'site_id' => $siteId,
+            'order_item_id' => $itemId,
+            'email' => $email,
+            'ip_hash' => $ipHash,
+            'created_at' => Str::now(),
+        ]);
+        Db::q('UPDATE shop_order_items SET delivered_at = ? WHERE id = ?', [Str::now(), $itemId]);
+    }
+
+    /* ---------------- S25c 捆绑销售 ---------------- */
+
+    /** 创建/更新捆绑（主商品 + 子商品组合，组合价/折扣） */
+    public static function createBundle(string $siteId, array $in): array
+    {
+        $main = trim((string) ($in['main_product_id'] ?? ''));
+        if ($main === '') {
+            throw new HttpError('缺少捆绑主商品', 422, 'SHOP_BUNDLE_NO_MAIN');
+        }
+        $mainP = self::get($siteId, $main);
+        if (!$mainP) {
+            throw new HttpError('捆绑主商品不存在', 404, 'SHOP_BUNDLE_MAIN_NOT_FOUND');
+        }
+        $ids = self::cleanProductIds($in['child_product_ids'] ?? []);
+        $id = Str::ulid();
+        Db::insert('shop_bundles', [
+            'id' => $id,
+            'site_id' => $siteId,
+            'main_product_id' => $main,
+            'child_product_ids' => json_encode($ids, JSON_UNESCAPED_UNICODE),
+            'bundle_price_cents' => max(0, (int) ($in['bundle_price_cents'] ?? 0)),
+            'discount_cents' => max(0, (int) ($in['discount_cents'] ?? 0)),
+            'name' => mb_substr(trim((string) ($in['name'] ?? '')), 0, 120),
+            'enabled' => !empty($in['enabled']) ? 1 : 0,
+            'created_at' => Str::now(),
+            'updated_at' => Str::now(),
+        ]);
+        return (array) Db::one('SELECT * FROM shop_bundles WHERE id = ?', [$id]);
+    }
+
+    /** 清洗商品 id 数组（去空去重，最多 20 个） */
+    public static function cleanProductIds(mixed $in): array
+    {
+        if (!is_array($in)) {
+            return [];
+        }
+        $out = [];
+        $seen = [];
+        foreach ($in as $x) {
+            $v = strtoupper(trim((string) $x));
+            if ($v === '' || isset($seen[$v])) {
+                continue;
+            }
+            $seen[$v] = true;
+            $out[] = $v;
+            if (count($out) >= 20) {
+                break;
+            }
+        }
+        return $out;
+    }
+
+    public static function bundles(string $siteId): array
+    {
+        return Db::all('SELECT * FROM shop_bundles WHERE site_id = ? AND deleted_at IS NULL ORDER BY created_at DESC', [$siteId]);
+    }
+
+    public static function bundle(string $siteId, string $idOrMainProduct): ?array
+    {
+        $key = trim($idOrMainProduct);
+        if ($key === '') {
+            return null;
+        }
+        $row = Db::one('SELECT * FROM shop_bundles WHERE site_id = ? AND id = ? AND deleted_at IS NULL', [$siteId, $key])
+            ?: Db::one('SELECT * FROM shop_bundles WHERE site_id = ? AND main_product_id = ? AND enabled = 1 AND deleted_at IS NULL', [$siteId, $key]);
+        return $row ? (array) $row : null;
+    }
+
+    public static function deleteBundle(string $siteId, string $id): void
+    {
+        Db::q('UPDATE shop_bundles SET deleted_at = ? WHERE id = ? AND site_id = ?', [Str::now(), $id, $siteId]);
+    }
+
+    /* ---------------- S25d 订阅 ---------------- */
+
+    /** 创建订阅（绑定数字/周期商品 + 周期） */
+    public static function createSubscription(string $siteId, array $in): array
+    {
+        $productId = trim((string) ($in['product_id'] ?? ''));
+        $product = $productId !== '' ? self::get($siteId, $productId) : null;
+        if (!$product) {
+            throw new HttpError('订阅商品不存在', 404, 'SHOP_SUB_PLAN_NOT_FOUND');
+        }
+        $interval = in_array((string) ($in['interval'] ?? ''), ['day', 'week', 'month', 'year'], true)
+            ? (string) $in['interval'] : 'month';
+        $amount = max(0, (int) ($in['amount_cents'] ?? 0));
+        if ($amount <= 0) {
+            $amount = (int) $product['price_cents'];
+        }
+        $id = Str::ulid();
+        $now = Str::now();
+        $next = self::nextPeriod($interval, $now);
+        Db::insert('shop_subscriptions', [
+            'id' => $id,
+            'site_id' => $siteId,
+            'product_id' => $productId,
+            'customer_email' => strtolower(trim((string) ($in['customer_email'] ?? ''))),
+            'customer_name' => mb_substr(trim((string) ($in['customer_name'] ?? '')), 0, 100),
+            'amount_cents' => $amount,
+            'currency' => (string) ($product['currency'] ?? 'CNY'),
+            'interval' => $interval,
+            'status' => 'active',
+            'current_period_end' => $next,
+            'next_charge_at' => $next,
+            'created_at' => $now,
+            'updated_at' => $now,
+        ]);
+        return (array) Db::one('SELECT * FROM shop_subscriptions WHERE id = ?', [$id]);
+    }
+
+    /** 周期下一到期时间（ISO）。$graceDays 为宽限缓冲，使「到期扫描」能命中刚续费的订阅。 */
+    private static function nextPeriod(string $interval, string $fromIso, int $graceDays = 0): string
+    {
+        $ts = strtotime($fromIso);
+        $base = match ($interval) {
+            'day' => $ts + 86400,
+            'week' => $ts + 7 * 86400,
+            'year' => $ts + 365 * 86400,
+            default => $ts + 30 * 86400,
+        };
+        return gmdate('Y-m-d\TH:i:s\Z', $base + ($graceDays * 86400));
+    }
+
+    public static function subscriptions(string $siteId, string $status = ''): array
+    {
+        $where = 'site_id = ? AND deleted_at IS NULL';
+        $args = [$siteId];
+        if ($status !== '') {
+            $where .= ' AND status = ?';
+            $args[] = $status;
+        }
+        return Db::all('SELECT * FROM shop_subscriptions WHERE ' . $where . ' ORDER BY created_at DESC', $args);
+    }
+
+    public static function subscription(string $siteId, string $id): ?array
+    {
+        $row = Db::one('SELECT * FROM shop_subscriptions WHERE id = ? AND site_id = ? AND deleted_at IS NULL', [$id, $siteId]);
+        return $row ? (array) $row : null;
+    }
+
+    /** 订阅生命周期：active/paused/cancelled/ended */
+    public static function setSubscriptionStatus(string $siteId, string $id, string $status): array
+    {
+        if (!in_array($status, ['active', 'paused', 'cancelled', 'ended'], true)) {
+            throw new HttpError('非法订阅状态', 422, 'SHOP_SUB_STATUS_INVALID');
+        }
+        $row = self::subscription($siteId, $id);
+        if (!$row) {
+            throw new HttpError('订阅不存在', 404, 'SHOP_SUB_NOT_FOUND');
+        }
+        Db::q('UPDATE shop_subscriptions SET status = ?, updated_at = ? WHERE id = ? AND site_id = ?', [$status, Str::now(), $id, $siteId]);
+        return self::subscription($siteId, $id);
+    }
+
+    /**
+     * 续费一个订阅：造单 + 复用 checkout 下单（周期金额），回写 next_charge_at / current_period_end。
+     * 无网关时回落到 manual（订单 pending）。返回订单。
+     */
+    public static function renewSubscription(string $siteId, string $subId): array
+    {
+        $sub = self::subscription($siteId, $subId);
+        if (!$sub || (string) $sub['status'] !== 'active') {
+            throw new HttpError('订阅不可续费（非 active）', 422, 'SHOP_SUB_NOT_ACTIVE');
+        }
+        $product = self::get($siteId, (string) $sub['product_id']);
+        if (!$product) {
+            throw new HttpError('订阅商品不存在', 404, 'SHOP_SUB_PLAN_NOT_FOUND');
+        }
+        $email = (string) ($sub['customer_email'] ?? '');
+        if ($email === '') {
+            throw new HttpError('订阅缺少客户邮箱，无法扣费', 422, 'SHOP_SUB_NO_EMAIL');
+        }
+        // 用独立购物车下单（无 cookie 隔离）
+        $cartId = Str::ulid();
+        Db::insert('shop_carts', ['id' => $cartId, 'site_id' => $siteId, 'items_json' => json_encode([
+            ['product_id' => (string) $sub['product_id'], 'qty' => 1, 'variant_id' => ''],
+        ]), 'created_at' => Str::now(), 'updated_at' => Str::now()]);
+        $order = self::apiCheckout($siteId, $cartId, [
+            'name' => (string) ($sub['customer_name'] !== '' ? $sub['customer_name'] : $email),
+            'email' => $email,
+            'note' => '订阅续费 ' . $subId,
+        ]);
+        $now = Str::now();
+        $next = self::nextPeriod((string) $sub['interval'], $now, 1);
+        Db::q('UPDATE shop_subscriptions SET next_charge_at = ?, current_period_end = ?, updated_at = ? WHERE id = ? AND site_id = ?',
+            [$next, $next, $now, $subId, $siteId]);
+        $order['subscription_id'] = $subId;
+        return $order;
+    }
+
+    /** 到期续费扫描：所有 next_charge_at <= now 且 active 的订阅。 */
+    public static function dueSubscriptions(string $siteId): array
+    {
+        $now = Str::now();
+        return Db::all('SELECT * FROM shop_subscriptions WHERE site_id = ? AND status = "active" AND deleted_at IS NULL AND next_charge_at IS NOT NULL AND next_charge_at <= ?', [$siteId, $now]);
+    }
+
     /* ---------------- 运费 ---------------- */
 
     /** 按站点设置算运费（分）。$itemsTotalCents 为商品小计。 */
@@ -2536,6 +2916,21 @@ final class Shop
         if (!empty($cv['free_shipping'])) {
             $shipping = 0;
         }
+        // S25a 礼品卡抵扣（与优惠券叠加，封顶商品小计）
+        $giftCents = 0;
+        $giftCardId = '';
+        $giftCode = '';
+        $giftCard = strtoupper(trim((string) ($in['gift_card'] ?? '')));
+        if ($giftCard !== '') {
+            $gv = self::validateGiftCard($siteId, $giftCard, $itemsTotal);
+            if (!$gv['ok']) {
+                throw new HttpError('礼品卡不可用（不存在/已用完/已过期）', 422, 'SHOP_GIFT_CARD_INVALID');
+            }
+            $giftCents = $gv['discount_cents'];
+            $giftCardId = $gv['card_id'];
+            $giftCode = $gv['code'];
+            $discount = min($itemsTotal, $discount + $giftCents);
+        }
         // 免邮门槛按折后小计再算一次（threshold_free 模式）
         $th = 0;
         $mode = self::shippingModeFor($siteId, $city, $th);
@@ -2557,6 +2952,8 @@ final class Shop
                 if (!$p || (int) $p['enabled'] !== 1) {
                     throw new HttpError('商品已下架或不存在：' . $line['name'], 422, 'SHOP_PRODUCT_UNAVAILABLE');
                 }
+                // S25b 数字商品不扣实体库存
+                $isDigital = (int) ($p['digital'] ?? 0) === 1;
                 if ($vid !== '') {
                     $v = self::variant($siteId, $vid);
                     if (!$v || (string) $v['product_id'] !== $pid || (int) $v['enabled'] !== 1) {
@@ -2577,7 +2974,7 @@ final class Shop
                     continue;
                 }
                 $st = (int) $p['stock'];
-                if ($st >= 0) {
+                if (!$isDigital && $st >= 0) {
                     if ((int) ($p['allow_backorder'] ?? 0) === 1) {
                         $pdo->prepare('UPDATE shop_products SET stock = stock - ?, updated_at = ? WHERE id = ? AND site_id = ?')
                             ->execute([$qty, Str::now(), $pid, $siteId]);
@@ -2618,6 +3015,7 @@ final class Shop
                 'ship_postcode' => $post,
                 'ship_note' => $note,
                 'coupon_code' => $cv['ok'] ? (string) $cv['code'] : '',
+                'gift_card_code' => $giftCode,
                 'items_total_cents' => $itemsTotal,
                 'discount_cents' => $discount,
                 'shipping_cents' => $shipping,
@@ -2636,11 +3034,14 @@ final class Shop
             ]);
             $oid = Str::ulid();
             foreach ($cart['lines'] as $line) {
+                $linePid = (string) $line['product_id'];
+                $lineP = self::get($siteId, $linePid);
+                $lineDigital = $lineP !== null && (int) ($lineP['digital'] ?? 0) === 1;
                 Db::insert('shop_order_items', [
                     'id' => $oid,
                     'order_id' => $orderId,
                     'site_id' => $siteId,
-                    'product_id' => (string) $line['product_id'],
+                    'product_id' => $linePid,
                     'variant_id' => (string) ($line['variant_id'] ?? ''),
                     'variant_label' => (string) ($line['variant_label'] ?? ''),
                     'product_name' => (string) $line['name'],
@@ -2649,6 +3050,7 @@ final class Shop
                     'qty' => (int) $line['qty'],
                     'line_total_cents' => (int) $line['line_total_cents'],
                     'attrs_json' => json_encode($line['attrs'] ?? [], JSON_UNESCAPED_UNICODE),
+                    'download_token' => $lineDigital ? Str::rand(24) : '',
                 ]);
                 $oid = Str::ulid();
             }
@@ -2676,6 +3078,17 @@ final class Shop
             self::setAbandonedStatus($siteId, $cartIdForRemind, 'converted');
         }
         self::clear($siteId);
+
+        // S25a 核销礼品卡余额（下单成功后）
+        if ($giftCents > 0 && $giftCardId !== '') {
+            self::redeemGiftCard($siteId, $giftCardId, $giftCents);
+        }
+        // S25b 数字商品：为数字行发下载 token + 记录交付
+        foreach (Db::all('SELECT id, download_token FROM shop_order_items WHERE order_id = ?', [$orderId]) as $oi) {
+            if ((string) ($oi['download_token'] ?? '') !== '') {
+                self::logDownload($siteId, (string) $oi['id'], $email, '');
+            }
+        }
 
         // 通知（手动收款：新订单通知）
         $orderNo2 = $orderNo;
@@ -3548,7 +3961,8 @@ final class Shop
             . '<label style="font-size:13px">国家 / 地区（可空）<input type="text" name="country" maxlength="64" style="width:100%;margin-top:4px"></label>'
             . '<label style="font-size:13px">详细地址<input type="text" name="address" required maxlength="500" style="width:100%;margin-top:4px"></label>'
             . '<label style="font-size:13px">邮编（可空）<input type="text" name="postcode" maxlength="16" style="width:100%;margin-top:4px"></label>'
-            . '<label style="font-size:13px">优惠券（可空）<input type="text" name="coupon" maxlength="32" style="width:100%;margin-top:4px"></label>'
+             . '<label style="font-size:13px">优惠券（可空）<input type="text" name="coupon" maxlength="32" style="width:100%;margin-top:4px"></label>'
+             . '<label style="font-size:13px">礼品卡（可空，抵扣余额）<input type="text" name="gift_card" maxlength="32" style="width:100%;margin-top:4px"></label>'
             . '<label style="font-size:13px">备注（可空）<textarea name="note" rows="2" maxlength="500" style="width:100%;margin-top:4px"></textarea></label>'
             . '<div style="display:flex;justify-content:space-between;font-size:14px"><span>运费（' . Str::h((string) $cart['currency']) . '）</span><span>' . number_format($shipping / 100, 2) . '</span></div>'
             . $taxLine

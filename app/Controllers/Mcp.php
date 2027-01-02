@@ -1396,6 +1396,96 @@ MD;
                 'variant_id' => $str('变体 ID（变体商品可选）'),
             ], ['product_id']),
         ],
+        [
+            'name' => 'shop_gift_card_create',
+            'description' => '批量生成礼品卡（金额元，自动转分；返回码与余额）。可用 count/owner_email/notes/expires_at',
+            'scope' => 'site:write',
+            'inputSchema' => $obj([
+                'amount_yuan' => $str('单张面值（元），自动 ×100 落分（必填 >0）'),
+                'count' => ['type' => 'integer', 'description' => '生成张数，默认 1，上限 500'],
+                'owner_email' => $str('持卡人邮箱（可选）'),
+                'notes' => $str('备注（可选）'),
+                'expires_at' => $str('过期时间（可选，ISO）'),
+            ], ['amount_yuan']),
+        ],
+        [
+            'name' => 'shop_gift_cards_list',
+            'description' => '列出礼品卡（未删；含余额/状态；可按状态 active/depleted 过滤）',
+            'scope' => 'site:read',
+            'inputSchema' => $obj([
+                'status' => ['type' => 'string', 'description' => '按状态过滤：active/depleted（可选）', 'enum' => ['active', 'depleted']],
+            ]),
+        ],
+        [
+            'name' => 'shop_bundles_list',
+            'description' => '列出捆绑销售（未删；主商品 + 子商品 + 组合价）',
+            'scope' => 'site:read',
+            'inputSchema' => $obj(),
+        ],
+        [
+            'name' => 'shop_bundle_create',
+            'description' => '建捆绑：主商品 + 子商品组合，组合价/折扣（元自动转分）',
+            'scope' => 'site:write',
+            'inputSchema' => $obj([
+                'main_product_id' => $str('捆绑主商品 ID（必填）'),
+                'child_product_ids' => ['type' => 'array', 'items' => ['type' => 'string'], 'description' => '子商品 ID 数组（最多 20）'],
+                'bundle_price_yuan' => $str('组合价（元），默认 0'),
+                'discount_yuan' => $str('额外立减（元），默认 0'),
+                'name' => $str('捆绑名（可选）'),
+                'enabled' => $bool('启用（默认 true）'),
+            ], ['main_product_id']),
+        ],
+        [
+            'name' => 'shop_bundle_delete',
+            'description' => '软删一个捆绑',
+            'scope' => 'site:write',
+            'inputSchema' => $obj(['id' => $str('捆绑 ID（必填）')], ['id']),
+        ],
+        [
+            'name' => 'shop_subscriptions_list',
+            'description' => '列出订阅（未删；可按状态 active/paused/cancelled/ended 过滤）',
+            'scope' => 'site:read',
+            'inputSchema' => $obj([
+                'status' => ['type' => 'string', 'description' => '按状态过滤（可选）', 'enum' => ['active', 'paused', 'cancelled', 'ended']],
+            ]),
+        ],
+        [
+            'name' => 'shop_subscription_create',
+            'description' => '建订阅：绑定商品 + 周期（day/week/month/year），金额缺省取商品价',
+            'scope' => 'site:write',
+            'inputSchema' => $obj([
+                'product_id' => $str('订阅商品 ID（必填）'),
+                'interval' => ['type' => 'string', 'description' => '周期：day/week/month/year，默认 month', 'enum' => ['day', 'week', 'month', 'year']],
+                'amount_yuan' => $str('每期金额（元），缺省取商品价'),
+                'customer_email' => $str('客户邮箱（可选）'),
+                'customer_name' => $str('客户姓名（可选）'),
+            ], ['product_id']),
+        ],
+        [
+            'name' => 'shop_subscription_set_status',
+            'description' => '订阅生命周期：active/paused/cancelled/ended',
+            'scope' => 'site:write',
+            'inputSchema' => $obj([
+                'id' => $str('订阅 ID（必填）'),
+                'status' => ['type' => 'string', 'enum' => ['active', 'paused', 'cancelled', 'ended']],
+            ], ['id', 'status']),
+        ],
+        [
+            'name' => 'shop_subscription_renew',
+            'description' => '立即为一个 active 订阅造期订单（复用网关下单），回写下期扣费时间',
+            'scope' => 'site:write',
+            'inputSchema' => $obj(['id' => $str('订阅 ID（必填）')], ['id']),
+        ],
+        [
+            'name' => 'shop_digital_download',
+            'description' => '校验并取数字商品下载项（订单 + 行 + 邮箱）；返回媒体附件 URL /media/{id}/file 与剩余次数',
+            'scope' => 'site:read',
+            'inputSchema' => $obj([
+                'order' => $str('订单 ID 或 order_no（必填）'),
+                'item' => $str('订单行 ID（必填）'),
+                'email' => $str('买家邮箱（可选，缺省取订单 buyer_email）'),
+            ], ['order', 'item']),
+        ],
             [
                 'name' => 'shop_order_refund',
                 'description' => '订单退款（金额分；仅 paid/shipped 可退；可选回补库存；全额退完自动置 refunded）',
@@ -2926,6 +3016,116 @@ MD;
                     ],
                 ];
 
+            case 'shop_gift_card_create':
+                $amountCents = max(0, Shop::yuanToCents((string) ($in['amount_yuan'] ?? '0')));
+                if ($amountCents <= 0) {
+                    throw new HttpError('礼品卡面值必须 >0', 422, 'VALIDATION');
+                }
+                $count = isset($in['count']) ? max(1, min(500, (int) $in['count'])) : 1;
+                $cards = Shop::createGiftCards($sid, $amountCents, $count, $in);
+                Audit::log('shop.giftcard.mcp_create', $sid, 'shop_gift_card', null, ['count' => count($cards), 'amount_cents' => $amountCents]);
+                return ['ok' => true, 'count' => count($cards), 'cards' => array_map(static fn(array $c): array => [
+                    'id' => (string) $c['id'],
+                    'code' => (string) $c['code'],
+                    'balance_cents' => (int) $c['balance_cents'],
+                ], $cards)];
+
+            case 'shop_gift_cards_list':
+                $gStatus = trim((string) ($in['status'] ?? ''));
+                $gRows = Shop::giftCards($sid, $gStatus);
+                return ['count' => count($gRows), 'cards' => array_map(static fn(array $c): array => [
+                    'id' => (string) $c['id'],
+                    'code' => (string) $c['code'],
+                    'balance_cents' => (int) $c['balance_cents'],
+                    'initial_cents' => (int) $c['initial_cents'],
+                    'status' => (string) $c['status'],
+                    'owner_email' => (string) ($c['owner_email'] ?? ''),
+                    'expires_at' => $c['expires_at'] !== null ? (string) $c['expires_at'] : null,
+                    'created_at' => (string) ($c['created_at'] ?? ''),
+                ], $gRows)];
+
+            case 'shop_bundles_list':
+                $bRows = Shop::bundles($sid);
+                return ['count' => count($bRows), 'bundles' => array_map([self::class, 'shapeShopBundle'], $bRows)];
+
+            case 'shop_bundle_create':
+                $in['bundle_price_cents'] = max(0, Shop::yuanToCents((string) ($in['bundle_price_yuan'] ?? '0')));
+                $in['discount_cents'] = max(0, Shop::yuanToCents((string) ($in['discount_yuan'] ?? '0')));
+                $b = Shop::createBundle($sid, $in);
+                Audit::log('shop.bundle.mcp_create', $sid, 'shop_bundle', (string) $b['id'], ['main' => (string) $b['main_product_id']]);
+                return ['ok' => true, 'bundle' => self::shapeShopBundle($b)];
+
+            case 'shop_bundle_delete':
+                $bKey = trim((string) ($in['id'] ?? ''));
+                if ($bKey === '') {
+                    throw new HttpError('缺少捆绑 ID', 422, 'VALIDATION');
+                }
+                Shop::deleteBundle($sid, $bKey);
+                Audit::log('shop.bundle.mcp_delete', $sid, 'shop_bundle', $bKey);
+                return ['ok' => true];
+
+            case 'shop_subscriptions_list':
+                $sStatus = trim((string) ($in['status'] ?? ''));
+                $sRows = Shop::subscriptions($sid, $sStatus);
+                return ['count' => count($sRows), 'subscriptions' => array_map([self::class, 'shapeShopSubscription'], $sRows)];
+
+            case 'shop_subscription_create':
+                $in['amount_cents'] = isset($in['amount_yuan']) && (string) $in['amount_yuan'] !== ''
+                    ? max(0, Shop::yuanToCents((string) $in['amount_yuan'])) : 0;
+                $sub = Shop::createSubscription($sid, $in);
+                Audit::log('shop.subscription.mcp_create', $sid, 'shop_subscription', (string) $sub['id'], ['interval' => (string) $sub['interval']]);
+                return ['ok' => true, 'subscription' => self::shapeShopSubscription($sub)];
+
+            case 'shop_subscription_set_status':
+                $subKey = trim((string) ($in['id'] ?? ''));
+                $subTo = trim((string) ($in['status'] ?? ''));
+                if ($subKey === '' || $subTo === '') {
+                    throw new HttpError('缺少订阅 ID 或目标状态', 422, 'VALIDATION');
+                }
+                $sub = Shop::setSubscriptionStatus($sid, $subKey, $subTo);
+                Audit::log('shop.subscription.mcp_status', $sid, 'shop_subscription', (string) $sub['id'], ['to' => $subTo]);
+                return ['ok' => true, 'subscription' => self::shapeShopSubscription($sub)];
+
+            case 'shop_subscription_renew':
+                $subKey = trim((string) ($in['id'] ?? ''));
+                if ($subKey === '') {
+                    throw new HttpError('缺少订阅 ID', 422, 'VALIDATION');
+                }
+                $ord = Shop::renewSubscription($sid, $subKey);
+                Audit::log('shop.subscription.mcp_renew', $sid, 'shop_subscription', $subKey, ['order_no' => (string) ($ord['order_no'] ?? '')]);
+                return ['ok' => true, 'order' => self::shapeShopOrder($ord)];
+
+            case 'shop_digital_download':
+                $dOrder = trim((string) ($in['order'] ?? ''));
+                $dItem = trim((string) ($in['item'] ?? ''));
+                if ($dOrder === '' || $dItem === '') {
+                    throw new HttpError('缺少订单或订单行 ID', 422, 'VALIDATION');
+                }
+                // order 可能是订单号（SOx）或订单 id（ULID）：先解析出订单
+                $dOrdRow = Shop::order($sid, $dOrder);
+                if (!$dOrdRow) {
+                    throw new HttpError('订单不存在', 404, 'SHOP_ORDER_NOT_FOUND');
+                }
+                $dOrderId = (string) $dOrdRow['id'];
+                $dEmail = trim((string) ($in['email'] ?? ''));
+                if ($dEmail === '') {
+                    $dEmail = (string) ($dOrdRow['buyer_email'] ?? '');
+                }
+                $res = Shop::digitalDownload($sid, $dOrderId, $dItem, $dEmail);
+                if (!$res || !$res['media']) {
+                    throw new HttpError('数字下载不可用（订单/商品/次数或媒体不存在）', 404, 'SHOP_DOWNLOAD_INVALID');
+                }
+                $m = (array) $res['media'];
+                return [
+                    'ok' => true,
+                    'order' => $dOrder,
+                    'item' => $dItem,
+                    'media_id' => (string) $m['id'],
+                    'media_url' => '/media/' . rawurlencode((string) $m['id']) . '/file',
+                    'filename' => (string) ($m['filename'] ?? ''),
+                    'remaining' => (int) $res['remaining'],
+                ];
+
             case 'shop_customers_list':
                 $cq = trim((string) ($in['q'] ?? ''));
                 $clim = isset($in['limit']) ? max(1, min(200, (int) $in['limit'])) : 50;
@@ -4279,6 +4479,39 @@ MD;
         ];
     }
 
+    /** 捆绑出参整形 */
+    private static function shapeShopBundle(array $b): array
+    {
+        return [
+            'id' => (string) ($b['id'] ?? ''),
+            'main_product_id' => (string) ($b['main_product_id'] ?? ''),
+            'child_product_ids' => json_decode((string) ($b['child_product_ids'] ?? '[]'), true) ?: [],
+            'bundle_price_cents' => (int) ($b['bundle_price_cents'] ?? 0),
+            'discount_cents' => (int) ($b['discount_cents'] ?? 0),
+            'name' => (string) ($b['name'] ?? ''),
+            'enabled' => (bool) ($b['enabled'] ?? true),
+            'created_at' => (string) ($b['created_at'] ?? ''),
+        ];
+    }
+
+    /** 订阅出参整形 */
+    private static function shapeShopSubscription(array $s): array
+    {
+        return [
+            'id' => (string) ($s['id'] ?? ''),
+            'product_id' => (string) ($s['product_id'] ?? ''),
+            'customer_email' => (string) ($s['customer_email'] ?? ''),
+            'customer_name' => (string) ($s['customer_name'] ?? ''),
+            'amount_cents' => (int) ($s['amount_cents'] ?? 0),
+            'currency' => (string) ($s['currency'] ?? 'CNY'),
+            'interval' => (string) ($s['interval'] ?? 'month'),
+            'status' => (string) ($s['status'] ?? 'active'),
+            'current_period_end' => $s['current_period_end'] !== null ? (string) $s['current_period_end'] : null,
+            'next_charge_at' => $s['next_charge_at'] !== null ? (string) $s['next_charge_at'] : null,
+            'created_at' => (string) ($s['created_at'] ?? ''),
+        ];
+    }
+
     /** 订单出参整形（含商品行快照） */
     private static function shapeShopOrder(array $o): array
     {
@@ -4305,6 +4538,7 @@ MD;
             'ship_country' => (string) ($o['ship_country'] ?? ''),
             'ship_address' => (string) ($o['ship_address'] ?? ''),
             'coupon_code' => (string) ($o['coupon_code'] ?? ''),
+            'gift_card_code' => (string) ($o['gift_card_code'] ?? ''),
             'items_total_cents' => (int) ($o['items_total_cents'] ?? 0),
             'discount_cents' => (int) ($o['discount_cents'] ?? 0),
             'shipping_cents' => (int) ($o['shipping_cents'] ?? 0),
