@@ -4277,6 +4277,8 @@ MD;
             'buyer_email' => (string) ($o['buyer_email'] ?? ''),
             'buyer_phone' => (string) ($o['buyer_phone'] ?? ''),
             'ship_city' => (string) ($o['ship_city'] ?? ''),
+            'ship_province' => (string) ($o['ship_province'] ?? ''),
+            'ship_country' => (string) ($o['ship_country'] ?? ''),
             'ship_address' => (string) ($o['ship_address'] ?? ''),
             'coupon_code' => (string) ($o['coupon_code'] ?? ''),
             'items_total_cents' => (int) ($o['items_total_cents'] ?? 0),

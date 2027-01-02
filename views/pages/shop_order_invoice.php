@@ -36,6 +36,6 @@ $siteName = (string) ($site['name'] ?? '');
 </table>
 <div style="font-size:13px;color:#374151">
   收货人：<?= Str::h((string) $order['buyer_name']) ?> · <?= Str::h((string) $order['buyer_phone']) ?><br>
-  地址：<?= Str::h((string) $order['ship_city']) ?> <?= Str::h((string) $order['ship_address']) ?> <?= Str::h((string) $order['ship_postcode']) ?><br>
+  地址：<?= Str::h((string) ($order['ship_country'] ?? '')) ?> <?= Str::h((string) ($order['ship_province'] ?? '')) ?> <?= Str::h((string) $order['ship_city']) ?> <?= Str::h((string) $order['ship_address']) ?> <?= Str::h((string) $order['ship_postcode']) ?><br>
   <?php if ((string) ($order['tracking_no'] ?? '') !== ''): ?>物流单号：<span class="mono"><?= Str::h((string) $order['tracking_no']) ?></span><?php endif; ?>
 </div>

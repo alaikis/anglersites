@@ -51,6 +51,8 @@ $remainingRefund = max(0, (int) $order['total_cents'] - $refundedCents);
         <dt>邮箱</dt><dd class="mono"><?= Str::h((string) $order['buyer_email']) ?: '—' ?></dd>
         <dt>电话</dt><dd class="mono"><?= Str::h((string) $order['buyer_phone']) ?: '—' ?></dd>
         <dt>城市</dt><dd><?= Str::h((string) $order['ship_city']) ?: '—' ?></dd>
+        <dt>省 / 州</dt><dd><?= Str::h((string) ($order['ship_province'] ?? '')) ?: '—' ?></dd>
+        <dt>国家 / 地区</dt><dd><?= Str::h((string) ($order['ship_country'] ?? '')) ?: '—' ?></dd>
         <dt>地址</dt><dd><?= Str::h((string) $order['ship_address']) ?: '—' ?></dd>
         <dt>邮编</dt><dd><?= Str::h((string) $order['ship_postcode']) ?: '—' ?></dd>
         <dt>备注</dt><dd><?= Str::h((string) $order['ship_note']) ?: '—' ?></dd>
@@ -158,6 +160,10 @@ $remainingRefund = max(0, (int) $order['total_cents'] - $refundedCents);
       <div class="grid-2">
         <label class="field">邮编<input type="text" name="ship_postcode" value="<?= Str::h((string) $order['ship_postcode']) ?>" maxlength="20"></label>
         <label class="field">备注<input type="text" name="ship_note" value="<?= Str::h((string) $order['ship_note']) ?>" maxlength="200"></label>
+      </div>
+      <div class="grid-2">
+        <label class="field">省 / 州<input type="text" name="ship_province" value="<?= Str::h((string) ($order['ship_province'] ?? '')) ?>" maxlength="60"></label>
+        <label class="field">国家 / 地区<input type="text" name="ship_country" value="<?= Str::h((string) ($order['ship_country'] ?? '')) ?>" maxlength="60"></label>
       </div>
       <label class="field">地址<input type="text" name="ship_address" value="<?= Str::h((string) $order['ship_address']) ?>" maxlength="200"></label>
       <button class="btn btn-primary btn-sm" type="submit">保存收件信息</button>

@@ -406,6 +406,31 @@ ok('下单扣减库存', $afterStock === $beforeStock - 1, "before={$beforeStock
 $used = Shop::coupon($siteId, 'HALF');
 ok('优惠券核销 used_count +1', (int) ($used['used_count'] ?? 0) === 1);
 
+// ------------------------------------------------------------ 结构化收货地址（S25）
+$oc2 = Shop::add($siteId, (string) $pB['id'], 1);
+$ordAddr = Shop::checkout($siteId, [
+    'name' => '跨境买家', 'email' => 'cross-' . $stamp . '@example.test',
+    'address' => '1 Infinite Loop', 'city' => 'Cupertino', 'province' => 'California', 'country' => 'USA',
+]);
+ok('下单写入 ship_province/ship_country', (string) $ordAddr['ship_province'] === 'California' && (string) $ordAddr['ship_country'] === 'USA', json_encode([$ordAddr['ship_province'], $ordAddr['ship_country']]));
+ok('orderLookupHtml 展示省/国', str_contains(Shop::orderLookupHtml(['id' => $siteId], $ordAddr), 'California') && str_contains(Shop::orderLookupHtml(['id' => $siteId], $ordAddr), 'USA'));
+$updAddr = Shop::updateOrderShipping($siteId, (string) $ordAddr['id'], ['ship_province' => 'WA', 'ship_country' => 'CA', 'ship_city' => 'Seattle']);
+ok('updateOrderShipping 改省/国/城市', (string) $updAddr['ship_province'] === 'WA' && (string) $updAddr['ship_country'] === 'CA' && (string) $updAddr['ship_city'] === 'Seattle', json_encode([$updAddr['ship_province'], $updAddr['ship_country'], $updAddr['ship_city']]));
+$csvRows = Shop::exportOrdersCsv($siteId, '', 100);
+ok('订单 CSV 含省/国列（表头）', in_array('ship_province', $csvRows[0], true) && in_array('ship_country', $csvRows[0], true), json_encode($csvRows[0]));
+$csvHasAddr = false;
+foreach ($csvRows as $r) {
+    if (($r[0] ?? '') === (string) $ordAddr['order_no']) {
+        $csvHasAddr = ($r[5] ?? '') === 'CA' && ($r[6] ?? '') === 'Seattle';
+        break;
+    }
+}
+ok('订单 CSV 行带出省/国/城市', $csvHasAddr, json_encode($csvRows[0]));
+// 结算表单含省/国输入（需非空车才渲染表单）
+$ocForm = Shop::add($siteId, (string) $pB['id'], 1);
+$ck2 = Shop::checkoutHtml(['id' => $siteId]);
+ok('结算表单含省/国输入', str_contains($ck2, 'name="province"') && str_contains($ck2, 'name="country"'));
+
 // 幂等：同车重复下单（车已清 → 走新逻辑会报空车；改验 pending 幂等需同 cart 同 email，构造新单前清车已删 cart，故验状态机为主）
 $ord2 = Shop::setOrderStatus($siteId, (string) $order['id'], 'paid', '线下转账');
 ok('订单 pending→paid', (string) ($ord2['status'] ?? '') === 'paid', 'status=' . (string) ($ord2['status'] ?? ''));

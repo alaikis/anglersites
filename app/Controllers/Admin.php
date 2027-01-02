@@ -6634,6 +6634,8 @@ final class Admin
                 'buyer_email' => (string) ($in['buyer_email'] ?? ''),
                 'buyer_phone' => (string) ($in['buyer_phone'] ?? ''),
                 'ship_city' => (string) ($in['ship_city'] ?? ''),
+                'ship_province' => (string) ($in['ship_province'] ?? ''),
+                'ship_country' => (string) ($in['ship_country'] ?? ''),
                 'ship_postcode' => (string) ($in['ship_postcode'] ?? ''),
                 'ship_address' => (string) ($in['ship_address'] ?? ''),
                 'ship_note' => (string) ($in['ship_note'] ?? ''),

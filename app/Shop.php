@@ -2467,6 +2467,8 @@ final class Shop
         $phone = mb_substr(trim((string) ($in['phone'] ?? '')), 0, 32);
         $addr = mb_substr(trim((string) ($in['address'] ?? '')), 0, 500);
         $city = mb_substr(trim((string) ($in['city'] ?? '')), 0, 64);
+        $prov = mb_substr(trim((string) ($in['province'] ?? '')), 0, 64);
+        $country = mb_substr(trim((string) ($in['country'] ?? '')), 0, 64);
         $post = mb_substr(trim((string) ($in['postcode'] ?? '')), 0, 16);
         $note = mb_substr(trim((string) ($in['note'] ?? '')), 0, 500);
 
@@ -2580,6 +2582,8 @@ final class Shop
                 'buyer_phone' => $phone,
                 'ship_address' => $addr,
                 'ship_city' => $city,
+                'ship_province' => $prov,
+                'ship_country' => $country,
                 'ship_postcode' => $post,
                 'ship_note' => $note,
                 'coupon_code' => $cv['ok'] ? (string) $cv['code'] : '',
@@ -3060,7 +3064,7 @@ final class Shop
             throw new HttpError('订单不存在', 404, 'SHOP_ORDER_NOT_FOUND');
         }
         $patch = [];
-        foreach (['buyer_name', 'buyer_email', 'buyer_phone', 'ship_city', 'ship_postcode', 'ship_address', 'ship_note'] as $k) {
+        foreach (['buyer_name', 'buyer_email', 'buyer_phone', 'ship_city', 'ship_province', 'ship_country', 'ship_postcode', 'ship_address', 'ship_note'] as $k) {
             if (array_key_exists($k, $in)) {
                 $patch[$k] = mb_substr(trim((string) $in[$k]), 0, 200);
             }
@@ -3509,6 +3513,8 @@ final class Shop
             . '<label style="font-size:13px">邮箱（用于订单查询，可空）<input type="email" name="email" maxlength="200" style="width:100%;margin-top:4px"></label>'
             . '<label style="font-size:13px">电话<input type="text" name="phone" maxlength="32" style="width:100%;margin-top:4px"></label>'
             . '<label style="font-size:13px">城市<input type="text" name="city" maxlength="64" style="width:100%;margin-top:4px"></label>'
+            . '<label style="font-size:13px">省 / 州（可空）<input type="text" name="province" maxlength="64" style="width:100%;margin-top:4px"></label>'
+            . '<label style="font-size:13px">国家 / 地区（可空）<input type="text" name="country" maxlength="64" style="width:100%;margin-top:4px"></label>'
             . '<label style="font-size:13px">详细地址<input type="text" name="address" required maxlength="500" style="width:100%;margin-top:4px"></label>'
             . '<label style="font-size:13px">邮编（可空）<input type="text" name="postcode" maxlength="16" style="width:100%;margin-top:4px"></label>'
             . '<label style="font-size:13px">优惠券（可空）<input type="text" name="coupon" maxlength="32" style="width:100%;margin-top:4px"></label>'
@@ -3602,7 +3608,7 @@ final class Shop
             . '<th style="padding:6px 0">商品</th><th style="text-align:right">单价</th><th style="text-align:center">数量</th><th style="text-align:right">小计</th></tr></thead>'
             . '<tbody>' . $items . '</tbody></table>'
             . $money
-            . '<div style="font-size:13px;color:#6b7280">收货人：' . Str::h((string) ($order['buyer_name'] ?? '')) . ' · ' . Str::h((string) ($order['ship_city'] ?? '')) . ' ' . Str::h((string) ($order['ship_address'] ?? '')) . '</div>'
+            . '<div style="font-size:13px;color:#6b7280">收货人：' . Str::h((string) ($order['buyer_name'] ?? '')) . ' · ' . Str::h((string) ($order['ship_country'] ?? '')) . ' ' . Str::h((string) ($order['ship_province'] ?? '')) . ' ' . Str::h((string) ($order['ship_city'] ?? '')) . ' ' . Str::h((string) ($order['ship_address'] ?? '')) . '</div>'
             . '<p style="margin-top:18px"><a href="/order-lookup">重新查询</a> · <a href="/shop">继续购物</a></p>'
             . '</section>';
     }
@@ -3915,7 +3921,7 @@ final class Shop
     public static function exportOrdersCsv(string $siteId, string $status = '', int $limit = 500): array
     {
         $orders = self::ordersPage($siteId, $status, '', 1, max(1, min(1000, $limit)))['items'];
-        $rows = [['order_no', 'status', 'buyer_name', 'buyer_email', 'total_yuan', 'items_yuan', 'shipping_yuan', 'tax_yuan', 'discount_yuan', 'refunded_yuan', 'coupon', 'created_at']];
+        $rows = [['order_no', 'status', 'buyer_name', 'buyer_email', 'ship_province', 'ship_country', 'ship_city', 'ship_address', 'total_yuan', 'items_yuan', 'shipping_yuan', 'tax_yuan', 'discount_yuan', 'refunded_yuan', 'coupon', 'created_at']];
         $fmt = static fn(int $c): string => number_format($c / 100, 2, '.', '');
         foreach ($orders as $o) {
             $rows[] = [
@@ -3923,6 +3929,10 @@ final class Shop
                 (string) $o['status'],
                 (string) ($o['buyer_name'] ?? ''),
                 (string) ($o['buyer_email'] ?? ''),
+                (string) ($o['ship_province'] ?? ''),
+                (string) ($o['ship_country'] ?? ''),
+                (string) ($o['ship_city'] ?? ''),
+                (string) ($o['ship_address'] ?? ''),
                 $fmt((int) $o['total_cents']),
                 $fmt((int) $o['items_total_cents']),
                 $fmt((int) $o['shipping_cents']),
